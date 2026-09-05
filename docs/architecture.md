@@ -33,6 +33,7 @@ play-throughs surfaced; Appendix C has references.
 | D7 | **The arena — bot vs. bot in-process, no server — is the primary development tool**, and the win-rate ladder it produces is the acceptance metric for every milestone. | In-process random play runs a whole game in well under a second (Appendix A); the arena is also the best fuzzer the engine has, as Appendix B shows. |
 | D8 | **The strategist is asynchronous.** It thinks on the opponents' time, keeps a versioned plan with contingencies, and the turn-facing layers never wait for it beyond a short grace period; a scripted doctrine default always exists. | LLM calls take 5–40 s. A bot must still act within a second or two when it is its turn. Pondering between turns and reacting from a cached plan gives both. (§5.10) |
 | D9 | **Behaviour is data: a per-seat *policy profile*** (doctrine × temperament × evaluator weights × decision temperature × persona), chosen or randomized per game and consumed by every layer. | Players want opponents that differ from game to game and can be told to "play aggressive" or "go for the Special Victory"; profiles make that a configuration, not a code path, and randomization inside decisions makes the bot less exploitable. (§5.8) |
+| D10 | **The LLM's context is generated, not hand-written**: a cached static prefix derived from `docs/rules.md`, the `Catalog` (unit tables, card texts) and a curated strategy knowledge base, plus a rendered board and *pre-evaluated candidate actions* computed by the tactician. The provider sits behind a one-method port (`Strategist`), Claude by default through the official SDK, with recorded and null implementations. | Everything the model needs already exists as data in the engine; deriving the prompt from it keeps the prompt in sync with the rules and cards, prompt caching makes the large stable prefix cheap, and scored candidates turn the LLM's weakest skill (tactics) into a choice among options the search already vetted. (§5.6.1–5.6.3) |
 
 ---
 
@@ -114,9 +115,15 @@ From the rules and the play-throughs, the recurring judgements are:
 - **Economy vs. army vs. tech**, gated by the four-order budget and by *where* orders can be placed
   (`PLAN-BG-040`: friendly or adjacent planets only) and *when* they execute (stack order,
   `PLAN-BG-080`; being first player is a disadvantage, opponents stack on top of you).
-- **Order-stack reading.** Faction and placement order of face-down tokens are public
-  (`PLAN-BG-060`). An opponent's token on your planet is either Mobilize (threat) or a bluff/block.
-  This is the game's main *inference* problem and a good place for an explicit belief model.
+- **The order-stack game.** Faction and placement order of face-down tokens are public
+  (`PLAN-BG-060`); only the top of a stack can execute (`EXEC-BG-020`); a new token always goes on
+  top (`PLAN-BG-050`/`080`); a player whose orders are all covered is *obstructed* and draws an
+  Event card instead of acting (`EXEC-BG-070`); placement is limited to planets where you have
+  presence or an adjacent one (`PLAN-BG-040`). So every placement is simultaneously an action, a
+  *delay* on whatever it covers, a *signal* (a token on an enemy planet is a threat or a bluff) and
+  an *exposure* (it can be covered in a later cycle). An opponent's token on your planet is either
+  Mobilize (threat) or a bluff/block. This is the game's main inference problem and its main
+  hidden-information *bluffing* problem; §6.6 describes how the AI plays it.
 - **Battle math.** Attack/health from a standard card (major values if the icon matches, else
   minor, `BTL-BG-170`), plus reinforcement, plus support values (`CBT-BG-080`), against ground/flying
   targeting rules (`GVF-*`). The defender sees whether the attacker committed two cards before
@@ -495,6 +502,113 @@ current models and must be handled) → same; malformed plan despite structured 
 ignore; per-game token/cost cap → downgrade to the tactician-only tier for the rest of the game.
 Everything is journaled with request ids for replay.
 
+#### 5.6.1 Provider connection
+
+The strategist is a port with one operation — `plan(PlanRequest) → PlanResponse` — and several
+adapters:
+
+| Adapter | Use |
+|---|---|
+| `ClaudeStrategist` | default; the official Anthropic Java SDK (`com.anthropic:anthropic-java`) against the first-party API; the same SDK's Bedrock/Vertex/Foundry backends if the cluster's provider agreements require a cloud marketplace route — same code, different client construction |
+| `RecordedStrategist` | replays journaled responses keyed by `(gameId, seat, seq, callKind)`; used by tests, arena regression runs and game replays |
+| `NullStrategist` | Medium tier and below, and the fallback when the cost cap is hit; the doctrine's scripted defaults do the planning |
+| `OpenAiCompatibleStrategist` (optional, later) | a self-hosted open-weights model behind vLLM/Ollama for cost or data-locality reasons; expect materially weaker plans and re-validate the prompt suite against it |
+
+Everything above the port — context assembly, schema validation, plan cache, budgets, the
+journal — is provider-independent, and the adapter is deliberately thin: it sends the assembled
+prompt with the JSON schema for structured output, the per-tier `model` and `effort`, and cache
+breakpoints, and returns the parsed plan plus usage.
+
+Operational details that matter:
+
+- **Credentials.** `ANTHROPIC_API_KEY` lives in a Kubernetes `Secret` (`ai-player-llm`) in
+  `sc-games`, mounted only into bot containers whose tier needs it. One key per environment
+  (staging/production) issued from a dedicated workspace so cost is attributed. A v2 option is an
+  in-cluster *LLM gateway* (one egress point holding the key, per-game accounting, caching) so game
+  pods never hold a credential; v1 does not need it.
+- **Network.** Bot containers need egress to the provider's API endpoint on 443 and DNS, nothing
+  else; a `NetworkPolicy` on the bot container's labels expresses exactly that. The SDK honours the
+  usual proxy environment variables if the cluster routes egress through one.
+- **Models and effort per call kind** (§5.6, §5.10): deep plan `claude-opus-5` at `effort: high`
+  with adaptive thinking; draft plan `claude-sonnet-5` at `effort: low`; battle stance
+  `claude-sonnet-5`; reflection memo `claude-haiku-4-5`. Per-call timeouts: 45 s deep, 8 s draft;
+  no streaming needed for ~1 K-token outputs. The SDK's default retries cover 429/5xx; the
+  scheduler treats a still-failing call as "no plan this round".
+- **Budget and accounting.** `response.usage` (input, cache-read, output tokens) is metered per
+  game and per seat; a per-game token cap downgrades the seat to `NullStrategist` when reached.
+- **Data.** The seat sees only engine ids (`player1`…`playerN`, planet and card ids); no display
+  names or user text ever enter a prompt in v1. If an in-game chat is added later, chat text is
+  data inside the prompt, never instructions, and is rendered in a clearly delimited block.
+
+#### 5.6.2 Context: what the model is given, and how it is built
+
+The prompt is assembled by a `ContextBuilder` from three tiers, in this order so that the stable
+part is a cacheable prefix and only the tail changes between calls:
+
+| Tier | Contents | Source | Size (tokens, approx.) | Changes |
+|---|---|---|---|---|
+| **Static** (cached prefix) | 1. Rules digest: the rule sections a planner needs (`RND`, `PLAN`, `EXEC`, `REGR`, `WIN`, `RES`, `BLD`, `UNIT`, `MOB`, `RCH`, `CBT`, battle outcomes from `BTL`, `SPO`, `MOD`, plus `DEF`/`INST`/`LEAD`/`HERO` under Brood War), rule IDs kept, implementation notes stripped. 2. Faction sheet: every unit's type, targeting, support, assist/cloaking/detector, cost, which building unlocks it (`UnitDef`, `BuildingDef`), modules, permanent resources, racial ability, Special Victory text. 3. The faction's Technology cards: name, cost, copies, printed text, outcome (`CardDef.cardText`, `TechnologyOutcome`), and the Combat deck's composition (counts and value ranges per unit icon). 4. Event card reference: every card's name, stage and one-line effect. 5. Strategy knowledge base (§5.6.3). 6. Plan schema, output rules, the persona and doctrine. | generated at build time from `docs/rules.md` and the `Catalog` export, reviewed as text, versioned | 12–18 K | per faction and ruleset; never within a game |
+| **Slow** (per round) | Profile summary; the reflection memo; last round's plan with its deviations; a game-log digest (one line per significant event per round, bounded) | journal | ≤ 1.5 K | once per round |
+| **Volatile** (per call) | The rendered board: per planet its areas (unit limit, resource value and owner, conquest value, depletion, units by type and owner, base/installation/guard token), routes and transports, and each order stack as `[player2, player2, us]` bottom-to-top; per player the public panel (CP, workers, buildings, modules, play-area technologies, hand size, drawn-Event-card count, discard pile); our hand with names, values and texts; our drawn Event cards once readable; the flow position ("Planning, cycle 2 of 4, you place next; `player2` placed on Tarsonis"); the *legal options* for the decision at hand (for Planning: the planets where an order may be placed, from `legalCommands`); the belief digest (threat map, order priors per stack, opponents' estimated hand strength, CP pace, End-Draws-Near count, Event-deck stage); and the **pre-evaluated candidates** below | `PlayerView`, `legalCommands`, belief model, tactician | 3–6 K | every call |
+
+Rendering is text, not JSON: the console's `buildBoard`/`buildPlayer` style (33 lines for a
+4-planet galaxy; a full 6-player galaxy is roughly 120–150 lines), with catalog names resolved and
+stable ids kept in brackets so the plan can reference them (`Tarsonis [tarsonis] area 2`). The
+plan schema uses those ids, and validation rejects a plan that names anything that is not on the
+board or not legal.
+
+**Pre-evaluated candidates.** Before a deep plan is requested, the tactician scores the obvious
+strategic options and the builder appends them: for Planning, the top-N order placements by the
+evaluator with their blocking/exposure notes (§6.6); for each plausible attack, the estimated win
+probability and expected losses from a few dozen determinized battle samples; for Research, the
+tech value table (§6.5) filtered to what is affordable. The model is asked to choose and combine
+among vetted options and may propose others, which the router still validates. This inverts the
+usual LLM-guided-search relationship in the way that suits an LLM's strengths: search supplies the
+numbers, the model supplies the judgement and the multi-round intent.
+
+**Tools instead of stuffing (v2).** Deep plans run on the opponents' time, so a tool-using call
+(`simulate_attack`, `what_can_reach`, `card_text`, `rule`) that costs a few round trips is
+affordable there; it lets the model ask the tactician questions the builder did not anticipate.
+Drafts and battle stances stay single-shot. Not in v1.
+
+**Memory** is the slow tier only: a bounded reflection memo and the game-log digest; there is no
+retrieval system because the whole game fits in a few thousand tokens.
+
+#### 5.6.3 Strategy knowledge base
+
+The static prefix carries a curated, versioned strategy guide (`strategist/knowledge/`, Markdown,
+~2–3 K tokens) — general principles plus one section per faction — each item tagged with the rule
+IDs it exploits so it can be checked against `docs/rules.md` and dropped when a rule changes.
+Sources, in order of trust: the rulebook's own tips (kept as blockquotes in `docs/rules.md` —
+Build under Mobilize, first player is disadvantaged, permanent resources first, deplete to deny),
+arena statistics (what wins at each tier, per faction and doctrine), and community strategy
+writing, rewritten rather than quoted. A first draft of the general principles:
+
+- **Orders.** Four per round; every one is also a stack move (§6.6). Uncontested placements early
+  in the cycle, contested ones late; Build under Mobilize on a planet you are about to take;
+  Research only where you have a base (`RCH-BG-010`), otherwise it is a bluff you will convert to
+  an Event card.
+- **Economy.** One base per planet gains that planet's cards (`REGR-BG-070`/`080`); a base needs a
+  unit there first (`BLD-BG-060`); workers are the real currency (`RES-BG-050`), gas gates tech and
+  air units; force-mine only to deny (`RES-BG-070`…`100`).
+- **Army.** Bring targeting coverage (ground *and* air, `GVF-BG-020`); the attacker gets +2 over
+  the unit limit and three cards to the defender's one (`MOB-BG-090`, `BTL-BG-040`) — attack with
+  numbers or not at all; Assist units never fight, they support (`KEY-BG-080`); retreat routes
+  need a transport (`BTL-BG-300`).
+- **Cards.** Hands are only trimmed at Regrouping (`REGR-BG-180`), so a Research order's three
+  draws before a battle round are cheap strength; play from the deck when the hand is weak
+  (`BTL-BG-080`); icon matching decides major vs. minor values (`BTL-BG-170`).
+- **Tempo.** Two "The End Draws Near" cards end the game (`WIN-BG-070`); Special Victories need
+  Stage III (`WIN-BG-060`); 15 CP is the default race (`WIN-BG-020`, 20 against Aldaris).
+- **Factions.** Kerrigan: cheap swarms and three conquest areas; Overmind: spread bases to three
+  planets, Healing draws make long fights cheaper; Raynor: six resource areas, eight-card hand,
+  Liftoff to move the base; Mengsk: two whole planets, so small planets and tight garrisons;
+  Tassadar: most areas — go wide, Shields make you a hard defender; Aldaris: everyone else needs
+  20, so stall, defend and let the End arrive (`WIN-BG-110`/`120`).
+
+The knowledge base is the part of the system a strong human player can improve without touching
+code, and the arena's doctrine matrix is how a change is evaluated.
+
 ### 5.7 Evaluator
 
 A single hand-written scoring function used by the tactician's leaves, the reflex policies' choice
@@ -651,7 +765,7 @@ which decisions consumed it; a replay reconstructs the exact plan the bot acted 
 
 ---
 
-## 6. Engine-specific handling worth calling out
+## 6. Game- and engine-specific handling worth calling out
 
 ### 6.1 Payments
 
@@ -687,6 +801,85 @@ over. A bot cannot fix these, but it must (a) not spin, (b) report them with the
 arena must treat them as engine defects to file. The manager's status relay would show such a game
 as "waiting" forever; a `bot_stalled` metric is the operational signal.
 
+### 6.5 Technology and Combat cards: valuation
+
+What the engine gives us: every Combat and Technology card is a `CardDef` with printed values,
+matching unit icons, the printed text verbatim (`cardText`) and a typed ability list the engine
+resolves through its hook system; Technology cards bundle by `techName` (buy one, get all copies,
+`RCH-BG-050`), cost resources, and either join the Combat deck or sit in the play area as a
+permanent effect (`TechnologyOutcome`); some unlock tech-required units (Guardian, Archon,
+`BLG-BG-070`) or, under Brood War, installations. A purchase happens in a Research order's third
+step and reshuffles the deck (`RCH-BG-020`/`070`). Every player's technology deck and play-area
+technologies are public in the view; hands and draw piles are not.
+
+Three layers value them, matching the rest of the design:
+
+- **Reflex**: per-doctrine priority lists (an `AIR_SUPERIORITY` Terran buys Wraith/Battlecruiser
+  techs before Siege Mode), gated by affordability and by the buildings that unlock the units the
+  tech serves.
+- **Tactician — a tech value table computed by simulation.** Because the engine resolves battles
+  with any deck, the marginal value of a technology is measurable: for faction F against opponent
+  composition C, run a few hundred determinized battles with and without the tech's cards in the
+  deck (and with the tech-required unit available where relevant) and record the change in win
+  rate and expected losses. Computed offline in the arena per engine version and stored as data;
+  at runtime a lookup plus adjustments for the actual opponent (they field flyers → anti-air techs
+  rise; they show a Cloaking tech in their play area → Detector units and techs rise; the belief
+  model knows their remaining technology deck, which is public). Play-area techs whose value is
+  not combat (extra draws, hand limit, order effects) are valued by the evaluator's economy and
+  tempo terms instead.
+- **Strategist**: reads the card texts and the value table and chooses the tech *path* within the
+  doctrine — which is where "read the card and reason about it" genuinely beats a table, e.g. a
+  Brood War technology that changes what an installation can do.
+
+Combat cards use the same simulation logic at play time (§5.4) and a *hand quality* metric in the
+evaluator (best major value per unit type present, reinforcement coverage, splash and cancel
+availability). The Special Research option that moves a Technology card straight to hand
+(`SPO-BG-110`) is a tactical choice the tactician makes by comparing the card's immediate value in
+the expected next battle with the deck's average.
+
+### 6.6 The order-stack game: delay, obstruction, bluffing, sequencing
+
+The Planning phase is where this game is won by reading and deceiving, and the mechanics are
+cheap to model exactly:
+
+- **Delay.** Covering an opponent's token means theirs executes only after ours on that planet
+  (`PLAN-BG-080`, `EXEC-BG-020`). Value = how much that opponent loses by acting later (a Mobilize
+  that would have hit before our Build completes; a Build that now happens after our attack) minus
+  the cost of spending one of our four orders there — which is low if we have a real use on that
+  planet and high if the token will only ever become an Event-card draw.
+- **Obstruction.** If *all* of a player's orders are covered they lose their turn to an Event
+  card (`EXEC-BG-070`). Rare with four orders each, but in a two-player game the first player's
+  early placements are exactly the ones that get covered (the rulebook's own tip), and a
+  `DENIAL` doctrine actively hunts it.
+- **Bluff and signal.** Faces are hidden, backs are public (`PLAN-BG-060`). A token on an enemy
+  planet is a credible threat only if the owner has units in reach; a Research token there can
+  never execute without a base (`RCH-BG-010`) and becomes an Event-card draw — a cheap bluff that
+  still costs an order. Under Brood War, Defend orders are face-up and never stack
+  (`PLAN-BW-055`) and a controlled strategic area makes every order there special
+  (`SPO-BW-037`), which changes the arithmetic on those planets.
+- **Sequencing.** Cycle order is the lever: what is placed in cycle 4 executes first and cannot
+  be covered; what is placed in cycle 1 is the bottom of every stack it joins. Our own stacks read
+  bottom-up as a plan (Build below Mobilize to move and then build; Research last).
+
+How the layers play it:
+
+- **Belief model**: `P(type | owner, planet context, cycle, round)` priors from the arena and
+  human journals, updated by reveals; an *exposure* estimate for each of our planned placements
+  (how likely an opponent still to place will cover it); an *obstruction risk* number per opponent
+  and for us.
+- **Reflex order planner**: scores each legal `PlaceOrder` by intended use, blocking value,
+  exposure, and the doctrine's order mix; places uncontested orders early and contested ones late;
+  never places Research where no base exists unless the profile says bluff.
+- **Tactician**: the Planning phase is a small game of its own and it is simulated as one — for
+  each of our candidate four-order plans, sample the opponents' remaining placements from the
+  priors (a determinization over face-down orders), play the Execution phase out with the reflex
+  policies and score at Regrouping. This measures delay and obstruction effects directly rather
+  than estimating them, and it is cheap: an Execution phase is 20–40 commands.
+- **Strategist**: the plan's `orders[].stackPreference` and `purpose` carry blocking intents
+  ("cover `player2`'s stack on Tarsonis with our Build; we have a base there so it is not wasted")
+  and the belief digest shows it the stacks as a human would read them; the `DENIAL` doctrine
+  makes stack play the plan's centre.
+
 ---
 
 ## 7. Implementation and deployment
@@ -699,7 +892,8 @@ as "waiting" forever; a `bot_stalled` metric is the operational signal.
 ai/
   brain/        seat client, router, reflex policies, belief model, evaluator, journal  (no LLM dep)
   tactician/    determinizer, macro-action generators, flat MC + ISMCTS, budgets       (depends on brain, engine)
-  strategist/   Claude client, prompts, plan schemas, recorder/replayer                (depends on brain)
+  strategist/   Strategist port + Claude adapter, context builder, generated static prefix,
+                knowledge/ (strategy guide), plan schemas, scheduler, recorder/replayer  (depends on brain, tactician)
   sim/          engine embedding, Bootstrap-equivalent state construction, arena runner (depends on engine, server codec)
   app/          main: config from env, wires seats, health endpoint, metrics           (depends on all)
   deploy/       Dockerfile, chart values fragment for sc-game-server `bots:`, kustomize for the fleet option
@@ -836,8 +1030,8 @@ Each milestone ends with the arena ladder updated and a plan record under `docs/
 | A1 | **Legal, complete reflex bot** | `brain` with router + reflex policy for every command kind, both rulesets, seat client, journal; `sim` arena runs bot-vs-bot in process | 1 000 arena games, 0 rejections, 0 non-engine stalls; a whole game over HTTP vs. a human in `ui-console`; beats the random policy > 95 % |
 | A2 | **Evaluator, profiles, tuned reflex** | evaluator with per-faction weights; policy profiles (doctrines, temperaments, temperatures, mid-game switching); payment planner; opening book per doctrine; arena tuning loop and the doctrine × faction matrix | beats A1 > 65 %; average game length within human norms; no profile degenerate in the matrix |
 | A3 | **Tactician: battles** | determinizer, belief model (cards), ISMCTS for card placement, flat MC for arrangement/support/retreat | beats A2 > 65 % in 2-player; battle-outcome regression suite from journaled positions |
-| A4 | **Tactician: movement, build, research** | macro-action generators, flat MC over determinizations to end of round, order priors | beats A3 > 60 %; 6-player arena games stable |
-| A5 | **Strategist** | Claude integration, prompts, plan schema with contingencies, the asynchronous scheduler and plan cache (§5.10), draft/deep refinement, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 %; p95 visible reaction time of a Hard bot equal to Medium's |
+| A4 | **Tactician: movement, build, research, planning** | macro-action generators, flat MC over determinizations to end of round, order priors and the Planning-phase simulation (§6.6), the tech value table (§6.5) | beats A3 > 60 %; 6-player arena games stable; the value table reproduces known-good tech paths |
+| A5 | **Strategist** | the `Strategist` port and Claude adapter (§5.6.1), the context builder with the generated static prefix and pre-evaluated candidates (§5.6.2), the strategy knowledge base (§5.6.3), plan schema with contingencies, the asynchronous scheduler and plan cache (§5.10), draft/deep refinement, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 %; p95 visible reaction time of a Hard bot equal to Medium's |
 | A6 | **Deployment** | container image, chart `bots` block, manager seat kinds and UI, CI wire-manifest gate, metrics | a game with two AI seats created from the manager plays to completion on the cluster; teardown leaves nothing behind |
 | A7 | **Commander tier & polish** | order priors from human journals, personalities, commander's log in the UI, pacing | player feedback |
 | A8 | (optional) **Self-play learning** | value network on the arena's data as an evaluator replacement | only if A4's tactician is CPU-bound in practice |
