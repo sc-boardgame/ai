@@ -180,6 +180,19 @@ and can be done in parallel with them.
 
 ## 7. Status
 
-One line per work package; details in `docs/plans/`.
+One line per work package; the system as built is described in [`system.md`](system.md), the
+milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 
-- A1.1–A1.9, A2–A7 — not started.
+- A1.1 Build — done.
+- A1.2 Seat model — done.
+- A1.3 Router — done.
+- A1.4 Reflex policies — done; both rulesets and three-player games run rejection-free.
+- A1.5 Journal — done (in-memory and JSON-lines); the replay reader is not written yet.
+- A1.6 Playbook core — done: nine base plays, grounding, the play-driven planner, position tests.
+- A1.7 Arena — done: reflex beats random in 59 of 59 finished games over 60 seeds.
+- A1.8 Wire codec — done, proven against the server codec in `wire-contract`.
+- A1.9 Seat client — done: a whole game over HTTP/SSE against the real server, in the test suite.
+- A2.1 Evaluator — first version done (default weights, not yet tuned); not yet driving reflex choices.
+- A2.2 Belief model part 1 — threat map done; tempo facts and order priors not started.
+- A2.3 Profiles — doctrines, temperaments, temperatures and per-game sampling done; mid-game switching not started.
+- A2.4–A2.6, A3–A7 — not started.

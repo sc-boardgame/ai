@@ -1,8 +1,8 @@
 # AI players for *StarCraft: The Board Game* — architecture
 
-> **Status:** proposal, September 2026. Written against `rulesEngine` `bc42b36`, `server` (S0–S6 + P1–P3 + G0–G5),
-> `ui-console` (Brood War merge), `manager` (M0–M8). Nothing in this document is implemented yet
-> except the two spikes under [`tools/`](../tools) that produced the measurements quoted below.
+> **Status:** the design, September 2026. Written against `rulesEngine` `bc42b36`, `server` (S0–S6 + P1–P3 + G0–G5),
+> `ui-console` (Brood War merge), `manager` (M0–M8). What has been built from it, and how it
+> works, is described in [`system.md`](system.md); the roadmap is [`implementation-plan.md`](implementation-plan.md).
 
 This document answers four questions:
 

@@ -5,18 +5,20 @@ AI players for the digital *StarCraft: The Board Game* — the seat-side counter
 [`ui-console`](../ui-console)/[`ui-browser`](../ui-browser) (human clients) and
 [`manager`](../manager) (lobby and provisioning).
 
-**Status: architecture proposal.** Nothing here plays a game competently yet. What exists:
+**Status: milestone A1 (the reflex bot) is built, with the first pieces of A2.** What exists:
 
 - [`docs/architecture.md`](docs/architecture.md) — the design: what kind of decision problem the
   game is, how board-game AIs are normally built, why a layered hybrid (rule-based reflex →
   simulation search on the embedded engine → optional LLM strategist) is the right shape here, and
-  how to build and deploy it on the existing Kubernetes setup. Read this first.
-- [`tools/autoplay`](tools/autoplay) — a random/heuristic seat client built on `sc-console/core`
-  that plays whole games against a running `server`. It produced the decision-surface measurements
-  in the document's Appendix A.
-- [`tools/bench`](tools/bench) — an in-process random self-play benchmark that drives the engine
-  directly (no server) and measures `reduce`/`legalCommands` cost. Also the reproducer for the
-  engine stalls listed in Appendix B.
+  how to build and deploy it on the existing Kubernetes setup.
+- [`docs/system.md`](docs/system.md) — **what is built and how it works**: the seat model, the
+  router and reflex policies, profiles, the playbook, the evaluator, the arena, the wire codec and
+  the HTTP/SSE seat client. Read this to work on the code.
+- [`docs/implementation-plan.md`](docs/implementation-plan.md) — the roadmap (A1–A7) with the
+  status of every work package.
+- `brain/`, `playbook/`, `sim/`, `brain-app/`, `wire-contract/` — the Gradle modules (below).
+- [`tools/autoplay`](tools/autoplay), [`tools/bench`](tools/bench) — the A0 spikes that produced
+  the measurements in the architecture's Appendix A.
 
 ## The design in one paragraph
 
@@ -39,18 +41,33 @@ complete player without the layers above it, which is also the difficulty ladder
 one pod per AI seat with two containers — a JVM `brain` and, for LLM tiers, a `strategist` —
 rendered by the game server's Helm chart from the game's values and torn down with the game.
 
-## Layout (planned)
+## Layout
 
 ```
-brain/       seat client, decision router, reflex policies, belief model, evaluator, journal
-playbook/    named plays as data, compiler to order placements, position tests
-tactician/   determinizer, macro-actions, flat Monte Carlo + ISMCTS
-strategist/  LLM client, prompts, plan schema, recorder/replayer
-sim/         engine embedding, arena (bot vs bot in process)
-app/         main, config, health, metrics
-deploy/      image, chart values fragment, kustomize
-tools/       spikes and analysis scripts
-docs/        architecture, milestone plan records
+brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
+playbook/       named plays as data, play grounding, the play-driven order planner
+sim/            the arena: bot vs bot in process, random baseline, ladder, CLI
+brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, main
+wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
+tools/          the A0 spikes
+docs/           architecture, system description, implementation plan, milestone records
 ```
 
-Requires a **Java 24 JDK** and the `rulesEngine` sibling checkout, exactly like `server`.
+Not built yet (see the plan): the tactician (determinized search), the strategist (LLM layer and its
+container), deployment (images, chart values, manager seat kinds).
+
+## Build and run
+
+Requires a **Java 24 JDK** and the `rulesEngine` sibling checkout (and, for the `wire-contract`
+tests, the `server` sibling checkout), exactly like `server`:
+
+```sh
+./gradlew build                      # compile + every module's tests
+./gradlew :sim:installDist && sim/build/install/sim/bin/sim 50 reflex random --games
+./gradlew :brain-app:installDist
+SC_BASE=http://localhost:7070 SC_SEAT=player2 SC_TOKEN=<seat token> brain-app/build/install/brain-app/bin/brain-app
+```
+
+`gradle.properties` forbids Gradle from downloading a JDK; point it at one with
+`org.gradle.java.installations.paths=/path/to/jdk-24` in `~/.gradle/gradle.properties` if the JDK
+is not on the default search path.
