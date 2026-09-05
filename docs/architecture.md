@@ -405,8 +405,8 @@ macro-actions from the situation, each expanded to its command sequence:
 
 - Movement: "attack area A of the active planet with force F" (F chosen by a few heuristics:
   everything available, everything minus a garrison, only units that can target the defenders'
-  types, up to the unit limit + 2), "reinforce/garrison area A", "expand into empty resource/conquest
-  area A", "do nothing" (pass, maybe draw an Event card instead).
+  types, up to the unit limit + 2), "reinforce/garrison area A", "expand into empty resource/conquest area A", "do nothing" (pass, maybe draw an Event card instead).
+- Disposition (§5.12): assignments of the units on a planet to its areas, generated from posture templates — claim-all, fortress, forward, balanced, and the plan's own posture — parameterized by the threat map; used by Move Units, Build placement, retreats, Defend orders and setup.
 - Arrangement: greedy pairings by attack-vs-health advantage plus 2–3 perturbations; support
   assignment likewise.
 - Card placement: every (standard, optional reinforcement) pair from hand that is legal for the
@@ -473,7 +473,7 @@ something to reason about:
 | When | Input | Output (schema) |
 |---|---|---|
 | Setup: faction and Stage I Leadership choice | roster, ruleset, opponents' picks so far | `SetupChoice{faction, leadershipCard, rationale}` (may be table-driven at lower tiers) |
-| Start of Planning (normally computed earlier, during Regrouping and the opponents' Execution turns — §5.10) | board (text), our hand summary, resources, tech, event cards held, belief digest (threat map, opponent pace, tempo), the seat's policy profile (§5.8), last round's plan and its deviations | `RoundPlan{orders:[{type, planet, purpose, stackPreference}], buildPriorities, researchPriorities, aggression, holdAreas, targetAreas, retreatPolicy, contingencies:[{trigger, then}], notes}` |
+| Start of Planning (normally computed earlier, during Regrouping and the opponents' Execution turns — §5.10) | board (text), our hand summary, resources, tech, event cards held, belief digest (threat map, opponent pace, tempo), the seat's policy profile (§5.8), last round's plan and its deviations | `RoundPlan{orders:[{type, planet, purpose, stackPreference}], buildPriorities, researchPriorities, aggression, holdAreas, targetAreas, postures:[{planet, posture, mustHold}], retreatPolicy, contingencies:[{trigger, then}], notes}` |
 | Battle start (Hard tier only) | the battle (units both sides, our hand, guard tokens/modules), plan | `BattleStance{commitLevel, protectUnits, acceptableLosses}` |
 | Regrouping: Play Event Cards, when ≥2 cards or a card with a strategic fork | cards' printed text, board | `EventChoice{card, resolutionIntent}` |
 | End of round | events of the round (formatted with `formatEvent`), plan, outcome | `Reflection{lessons, updatedAssessment}` — a short memo carried into the next call (bounded, replaces rather than accumulates) |
@@ -499,8 +499,7 @@ asynchronous and mostly happen on the opponents' time (§5.10); the router never
 `orders[]` and reports each deviation (`illegal: no friendly presence on Tarsonis`, `dominated:
 tactician valued Build on Chau Sara higher`) into the journal and into the next call's "deviations"
 section, so the model can correct course instead of hallucinating that its plan was executed. The
-tactician consumes `aggression`, `holdAreas`, `targetAreas` and `retreatPolicy` as evaluator weight
-overrides and as candidate ordering. Nothing in the plan is ever sent to the server.
+tactician consumes `aggression`, `holdAreas`, `targetAreas`, `postures` and `retreatPolicy` as evaluator weight overrides and as candidate ordering (§5.12). Nothing in the plan is ever sent to the server.
 
 **Explanation and personality** ride on the same calls: the plan's `notes` become the bot's
 visible "commander's log" (optional UI feature), and a per-faction persona preamble (Kerrigan is
@@ -847,6 +846,44 @@ enemy token, and downgrade the Tarsonis Mobilize to cycle 4. The tactician's num
 router acts; the deep plan that follows on the opponents' time carries the revised expansion.
 Without the wait the bot would have placed the Tarsonis Mobilize as planned and discovered the
 problem when its home base fell.
+
+### 5.12 Mid-level decisions: who owns "spread out or dig in"
+
+Between "which order goes where" (strategic) and "which card to play in this skirmish" (tactical)
+sits a class of decisions that need some planning but arise inside ordinary clusters: how to
+distribute units over a planet's areas, whether to expand or consolidate this round, what unit mix
+to build, which planet gets the next base, where workers go. No single layer owns them. The
+architecture handles all of them with the same division of labour, and unit disposition is the
+clearest example.
+
+**The trade-off, in rules.** Control requires presence (`CORE-BG-030`). Conquest points are scored
+per controlled area at Regrouping (`REGR-BG-110`), so a conquest area yields nothing unless a unit
+or base stands in it. Resource cards come with a base on the planet for every friendly area
+(`REGR-BG-070`), and the sole base-holder also gets every *empty* area (`REGR-BG-080`) — so on a
+planet you hold alone, spreading onto resource areas buys nothing, while on a contested planet
+every resource area needs a unit to be yours. A base is destroyed if an enemy unit stands in its
+area at Regrouping (`REGR-BG-020`), and enemies can land directly from an adjacent planet unless an
+Air Support module forbids it (`MOB-BG-040`, `MOD-BG-060`). A lone unit in a reachable area is a
+free kill and an area handed over. Unit limits cap concentration (`UNIT-BG-010`), the attacker gets
+two over the limit (`MOB-BG-090`), and skirmish count is the smaller side (`CBT-BG-050`), so
+numbers matter more than a single strong unit.
+
+**Who does what:**
+
+| Layer | Its part of the decision |
+|---|---|
+| **Belief model** | The *threat map*: for each of our areas, the enemy force that can reach it this round (same-planet units, adjacent planets with an enemy transport on the connecting route, tokens in the stacks), and the reverse for enemy areas. Every other layer reads posture off this. |
+| **Evaluator** | Where the trade-off is actually priced: control income (CP areas and, under the base rules above, resource areas) against threat-adjusted garrison strength per area, with a penalty for weakly held areas facing a real threat and a bonus for a garrisoned base area. Because tactician rollouts are scored at Regrouping, "spread and lose the lone Zergling" and "concentrate and forfeit two conquest points" are both *measured*, not guessed. |
+| **Strategist / doctrine** | Sets the *intent* per planet for the round — `postures: [{planet, posture: CLAIM \| FORTRESS \| FORWARD \| BALANCED, mustHold: [areas]}]` in the plan (§5.6) — and the risk appetite that biases the evaluator. With no LLM, the doctrine supplies the posture: `TURTLE` defaults to `FORTRESS` at home, `CP_RACE` to `CLAIM` on conquest planets. This is the round-level "spread vs. dig in" answer. |
+| **Tactician** | Produces the *actual disposition* inside each cluster that moves or places units — the Move Units step, unit placement in a Build order, retreat destinations, Defend-order area choice, setup starting forces, Event-card relocations. Its macro-action generator emits *dispositions* (assignments of units to areas) from a few posture templates parameterized by the threat map — claim-all, fortress, forward, balanced, and the plan's own posture — and evaluates them by determinized rollouts to Regrouping. It may deviate from the intended posture when the numbers say so; the deviation is reported to the strategist (§5.6). |
+| **Reflex** | The rule-based default when there is no search budget (Easy tier, or a cluster the tactician timed out on): garrison the base area with at least `max(2, reachable enemy force)`, put one unit on each conquest area that faces no threat, never leave a single unit where two or more enemies can reach, keep the rest with the base. |
+
+The same table applies, with different nouns, to the other mid-level decisions: the strategist or
+doctrine states the intent (build priorities, expansion target, research path), the tactician
+chooses the concrete action by simulation, the evaluator carries the trade-off, the reflex layer
+has a sane default. What distinguishes a "mid-level" decision from a strategic one is simply that
+it is resolved inside a cluster by the tactician rather than by a plan call — which also means it
+never waits for the LLM (§5.11) unless the surprise score says the whole plan is stale.
 
 ---
 
