@@ -199,6 +199,12 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A3.1 Determinizer — done, with the round-trip property (redacting a sample yields the view) tested at every phase.
 - A3.3 Battle search — the rollout engine and the flat Monte Carlo over stances exist (`TacticalBot`, applied to Move Units); the card-placement ISMCTS is not started, and the tactical bot only breaks even with the reflex bot.
 - A3.2, A3.4, A4–A7 — not started.
+- S1 Schemas — done: `api` with `SituationReport`, `Plan`, `RoundPlan`, the trigger vocabulary, `plan-schema.json` pinned to the records, `PlanValidator`.
+- S2 Port and adapters — done: `Strategist`, `NullStrategist`, `RecordedStrategist`/`RecordingStrategist`, `ClaudeStrategist` on anthropic-java 2.34.0 with structured output, caching breakpoint, per-kind models, timeouts, refusal/error handling, `TokenMeter`/`BudgetedStrategist`.
+- S3 Context builder and knowledge base — done: `RulesDigest` from the engine's rules text, `StaticPrefix` per faction and ruleset (13.5 K / 17 K tokens), the knowledge Markdown, `ReportBuilder` and `ContextBuilder`.
+- S4 Scheduler and plan cache — done: `PlanCache`, `Scheduler` (single flight, supersede, pre-empt, invalidate, round budgets, long-poll), `ThinkingClock`, `Contingencies` over `Facts`.
+- S5 The strategist container — done: `strategist-app` with the §7.5 API, `/healthz`, `/metrics`, env configuration; end-to-end test with a recorded strategist.
+- S6 Brain integration — done: `StrategistClient` (HTTP and in-process), `PlanAwareOrderPlanner` with deviations, `SurpriseScore`/`WaitMode`, `HardSeat`, `HardFactory`, `SC_TIER=hard`; the §5.11 worked example passes as a position test. Not done: the reflection memo and battle-stance calls (the port and schedule accept them; nothing posts them yet).
 
 ---
 

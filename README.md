@@ -44,18 +44,22 @@ rendered by the game server's Helm chart from the game's values and torn down wi
 ## Layout
 
 ```
+api/            the brain <-> strategist contract: SituationReport, Plan, the plan JSON schema, validation
 brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
-playbook/       named plays as data, play grounding, the play-driven order planner
+playbook/       named plays as data, play grounding, the play-driven and the plan-aware order planners
 tactician/      the determinizer, rollouts on the embedded engine, the tactical (Medium) bot
-sim/            the arena: bot vs bot in process, random baseline, ladder, CLI
-brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, main
+strategist/     the Strategist port and adapters (Claude, recorded, null), context builder, knowledge base,
+                plan cache, scheduler, contingencies, surprise score, the Hard seat
+strategist-app/ the strategist container: the brain <-> strategist HTTP API, metrics, main
+sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, the Hard factory
+brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, main, the Hard tier
 wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
 tools/          the A0 spikes
 docs/           architecture, system description, implementation plan, milestone records
 ```
 
-Not built yet (see the plan): the battle search and evaluator tuning, the strategist (LLM layer and
-its container), deployment (images, chart values, manager seat kinds).
+Not built yet (see the plan): the battle search and evaluator tuning, deployment (images, chart
+values, manager seat kinds), the reflection memo and battle-stance calls of the strategist.
 
 ## Build and run
 
