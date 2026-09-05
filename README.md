@@ -29,7 +29,10 @@ real `rulesEngine` in-process. Strategic decisions — the four orders of a Plan
 Event card to play, what to research — take a plan from an optional LLM *strategist* that thinks
 asynchronously on the opponents' time, publishes plans with precomputed contingencies, and never
 emits commands directly; the fast layers wait for it only when a surprise score says the board
-changed enough to be worth it, within a per-round thinking clock. A per-seat *policy profile*
+changed enough to be worth it, within a per-round thinking clock. Plans are expressed in named *plays* from a
+playbook — multi-order procedures such as "Build below Mobilize to found a base" with their
+preconditions, stack constraints and execution scripts — which the reflex planner, the tactician and
+the strategist all share. A per-seat *policy profile*
 (doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
 temperature, persona) is chosen or randomized per game and shapes every layer. Every layer is a
 complete player without the layers above it, which is also the difficulty ladder. Deployment v1 is
@@ -40,6 +43,7 @@ rendered by the game server's Helm chart from the game's values and torn down wi
 
 ```
 brain/       seat client, decision router, reflex policies, belief model, evaluator, journal
+playbook/    named plays as data, compiler to order placements, position tests
 tactician/   determinizer, macro-actions, flat Monte Carlo + ISMCTS
 strategist/  LLM client, prompts, plan schema, recorder/replayer
 sim/         engine embedding, arena (bot vs bot in process)

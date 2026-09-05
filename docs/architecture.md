@@ -34,6 +34,7 @@ play-throughs surfaced; Appendix C has references.
 | D8 | **The strategist is asynchronous.** It thinks on the opponents' time, keeps a versioned plan with contingencies, and the turn-facing layers wait for it only when a *surprise score* says the situation changed enough to be worth it, within a per-round thinking clock; a scripted doctrine default always exists. | LLM calls take 5–40 s. A bot must act within a second or two on routine turns, yet stop and think when an enemy token lands on its home planet right before its move. Pondering between turns, contingencies in the plan, and surprise-driven bounded waiting give all three. (§5.10, §5.11) |
 | D9 | **Behaviour is data: a per-seat *policy profile*** (doctrine × temperament × evaluator weights × decision temperature × persona), chosen or randomized per game and consumed by every layer. | Players want opponents that differ from game to game and can be told to "play aggressive" or "go for the Special Victory"; profiles make that a configuration, not a code path, and randomization inside decisions makes the bot less exploitable. (§5.8) |
 | D10 | **The LLM's context is generated, not hand-written**: a cached static prefix derived from `docs/rules.md`, the `Catalog` (unit tables, card texts) and a curated strategy knowledge base, plus a rendered board and *pre-evaluated candidate actions* computed by the tactician. The provider sits behind a one-method port (`Strategist`), Claude by default through the official SDK, with recorded and null implementations. | Everything the model needs already exists as data in the engine; deriving the prompt from it keeps the prompt in sync with the rules and cards, prompt caching makes the large stable prefix cheap, and scored candidates turn the LLM's weakest skill (tactics) into a choice among options the search already vetted. (§5.6.1–5.6.3) |
+| D11 | **Procedural knowledge is a playbook of named plays** — multi-order procedures with preconditions, order patterns that make the stack come out right, execution scripts, adapt rules and tests — and the round plan is expressed in plays, with orders derived. | "Build below Mobilize to expand" is something every player knows and no search discovers in a turn; as data it serves the reflex planner, the tactician's feasibility checks, the LLM's vocabulary and the game's explanations at once. (§5.13) |
 
 ---
 
@@ -368,7 +369,7 @@ cluster maps to a provider chain, e.g.:
 | Any single-candidate list | reflex: submit it |
 | Mechanical (`Confirm*`, `Pass*` when nothing else is offered, reveal) | reflex |
 | `RevealOrder` choice, `ExecuteOrder` vs `TakeEventCardOption` | reflex (plan-aware) |
-| `PLANNING_PLACE_ORDER` | strategist plan → reflex order planner (fallback: scripted opening book per faction/round) |
+| `PLANNING_PLACE_ORDER` | strategist plan expressed in plays (§5.13) → playbook compiler → reflex order planner (fallback: the doctrine's play priorities and the opening book) |
 | `MOBILIZE_MOVE_UNITS`, `DEFEND_MOVE_UNITS` | tactician over movement macro-actions → reflex |
 | `BATTLE_ARRANGEMENT`, `BATTLE_SUPPORT`, `BATTLE_CARD_PLACEMENT`, `BATTLE_RETREAT`, target choices | tactician (battle sub-search) → reflex |
 | `BUILD_PURCHASES`, `RESEARCH_PURCHASE` | plan-driven shopping list → tactician value check → reflex |
@@ -473,7 +474,7 @@ something to reason about:
 | When | Input | Output (schema) |
 |---|---|---|
 | Setup: faction and Stage I Leadership choice | roster, ruleset, opponents' picks so far | `SetupChoice{faction, leadershipCard, rationale}` (may be table-driven at lower tiers) |
-| Start of Planning (normally computed earlier, during Regrouping and the opponents' Execution turns — §5.10) | board (text), our hand summary, resources, tech, event cards held, belief digest (threat map, opponent pace, tempo), the seat's policy profile (§5.8), last round's plan and its deviations | `RoundPlan{orders:[{type, planet, purpose, stackPreference}], buildPriorities, researchPriorities, aggression, holdAreas, targetAreas, postures:[{planet, posture, mustHold}], retreatPolicy, contingencies:[{trigger, then}], notes}` |
+| Start of Planning (normally computed earlier, during Regrouping and the opponents' Execution turns — §5.10) | board (text), our hand summary, resources, tech, event cards held, belief digest (threat map, opponent pace, tempo), the seat's policy profile (§5.8), last round's plan and its deviations | `RoundPlan{plays:[{play, params, priority}], orders:[{type, planet, purpose, stackPreference}] (derived from the plays, §5.13), buildPriorities, researchPriorities, aggression, holdAreas, targetAreas, postures:[{planet, posture, mustHold}], retreatPolicy, contingencies:[{trigger, then}], notes}` |
 | Battle start (Hard tier only) | the battle (units both sides, our hand, guard tokens/modules), plan | `BattleStance{commitLevel, protectUnits, acceptableLosses}` |
 | Regrouping: Play Event Cards, when ≥2 cards or a card with a strategic fork | cards' printed text, board | `EventChoice{card, resolutionIntent}` |
 | End of round | events of the round (formatted with `formatEvent`), plan, outcome | `Reflection{lessons, updatedAssessment}` — a short memo carried into the next call (bounded, replaces rather than accumulates) |
@@ -587,8 +588,7 @@ retrieval system because the whole game fits in a few thousand tokens.
 
 #### 5.6.3 Strategy knowledge base
 
-The static prefix carries a curated, versioned strategy guide (`strategist/knowledge/`, Markdown,
-~2–3 K tokens) — general principles plus one section per faction — each item tagged with the rule
+The static prefix carries a curated, versioned strategy guide (`strategist/knowledge/`, Markdown, ~2–3 K tokens) — general principles, the playbook's play descriptions (§5.13), plus one section per faction — each item tagged with the rule
 IDs it exploits so it can be checked against `docs/rules.md` and dropped when a rule changes.
 Sources, in order of trust: the rulebook's own tips (kept as blockquotes in `docs/rules.md` —
 Build under Mobilize, first player is disadvantaged, permanent resources first, deplete to deny),
@@ -658,8 +658,7 @@ profile:
   switching: { onDoctrineFailure: true, randomEveryRound: 0.05 }
 ```
 
-**Doctrines** are the "specific strategy the AI should push for". Each is a small data record —
-not a code path — with: evaluator weight deltas, an order-mix prior for the Planning phase
+**Doctrines** are the "specific strategy the AI should push for". Each is a small data record — not a code path — with: a priority ordering over the playbook's plays (§5.13), evaluator weight deltas, an order-mix prior for the Planning phase
 (e.g. `AGGRESSIVE: {MOBILIZE: 0.5, BUILD: 0.35, RESEARCH: 0.15}`), build and research priority
 lists per building tier, target-selection rules for the tactician's macro-action generators,
 retreat thresholds, an *entry condition* and *exit conditions*. The initial set, per faction where
@@ -885,6 +884,100 @@ has a sane default. What distinguishes a "mid-level" decision from a strategic o
 it is resolved inside a cluster by the tactician rather than by a plan call — which also means it
 never waits for the LLM (§5.11) unless the surprise score says the whole plan is stale.
 
+### 5.13 The playbook: named plays as the unit of planning
+
+Every competent player carries a repertoire of *procedures* that span several orders and both
+halves of a round: to found a base on a new planet you place the Build **first** and the Mobilize
+**on top of it**, so that at execution — which runs the stack top-down (`PLAN-BG-080`) — the units
+arrive first and the Build's third sub-step then finds a friendly unit and no base and founds one
+(`BLD-BG-020`/`060`); you build the transport the round *before* the assault (`BLD-BG-090`,
+`MOB-BG-070`); you take a Research on a base planet before a fighting round because it draws three
+Combat cards (`RCH-BG-040`). None of this is discoverable by search in the time a turn allows, and
+an LLM asked for raw orders gets the stack order wrong often enough to matter. So the procedures
+are **data**: a **playbook** of named plays, and the plan is expressed in plays, not orders. This is
+hierarchical task-network planning in the small: plays are methods, the strategist or doctrine
+selects them, the tactician grounds their parameters and checks their feasibility by simulation.
+
+**A play** is a record with: preconditions (a predicate over the view and beliefs), parameters,
+an *order pattern* (order types, planets and the relative placement constraints that make the
+stack come out right), an *execution script* per order (which macro-actions to run when that
+order is revealed), abort and adapt rules (what to do when an opponent covers the stack), success
+criteria, resource and unit requirements, typical follow-ups, and the rule IDs it relies on. The
+schema, on the play the question started from:
+
+```yaml
+play: EXPAND_FOUND_BASE
+params: { target: planet, source: planet, force: unit-set }
+preconditions:
+  - no own base on target                      # BLD-BG-130
+  - own units on target, or on source with a transport on the route   # MOB-BG-040, MOB-BG-070
+  - target has an area with no enemy base and unit-limit room         # BLD-BG-140, UNIT-BG-010
+  - resources for a base after this round's other purchases           # BLD-BG-120
+orders:
+  - { type: BUILD,    planet: target, place: EARLY, mustStayBelow: MOBILIZE_TARGET }
+  - { type: MOBILIZE, planet: target, place: LATE,  id: MOBILIZE_TARGET }
+execution:
+  MOBILIZE_TARGET: disposition CLAIM on target, moving `force` in (transport if from source)
+  BUILD: skip sub-step 1 (no base yet, BLD-BG-070); purchases if useful; found the base in the
+         area with the most units, prefer a resource or conquest area
+adapt:
+  - stack covered by an enemy token above our Mobilize: keep (delay only) unless the belief model
+    rates it a Mobilize into our landing area, then switch the Build to the Event-card option and
+    re-plan the landing next round
+  - Mobilize executed but the base is unaffordable when the Build reveals: build what is affordable
+    or take the Event-card option
+success: own base on target at Regrouping
+followUps: [ECONOMY_TURN on target, REINFORCE target]
+rules: [PLAN-BG-080, BLD-BG-020, BLD-BG-060, BLD-BG-070, BLD-BG-120, BLD-BG-130, BLD-BG-140, MOB-BG-040, MOB-BG-070]
+```
+
+**The initial playbook** (base game, with Brood War additions marked):
+
+| Play | Order pattern | Key preconditions and rules | What the play encodes |
+|---|---|---|---|
+| `EXPAND_FOUND_BASE` | Build early, Mobilize late, same planet | above | the stack order that makes "arrive, then found" work |
+| `EXPAND_WITH_FRESH_UNITS` | Build on a base planet (units into the areas facing the route), Mobilize next round | `BLD-BG-110`, transport on route | a two-round expansion when nothing is in reach yet |
+| `REINFORCE` | Mobilize on the threatened planet (or Build on a base planet placing units into the threatened area) | `BLD-BG-110` lets a Build place units in any friendly or empty area | answering a threat without a battle |
+| `FORTIFY` (BW) | Defend order face-up in the Planning phase → guard token; Air Support / Defensive module via Build | `DEF-BW-*`, `MOD-BG-060`, `MOD-BW-120`; one Defend per phase, cannot be an Event-card draw | the expansion's cheap insurance |
+| `ASSAULT` | (round N−1) Build transports on the route and Research for cards; (round N) Mobilize late on the target planet, on top of the enemy's stack if possible | `MOB-BG-060` one enemy area per Mobilize, `MOB-BG-090` +2, `BTL-BG-040` attacker draws 3, `SPO-BG-070`/`080` special Mobilize | the multi-round setup a good attack needs |
+| `STAGE_THEN_STRIKE` | Mobilize onto an empty area of the target planet this round, attack from inside next round | `MOB-BG-050` (all moved units end on the active planet) | massing beyond a single transport hop |
+| `BLOCK` | our order placed late on top of an opponent's stack where we have presence or adjacency | `PLAN-BG-040`, `PLAN-BG-080`, `EXEC-BG-070` | delay and obstruction (§6.6); Build if we have a base there, else an accepted Event-card draw |
+| `BLUFF_THREAT` | a cheap order on an enemy planet we could reach | `RCH-BG-010` makes a Research there an Event-card draw | a signal that costs an order and nothing else |
+| `TECH_UP` | Research on a base planet; the Build that uses the unlocked unit next round | `RCH-BG-020`, `BLG-BG-030`/`040` level order, `BLG-BG-070` tech-required units | the two-round tech-then-build cadence |
+| `ECONOMY_TURN` | Build: workers first (they return at Regrouping), a base upgrade, a Supply/R&D module | `BLD-BG-080`, `REGR-BG-100`, `MOD-BG-020` | worker timing |
+| `DENY_RESOURCES` | force-mine a card we are about to lose | `RES-BG-070`…`100`, the threat map | scorched earth on the right round |
+| `EVACUATE` | transport on the route first, then the retreat has somewhere to go | `BTL-BG-300`/`310` | not losing an army to a missing transport |
+| `EVENT_TEMPO` | prefer the Event-card option when leading late, to run the deck down | `EXEC-BG-050`, `WIN-BG-070` | ending the game on your terms |
+| `SETUP_OPENING` (per faction) | planet placement, base placement, z-axis, starting forces | `GAL-*` | the opening book |
+| battle plays | pairing templates (match targeting, protect Assist units), card commitment policies (lead with deck play when the hand is weak, reinforcement only with an icon match), splash and cloak procedures, retreat choice | `CBT-*`, `BTL-*`, `KEY-*` | the tactician's candidate generators for battle clusters |
+
+**How each layer uses it:**
+
+- **Strategist**: the `RoundPlan` is `plays: [{play, params, priority}]` plus free-form intent;
+  `orders[]` is *derived* by compiling the plays' order patterns into concrete placements per cycle.
+  The model chooses among named plays it has read the descriptions of (the playbook is part of the
+  static prefix, §5.6.2), which is far more robust than asking it for order types and stack
+  positions, and its deviations are reported in the same vocabulary ("`EXPAND_FOUND_BASE` Tarsonis
+  aborted: no transport on route r2").
+- **Doctrine / reflex order planner**: a doctrine is, concretely, a priority ordering over plays
+  plus the posture defaults of §5.12; without an LLM the planner picks the highest-priority
+  feasible plays until four orders are placed. This is what makes the A1 reflex bot competent
+  rather than merely legal.
+- **Tactician**: a play is a round-spanning macro-action; feasibility and value are checked by the
+  Planning-phase simulation of §6.6 with the play's order pattern instantiated against sampled
+  opponent placements — which is also how conflicts between plays (two plays wanting the same
+  cycle slot, resource double-booking) are resolved.
+- **Router**: every placed order carries the *play instance* it belongs to, so when the order is
+  revealed the router knows which execution script to run and which adapt rule applies if the
+  board changed since placement. Play instances live in the journal and are how a game replay
+  explains itself.
+- **Arena**: each play has position tests ("given these resources and units, `EXPAND_FOUND_BASE`
+  to Tarsonis ends the round with a base there") and the doctrine matrix measures which plays win
+  at which tier, which is the feedback loop for adding and retiring plays.
+
+Plays are the part of the system that most rewards a strong human player's input, and adding one
+is a data change with a test, not a code path.
+
 ---
 
 ## 6. Game- and engine-specific handling worth calling out
@@ -1013,6 +1106,7 @@ How the layers play it:
 ```
 ai/
   brain/        seat client, router, reflex policies, belief model, evaluator, journal  (no LLM dep)
+  playbook/     plays as data + compiler to order placements and execution scripts + position tests (depends on brain)
   tactician/    determinizer, macro-action generators, flat MC + ISMCTS, budgets       (depends on brain, engine)
   strategist/   Strategist port + Claude adapter, context builder, generated static prefix,
                 knowledge/ (strategy guide), plan schemas, scheduler, recorder/replayer  (depends on brain, tactician)
@@ -1215,7 +1309,7 @@ Each milestone ends with the arena ladder updated and a plan record under `docs/
 | # | Milestone | Deliverable | Acceptance |
 |---|---|---|---|
 | A0 | **Spikes** (done, `tools/`) | HTTP autoplay on `sc-console/core`; in-process random self-play benchmark against `Bootstrap` | Numbers in Appendix A; stalls in Appendix B filed against `rulesEngine` |
-| A1 | **Legal, complete reflex bot** | `brain` with router + reflex policy for every command kind, both rulesets, seat client, journal; `sim` arena runs bot-vs-bot in process | 1 000 arena games, 0 rejections, 0 non-engine stalls; a whole game over HTTP vs. a human in `ui-console`; beats the random policy > 95 % |
+| A1 | **Legal, complete reflex bot** | `brain` with router + reflex policy for every command kind, both rulesets, seat client, journal; the core playbook (`EXPAND_FOUND_BASE`, `REINFORCE`, `ASSAULT`, `BLOCK`, `TECH_UP`, `ECONOMY_TURN`, `EVACUATE`, a setup opening per faction — §5.13) with its position tests; `sim` arena runs bot-vs-bot in process | 1 000 arena games, 0 rejections, 0 non-engine stalls; a whole game over HTTP vs. a human in `ui-console`; beats the random policy > 95 % |
 | A2 | **Evaluator, profiles, tuned reflex** | evaluator with per-faction weights; policy profiles (doctrines, temperaments, temperatures, mid-game switching); payment planner; opening book per doctrine; arena tuning loop and the doctrine × faction matrix | beats A1 > 65 %; average game length within human norms; no profile degenerate in the matrix |
 | A3 | **Tactician: battles** | determinizer, belief model (cards), ISMCTS for card placement, flat MC for arrangement/support/retreat | beats A2 > 65 % in 2-player; battle-outcome regression suite from journaled positions |
 | A4 | **Tactician: movement, build, research, planning** | macro-action generators, flat MC over determinizations to end of round, order priors and the Planning-phase simulation (§6.6), the tech value table (§6.5) | beats A3 > 60 %; 6-player arena games stable; the value table reproduces known-good tech paths |
