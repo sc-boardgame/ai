@@ -51,12 +51,17 @@ public final class TacticalBot implements Bot {
      * step cap. {@code battleSamples} 0 leaves battles to the reflex heuristics.
      */
     public record Budget(int samples, int stepCap, int battleTopK, int battleSamples, int planningTopK, int planningSamples,
-                         int ismctsIterations) {
-        public static final Budget MEDIUM = new Budget(6, 160, 5, 4, 3, 2, 0);
-        public static final Budget HARD = new Budget(16, 240, 8, 12, 4, 6, 0);
+                         int ismctsIterations, int shoppingTopK, int shoppingSamples) {
+        public static final Budget MEDIUM = new Budget(6, 160, 5, 4, 3, 2, 0, 3, 2);
+        public static final Budget HARD = new Budget(16, 240, 8, 12, 4, 6, 0, 4, 4);
         /** The Commander tier (docs/architecture.md §5.8): Hard plus ISMCTS for card placement. */
-        public static final Budget COMMANDER = new Budget(16, 240, 8, 12, 4, 6, 60);
-        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0, 0, 0, 0);
+        public static final Budget COMMANDER = new Budget(16, 240, 8, 12, 4, 6, 60, 4, 4);
+        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0, 0, 0, 0, 0, 0);
+
+        public Budget(int samples, int stepCap, int battleTopK, int battleSamples, int planningTopK, int planningSamples,
+                      int ismctsIterations) {
+            this(samples, stepCap, battleTopK, battleSamples, planningTopK, planningSamples, ismctsIterations, 0, 0);
+        }
 
         public Budget(int samples, int stepCap) {
             this(samples, stepCap, 5, 4, 3, 2, 0);
@@ -133,6 +138,9 @@ public final class TacticalBot implements Bot {
         if (context.cluster() == Cluster.PLANNING_PLACE_ORDER && budget.planningSamples() > 0) {
             return planPlacement(context, input, memory);
         }
+        if ((context.cluster() == Cluster.BUILD_PURCHASES || context.cluster() == Cluster.RESEARCH) && budget.shoppingSamples() > 0) {
+            return shop(context, input, memory);
+        }
         if (context.cluster() != Cluster.MOBILIZE_MOVE_UNITS) {
             return reflex.decide(input, memory);
         }
@@ -182,6 +190,57 @@ public final class TacticalBot implements Bot {
         Optional<String> instance = top.stream().filter(r -> r.command().equals(chosen)).findFirst()
                 .flatMap(RankedPlacement::playInstance);
         return new Decision(chosen, Cluster.PLANNING_PLACE_ORDER, "tactician.planning", scored, instance);
+    }
+
+    /**
+     * The shopping-list check of docs/architecture.md §5.4 (A4): the reflex Build/Research
+     * heuristics rank the purchases; the top few are played to the order's resolution over
+     * determinizations and the best-scoring one is bought. Passes are always among the candidates.
+     */
+    private Decision shop(DecisionContext context, SeatInput input, SeatMemory memory) {
+        Decision reflexAnswer = reflex.decide(input, memory);
+        Optional<OrderId> order = context.frame(Frame.BuildFrame.class).map(Frame.BuildFrame::order)
+                .or(() -> context.frame(Frame.ResearchFrame.class).map(Frame.ResearchFrame::order));
+        if (order.isEmpty() || reflexAnswer.candidates().size() < 2) {
+            return reflexAnswer;
+        }
+        List<Candidate> ranked = new ArrayList<>(reflexAnswer.candidates());
+        ranked.sort(Comparator.comparingDouble((Candidate c) -> -c.score()));
+        List<Command> candidates = new ArrayList<>();
+        for (Candidate c : ranked) {
+            if (candidates.size() >= budget.shoppingTopK()) {
+                break;
+            }
+            if (input.legal().contains(c.command())) {
+                candidates.add(c.command());
+            }
+        }
+        if (!candidates.contains(reflexAnswer.command()) && input.legal().contains(reflexAnswer.command())) {
+            candidates.add(reflexAnswer.command());
+        }
+        for (Command c : input.legal()) {
+            if ((c instanceof Command.PassBuildStep || c instanceof Command.PassResearchStep) && !candidates.contains(c)) {
+                candidates.add(c);
+            }
+        }
+        if (candidates.size() < 2) {
+            return reflexAnswer;
+        }
+        List<Candidate> scored = search.evaluate(input, memory, candidates, Rollout.Horizon.orderResolved(order.get()),
+                budget.shoppingSamples(), budget.stepCap());
+        Candidate best = null;
+        for (Candidate c : scored) {
+            if (!Double.isNaN(c.score()) && (best == null || c.score() > best.score() + 1e-9)) {
+                best = c;
+            }
+        }
+        if (best == null) {
+            return reflexAnswer;
+        }
+        Command chosen = best.command();
+        // The reflex answer carries a composed payment; a plain candidate from the offered list gets one too.
+        Command paid = ai.brain.reflex.PaymentPlanner.recompose(new Board(input.view(), catalog), chosen);
+        return new Decision(paid, context.cluster(), "tactician.shopping", scored, Optional.empty());
     }
 
     private static boolean isBattleChoice(Cluster cluster) {
