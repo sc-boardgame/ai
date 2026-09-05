@@ -199,6 +199,10 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A3.1 Determinizer — done, with the round-trip property (redacting a sample yields the view) tested at every phase.
 - A3.3 Battle search — the rollout engine and the flat Monte Carlo over stances exist (`TacticalBot`, applied to Move Units); the card-placement ISMCTS is not started, and the tactical bot only breaks even with the reflex bot.
 - A3.2, A3.4, A4–A7 — not started.
+- D1 Images — done: `brain-app/Dockerfile`, `strategist-app/Dockerfile` (against Track S's contract, ahead of the module), `.github/workflows/images.yml` building both on every PR and publishing to Harbor from the Gitea runner. Not yet built by a Docker daemon anywhere — the first `build` job run is the proof.
+- D2 Chart — done in `server/charts/sc-game-server` 0.2.0: the `bots` values block and schema, one Deployment per AI seat with the brain and the optional strategist container, two egress NetworkPolicies, `ci/bots-values.yaml`. The golden render was produced by hand for want of `helm`; regenerate it with `tests/render.sh` on the first machine that has one (`plans/track-d-deployment.md`).
+- D3 Manager — done (manager M9): V6 seat `controller`/`tier`/`profile`, `POST /api/sessions` `seats[]`, `buildValues` emitting `bots`, claim/invite/reveal refusing AI seats, the create form and the "AI · Hard" labels, `PUT`/`DELETE …/seats/:i/bot` patching a running game's Application; 431 tests green against a real Postgres. Never run against a cluster.
+- D4 Operations — done: `/metrics` on the brain (`ai.app.Metrics`, scraped in a test), the wire-manifest gate (`WireManifestGateTest` against a pinned manifest, its own CI step), the quota re-derived in `deploy/README.md` (the ceiling is `requests.cpu`, not pods; no quota file was changed). Strategist metrics are Track S's container.
 
 ---
 
