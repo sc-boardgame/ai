@@ -48,14 +48,18 @@ brain/          seat model, router, reflex policies, profiles, threat map, evalu
 playbook/       named plays as data, play grounding, the play-driven order planner
 tactician/      the determinizer, rollouts on the embedded engine, the tactical (Medium) bot
 sim/            the arena: bot vs bot in process, random baseline, ladder, CLI
-brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, main
+brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, Dockerfile
+strategist-app/ the strategist container's Dockerfile (the module itself is Track S's)
 wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
+deploy/         how the bots reach the cluster: images, chart values, manager fields, quota, operations
 tools/          the A0 spikes
 docs/           architecture, system description, implementation plan, milestone records
 ```
 
 Not built yet (see the plan): the battle search and evaluator tuning, the strategist (LLM layer and
-its container), deployment (images, chart values, manager seat kinds).
+its container). Deployment (images, the chart's `bots` block, the manager's AI seats, `/metrics`,
+the wire-manifest gate) is built but has never run on the cluster — see
+[`docs/plans/track-d-deployment.md`](docs/plans/track-d-deployment.md).
 
 ## Build and run
 

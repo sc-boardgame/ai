@@ -202,9 +202,13 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A3.2 Card knowledge — done (T1).
 - A3.3 Battle search — done (T4): `Search`, `BattleSearch`; tactical beats reflex 63 % over 60 seeds.
 - A3.4 Position suite — done (T8).
-- A4 Planning simulation — done (T5); tech value table — done (T6, measured offline); shopping-list rollouts for Build/Research — not done (reflex heuristics stand).
+- A4 Planning simulation — done (T5); tech value table — done (T6, measured offline); shopping-list rollouts for Build/Research — done (`tactician.shopping`).
 - A7 Commander — done (T9): ISMCTS card placement, journal-learned priors; personas and the commander's log belong to the strategist track.
 - Track S and Track D — see their own lines below (added by their tracks).
+- D1 Images — done: `brain-app/Dockerfile`, `strategist-app/Dockerfile` (against Track S's contract, ahead of the module), `.github/workflows/images.yml` building both on every PR and publishing to Harbor from the Gitea runner. Not yet built by a Docker daemon anywhere — the first `build` job run is the proof.
+- D2 Chart — done in `server/charts/sc-game-server` 0.2.0: the `bots` values block and schema, one Deployment per AI seat with the brain and the optional strategist container, two egress NetworkPolicies, `ci/bots-values.yaml`. The golden render was produced by hand for want of `helm`; regenerate it with `tests/render.sh` on the first machine that has one (`plans/track-d-deployment.md`).
+- D3 Manager — done (manager M9): V6 seat `controller`/`tier`/`profile`, `POST /api/sessions` `seats[]`, `buildValues` emitting `bots`, claim/invite/reveal refusing AI seats, the create form and the "AI · Hard" labels, `PUT`/`DELETE …/seats/:i/bot` patching a running game's Application; 431 tests green against a real Postgres. Never run against a cluster.
+- D4 Operations — done: `/metrics` on the brain (`ai.app.Metrics`, scraped in a test), the wire-manifest gate (`WireManifestGateTest` against a pinned manifest, its own CI step), the quota re-derived in `deploy/README.md` (the ceiling is `requests.cpu`, not pods; no quota file was changed). Strategist metrics are Track S's container.
 
 ---
 

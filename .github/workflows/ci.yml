@@ -58,6 +58,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Wire-manifest gate
+        working-directory: ai
+        # docs/architecture.md §6.3: the pinned brain/src/test/resources/wire-manifest.json against
+        # what the checked-out engine generates. Run on its own, first, so a contract change reads
+        # as "the engine's wire contract moved" in the job list rather than as one red test among
+        # hundreds — the build step below runs it again as part of the full suite.
+        run: ./gradlew :brain:test --tests 'ai.brain.wire.WireManifestGateTest' --no-daemon
+
       - name: Build
         working-directory: ai
         run: ./gradlew build --no-daemon

@@ -32,7 +32,7 @@ Modules and the direction of dependencies:
 | `playbook` | named plays as data, play grounding, the play-driven order planner | `brain` |
 | `tactician` | the determinizer, rollouts on the embedded engine, the tactical bot | `brain`, `playbook` |
 | `sim` | the arena, random baseline, ladder, CLI | `brain`, `playbook`, `tactician` |
-| `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `main` | `brain`, `playbook`, `tactician`, `sim` |
+| `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `/metrics`, `main`; the brain image's Dockerfile | `brain`, `playbook`, `tactician`, `sim` |
 | `wire-contract` | tests only: the brain's codec against the server's, and an end-to-end game against the real server | `brain`, `brain-app`, `server` (included build) |
 
 `settings.gradle.kts` finds `rulesEngine` (and, for `wire-contract`, `server`) as sibling
@@ -280,8 +280,8 @@ and answered with the first offered command (four in a row abort); `503` retries
 `Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_TIER` (`easy` | `medium`),
 `SC_PROFILE` (`random` or `DOCTRINE:TEMPERAMENT`), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
-connection, last event age and rejections; 200 while connected and fresh). Exit code 2 if any
-command was rejected.
+connection, last event age and rejections; 200 while connected and fresh; `/metrics` on the same
+port — §15). Exit code 2 if any command was rejected.
 
 ```
 ./gradlew :brain-app:installDist
@@ -299,7 +299,8 @@ tests); `JsonLinesJournal` writes one JSON object per line:
 
 | Where | What |
 |---|---|
-| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness |
+| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§15) |
+| `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed; timing fit |
 | `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; the aggregation rule |
 | `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays |
@@ -332,3 +333,66 @@ Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
   that point.
 - `TakeEventCardOption` with an empty Event deck throws `IndexOutOfBoundsException` inside
   `ExecutionDecider.decideTakeEventCardOption` (four-player games reach it).
+
+## 15. Deployment
+
+The one-pod-per-AI-seat topology of the architecture's §7.2, as built across three repositories
+(operating notes: [`../deploy/README.md`](../deploy/README.md); the record of what was and was not
+validated: [`plans/track-d-deployment.md`](plans/track-d-deployment.md)).
+
+**Images** (`brain-app/Dockerfile`, `strategist-app/Dockerfile`; both built from the parent
+directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain` runs `ai.app.Main`
+on `eclipse-temurin:24-jre` as UID 10001 with `-XX:+UseSerialGC -XX:MaxRAMPercentage=50` (a ~384 Mi
+heap under the chart's 768 Mi limit), `SC_HEALTH_PORT=8080`, `SC_JOURNAL=/journal/decisions.jsonl`;
+`ai-strategist` runs `ai.strategist.app.Main` on 8090 and is written against Track S's contract
+(env `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODEL`, `SC_STRATEGIST_TOKEN_CAP`, `ANTHROPIC_API_KEY`).
+`.github/workflows/images.yml` builds both on every PR and push (GitHub, no push), mirrors the
+repository to Gitea, and on the Gitea runner builds with kaniko and pushes
+`registry.example.com/sc-boardgame/ai-brain` and `…/ai-strategist` as `<sha8>` (and
+`<tag>-<sha8>`, `<tag>` on a tag), the server pipeline's rules and secrets throughout.
+
+**Chart** (`server/charts/sc-game-server` ≥ 0.2.0, values `bots`): `brainImage`,
+`strategistImage`, `seats[{player, tier, profile}]`, `llm{existingSecret, apiKeyKey, model,
+perGameTokenCap}`, plus defaulted `pacing`, `healthPort`, `strategistPort`, `brainJavaOpts`,
+`journal.sizeLimit`, `resources.{brain,strategist}`, `readiness`, `networkPolicy`. Per seat one
+`Deployment` `game-<shortId>-bot-<player>` (1 replica, `Recreate`, own selector labels so the game
+Service never routes to it): the `brain` container with `SC_BASE=http://game-<shortId>-sc-game-server:7070`,
+`SC_SEAT`, `SC_TIER`, `SC_PROFILE` (`random` or `DOCTRINE:TEMPERAMENT`), `SC_SEED` (the game's),
+`SC_PACING`, `SCBG_SEAT_TOKENS` from the same `tokens.existingSecret` key the server reads, an
+`emptyDir` journal, readiness on `/healthz`; for `hard`/`commander` also `SC_STRATEGIST_URL=http://localhost:8090`
+and the `strategist` container with the key from `bots.llm.existingSecret`. Two egress-only
+NetworkPolicies: every bot pod to the game pod on 7070 and to DNS; pods with a strategist
+additionally to 443 outside the private ranges (per pod — a policy cannot tell containers apart).
+A seat not in `game.players`, a seat listed twice, or a needed image left blank fails the render.
+`ci/bots-values.yaml` is the fixture mirroring the manager's output; `tests/invalid/bot-bad-tier.yaml`
+must be rejected by the schema.
+
+**Manager** (migration V6, append-only): `game_seat.controller` (`HUMAN|AI`), `tier`, `profile`
+(text, the brain's own `SC_PROFILE` form); an AI seat is never claimed (a CHECK, and `claim` only
+picks human rows). `POST /api/sessions` takes `seats[{controller, tier?, profile?}]`, one per seat;
+`buildValues` emits the `bots` block for the AI rows and nothing for a game without them;
+claim, invite and reveal answer 409 for a bot's seat; `PublicSeat` carries `controller` and `tier`
+(public) and `profile` (owner-only); the create form has per-seat "Who plays" rows (Human/AI, tier,
+one of the five implemented doctrines or random, temperament), the browser and the game page label
+"AI · Hard". `PUT`/`DELETE /api/sessions/:id/seats/:i/bot` hand a free seat to a bot or back on a
+running game: the row changes under the session lock, then `provisioner.reconfigure` merge-patches
+`spec` on the Argo CD `Application` (chart version read off the live object); on failure the row is
+restored and an `ERROR{stage: reconfigure}` audited. Configuration: `BOT_BRAIN_IMAGE` (the on/off
+switch — unset, an AI seat is refused with 503), `BOT_STRATEGIST_IMAGE`, `BOT_LLM_SECRET`,
+`BOT_LLM_MODEL`, `BOT_LLM_TOKEN_CAP`.
+
+**Metrics** (`ai.app.Metrics`, `GET /metrics` on the health port, Prometheus text format): a
+`Journal` decorator counting every decision — `bot_decisions_total{seat,cluster,provider}`,
+`bot_decision_seconds` (histogram, 5 ms … 10 s buckets) — plus, read live from the seat client at
+scrape time, `bot_rejections_total` (must stay 0), `bot_stream_connected`,
+`bot_last_event_age_seconds`, and `bot_stalled` (1 after five minutes of silence on a connected
+stream; a heuristic, since a slow human looks the same from a seat).
+
+**The wire-manifest gate** (`WireManifestGateTest`, `brain`): `brain/src/test/resources/wire-manifest.json`
+is the pinned copy of the engine's `docs/data/wire-manifest.json` — every `Command`,
+`RedactedEvent` and `Rejection` kind with its field order — that the router, `CommandKinds`, the
+policies and the codec were written against. The test regenerates the manifest from the engine on
+the classpath (`engine.WireManifest.toJson()`) and fails naming every kind that appeared, vanished
+or changed shape; an engine bump is therefore a visible build failure, and accepting the new
+contract is a copy of the engine's file over the pinned one after the brain has caught up. CI runs
+it as its own step before the full build.

@@ -1,0 +1,29 @@
+# NAMED "Dockerfile.dockerignore", NOT ".dockerignore" — the same arrangement as server/, for the
+# same reason: `docker build -f ai/brain-app/Dockerfile .` runs from the parent sc-boardgame/
+# directory, and Docker reads a plain `.dockerignore` only from the ROOT of that context, which is
+# not a git repository this file could live in. BuildKit's per-Dockerfile ignore file
+# ("<Dockerfile name>.dockerignore", beside the Dockerfile) travels with the repo instead.
+# kaniko knows only the root form, so CI copies this file to the context root before building.
+#
+# Default-deny at the context root, then re-include only the two trees the Dockerfile COPYs from.
+# The root also holds `server/`, `ui-browser/node_modules` and `assets/` (gigabytes), so an
+# allowlist is the only rule that stays correct.
+/*
+!/ai
+!/rulesEngine
+
+# --- Trim each allowed tree to what the build actually reads ------------------------------
+**/build/
+**/.gradle/
+**/.claude/
+**/*.iml
+**/.idea/
+**/.DS_Store
+ai/docs/
+ai/deploy/
+ai/tools/
+ai/wire-contract/
+ai/.git
+ai/.github
+rulesEngine/docs/
+rulesEngine/.git
