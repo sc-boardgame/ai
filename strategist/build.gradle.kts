@@ -3,12 +3,13 @@
 // scheduler, the contingency and surprise evaluation, the brain-side Hard seat. Depends on brain,
 // playbook and the api; the Anthropic SDK is used only by ClaudeStrategist.
 plugins {
+    `java-library`
     `java-test-fixtures`
 }
 
 dependencies {
-    implementation(project(":api"))
-    implementation(project(":brain"))
+    api(project(":api"))
+    api(project(":brain"))
     implementation(project(":playbook"))
     implementation("sc-boardgame:engine")
     implementation("org.pcollections:pcollections:4.0.2")

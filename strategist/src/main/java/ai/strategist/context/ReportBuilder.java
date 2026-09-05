@@ -132,8 +132,9 @@ public final class ReportBuilder {
 
     /**
      * A digest of what a plan reasons about (docs/architecture.md §5.10 "a hash of the planets"):
-     * per placed planet its areas' unit counts by controller, bases, and the owners in its order
-     * stack. Changes when units move, a base falls or a token lands; not when a hand changes.
+     * per placed planet its areas' unit counts by controller and bases. Changes when units move or
+     * a base falls; not when a token lands (the surprise detectors of §5.11 watch the stacks) and
+     * not when a hand changes.
      */
     public static String planetsHash(Board b) {
         StringBuilder s = new StringBuilder();
@@ -146,12 +147,6 @@ public final class ReportBuilder {
                 }
                 s.append(a).append(byOwner);
                 b.baseIn(p, a).ifPresent(base -> s.append("B").append(base.id().owner().leader()));
-            }
-            PVector<RedactedOrder> stack = b.view().orderStacks().get(p);
-            if (stack != null) {
-                for (RedactedOrder o : stack) {
-                    s.append('/').append(o.owner().leader());
-                }
             }
             s.append(';');
         }

@@ -84,13 +84,15 @@ class ContextBuilderTest {
     @Test
     void planetsHashTracksTheBoardNotTheHand() {
         Games.Position a = Games.playUntil(11, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
-        Games.Position b = Games.playUntil(11, false, s -> false, a.commands() + 1);
+        Games.Position placed = Games.playUntil(11, false, s -> false, a.commands() + 1);
+        Games.Position regrouping = Games.playUntil(11, false, s -> Games.topIs(s, Frame.RegroupingFrame.class));
         PlayerId p1 = Games.P1;
         String ha = ReportBuilder.planetsHash(new ai.brain.board.Board(a.inputFor(p1).view(), Games.CATALOG));
-        String hb = ReportBuilder.planetsHash(new ai.brain.board.Board(b.inputFor(p1).view(), Games.CATALOG));
         assertEquals(ha, ReportBuilder.planetsHash(new ai.brain.board.Board(a.inputFor(p1).view(), Games.CATALOG)));
-        // One placement later a token sits in a stack: the hash moved.
-        assertTrue(!ha.equals(hb), "an order placed changes the planets hash");
+        // A token placed does not move the hash (the surprise detectors watch the stacks); units moved and built do.
+        assertEquals(ha, ReportBuilder.planetsHash(new ai.brain.board.Board(placed.inputFor(p1).view(), Games.CATALOG)));
+        String hr = ReportBuilder.planetsHash(new ai.brain.board.Board(regrouping.inputFor(p1).view(), Games.CATALOG));
+        assertTrue(!ha.equals(hr), "a round of execution changes the planets hash");
     }
 
     @Test

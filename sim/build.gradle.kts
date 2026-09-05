@@ -11,6 +11,8 @@ dependencies {
     implementation(project(":brain"))
     implementation(project(":playbook"))
     implementation(project(":tactician"))
+    implementation(project(":strategist"))
+    testImplementation(testFixtures(project(":strategist")))
     implementation("sc-boardgame:engine")
     implementation("org.pcollections:pcollections:4.0.2")
     testImplementation(testFixtures(project(":brain")))
