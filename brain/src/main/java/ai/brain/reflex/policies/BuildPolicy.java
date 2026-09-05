@@ -1,0 +1,158 @@
+package ai.brain.reflex.policies;
+
+import ai.brain.board.Board;
+import ai.brain.reflex.Policy;
+import ai.brain.reflex.Situation;
+import ai.brain.seat.Candidate;
+import ai.brain.seat.Decision;
+import engine.catalog.UnitDef;
+import engine.command.Command;
+import engine.query.ResourcePaymentQuery;
+import engine.state.Frame;
+import engine.state.PlanetId;
+import engine.state.ResourceCardId;
+import engine.state.Unit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The Build order's three sub-steps ({@code BLD-BG-020}): workers up to what our Resource cards can
+ * employ ({@code RES-BG-050}), a transport where expansion needs one ({@code BLD-BG-090}), units by
+ * strength and targeting coverage into the safest area ({@code BLD-BG-110}), then a building before
+ * a module ({@code BLD-BG-150}), then a base where our units stand ({@code BLD-BG-120}). Every loop
+ * is bounded by the engine (unit build limit, one upgrade each, one base) or by a worker target that
+ * each purchase moves toward.
+ */
+public final class BuildPolicy implements Policy {
+
+    public static final String NAME = "reflex.build";
+
+    @Override
+    public Optional<Decision> decide(Situation s) {
+        Optional<Frame.BuildFrame> frame = s.context().frame(Frame.BuildFrame.class);
+        if (frame.isEmpty()) {
+            return Optional.empty();
+        }
+        return switch (frame.get().step()) {
+            case UNITS -> units(s, frame.get());
+            case UPGRADES -> upgrades(s);
+            case BASE -> base(s, frame.get());
+        };
+    }
+
+    private Optional<Decision> units(Situation s, Frame.BuildFrame frame) {
+        Board b = s.board();
+        List<Candidate> candidates = new ArrayList<>();
+        int workersTarget = workerTarget(b);
+        int workersOwned = b.mine().workerPool().available() + b.mine().workerPool().unavailable()
+                + b.mine().workerPool().working().values().stream().mapToInt(Integer::intValue).sum();
+        for (Command.BuildWorkers c : s.offered(Command.BuildWorkers.class)) {
+            if (workersOwned < workersTarget && frame.unitsBuilt() == 0) {
+                candidates.add(new Candidate(c, 6.0));
+            }
+        }
+        PlanetId planet = frame.planet();
+        boolean hasTransport = !b.transportRoutesOf(b.me(), planet).isEmpty();
+        for (Command.BuildTransport c : s.offered(Command.BuildTransport.class)) {
+            if (hasTransport || b.unitsOf(b.me(), planet).size() < 2) {
+                continue;
+            }
+            PlanetId other = b.routePlanets(c.route()).stream().filter(p -> !p.equals(planet)).findFirst().orElse(planet);
+            double score = 3 + b.planetValue(other) * 0.3 - (b.hasEnemyBaseOn(other) ? 2 : 0);
+            candidates.add(new Candidate(c, score));
+        }
+        boolean haveAntiAir = false;
+        boolean haveAntiGround = false;
+        for (Unit u : b.unitsOn(planet)) {
+            if (u.id().owner().equals(b.me())) {
+                UnitDef d = b.def(u.id());
+                haveAntiAir |= d.canTargetFlying();
+                haveAntiGround |= d.canTargetGround();
+            }
+        }
+        for (Command.BuildUnit c : s.offered(Command.BuildUnit.class)) {
+            if (!c.destroys().isEmpty()) {
+                continue; // never destroy own units to make room
+            }
+            UnitDef d = b.def(c.unit());
+            double score = 2 + b.strength(d);
+            if (!haveAntiAir && d.canTargetFlying()) {
+                score += 1.5;
+            }
+            if (!haveAntiGround && d.canTargetGround()) {
+                score += 1.5;
+            }
+            if (d.assist()) {
+                score -= 1;
+            }
+            score += areaSafety(b, planet, c.areaIndex());
+            candidates.add(new Candidate(c, score));
+        }
+        if (candidates.isEmpty()) {
+            return pass(s);
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** Prefer the base area, then areas with fewer own units and no enemies. */
+    private static double areaSafety(Board b, PlanetId planet, int areaIndex) {
+        double score = b.baseIn(planet, areaIndex).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 1.0 : 0.0;
+        score -= b.enemyUnitsIn(planet, areaIndex).size() * 2;
+        score -= b.unitsOf(b.me(), planet, areaIndex).size() * 0.2;
+        score += b.isEmpty(planet, areaIndex) ? b.areaValue(planet, areaIndex) * 0.2 : 0;
+        return score;
+    }
+
+    /** {@code RES-BG-050}: more workers than our Resource cards can employ are dead weight. */
+    static int workerTarget(Board b) {
+        int capacity = 0;
+        for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), b.me())) {
+            capacity += ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0);
+        }
+        return Math.min(capacity + 1, 16);
+    }
+
+    private Optional<Decision> upgrades(Situation s) {
+        Board b = s.board();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.PurchaseBuildingOrModule c : s.offered(Command.PurchaseBuildingOrModule.class)) {
+            double score = switch (c.upgrade()) {
+                case Command.PurchaseBuildingOrModule.Upgrade.Building building -> 6;
+                case Command.PurchaseBuildingOrModule.Upgrade.Module module -> switch (module.id().type()) {
+                    case SUPPLY -> 4;
+                    case RESEARCH_AND_DEVELOPMENT -> 3;
+                    case AIR_SUPPORT -> 2.5;
+                    case DEFENSIVE, ASSIST, OFFENSIVE -> 2;
+                };
+            };
+            if (c.useSpecialDiscount()) {
+                score += 0.5;
+            }
+            candidates.add(new Candidate(c, score));
+        }
+        if (candidates.isEmpty()) {
+            return pass(s);
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    private Optional<Decision> base(Situation s, Frame.BuildFrame frame) {
+        Board b = s.board();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.BuildBase c : s.offered(Command.BuildBase.class)) {
+            double score = 10 + b.areaValue(frame.planet(), c.areaIndex())
+                    + b.unitsOf(b.me(), frame.planet(), c.areaIndex()).size()
+                    + b.area(frame.planet(), c.areaIndex()).unitLimit();
+            candidates.add(new Candidate(c, score));
+        }
+        if (candidates.isEmpty()) {
+            return pass(s);
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    private static Optional<Decision> pass(Situation s) {
+        return s.offered(Command.PassBuildStep.class).stream().findFirst().map(p -> s.decide(p, NAME));
+    }
+}

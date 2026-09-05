@@ -1,0 +1,284 @@
+package ai.brain.board;
+
+import engine.catalog.AreaDef;
+import engine.catalog.Catalog;
+import engine.catalog.Faction;
+import engine.catalog.PlanetDef;
+import engine.catalog.PlanetDefId;
+import engine.catalog.ResourceCardDef;
+import engine.catalog.UnitDef;
+import engine.query.OrderPlacementQuery;
+import engine.query.RegroupingQuery;
+import engine.query.UnitDefQuery;
+import engine.query.UnitQuery;
+import engine.state.Base;
+import engine.state.Frame;
+import engine.state.GameState;
+import engine.state.NavigationRoute;
+import engine.state.PlanetId;
+import engine.state.Player;
+import engine.state.PlayerId;
+import engine.state.ResourceCardId;
+import engine.state.RouteId;
+import engine.state.Transport;
+import engine.state.Unit;
+import engine.state.UnitId;
+import engine.state.UnitLocation;
+import engine.view.PlayerView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+
+/**
+ * Read-only conveniences over a {@link PlayerView} plus the {@link Catalog}, used by every reflex
+ * policy and the evaluator. Every predicate that is a rule delegates to the engine's own
+ * {@code engine.query} classes, so the bot never re-derives a rule (docs/implementation-plan.md §1).
+ */
+public final class Board {
+
+    private final PlayerView view;
+    private final Catalog catalog;
+
+    public Board(PlayerView view, Catalog catalog) {
+        this.view = view;
+        this.catalog = catalog;
+    }
+
+    public PlayerView view() {
+        return view;
+    }
+
+    public GameState state() {
+        return view.state();
+    }
+
+    public Catalog catalog() {
+        return catalog;
+    }
+
+    public PlayerId me() {
+        return view.player();
+    }
+
+    public Player mine() {
+        return state().players().get(me());
+    }
+
+    public Player player(PlayerId id) {
+        return state().players().get(id);
+    }
+
+    public boolean broodWar() {
+        return state().ruleset().broodWar();
+    }
+
+    public Faction faction(PlayerId id) {
+        return player(id).faction();
+    }
+
+    public Optional<Frame> top() {
+        return state().flow().stack().isEmpty() ? Optional.empty() : Optional.of(state().flow().stack().get(0));
+    }
+
+    /** Opponents still in the game. */
+    public List<PlayerId> opponents() {
+        return state().players().values().stream()
+                .filter(p -> !p.id().equals(me()) && !p.eliminated())
+                .map(Player::id)
+                .sorted(java.util.Comparator.comparing(PlayerId::leader))
+                .toList();
+    }
+
+    // --- planets and areas ---------------------------------------------------------------------
+
+    public PlanetDef planetDef(PlanetId planet) {
+        return catalog.planets().get(new PlanetDefId(planet.name()));
+    }
+
+    public int areaCount(PlanetId planet) {
+        return planetDef(planet).areas().size();
+    }
+
+    public AreaDef area(PlanetId planet, int areaIndex) {
+        return planetDef(planet).areas().get(areaIndex);
+    }
+
+    public Optional<ResourceCardDef> resourceOf(PlanetId planet, int areaIndex) {
+        return Optional.ofNullable(catalog.resourceCards().get(new ResourceCardId.AreaResourceCardId(planet, areaIndex)));
+    }
+
+    /** Planets on the table (not still in a player's hand during Setup). */
+    public Set<PlanetId> placedPlanets() {
+        return state().planets().values().stream()
+                .filter(p -> p.inPlayerHand().isEmpty())
+                .map(p -> p.id())
+                .collect(Collectors.toCollection(() -> new TreeSet<>(java.util.Comparator.comparing(PlanetId::name))));
+    }
+
+    /** {@code RuleId.CORE_BG_050}: planets connected to {@code planet} by any navigation route. */
+    public Set<PlanetId> adjacent(PlanetId planet) {
+        return OrderPlacementQuery.adjacentPlanets(state(), planet);
+    }
+
+    /** {@code RuleId.CORE_BG_030} via the engine's own control predicate. */
+    public boolean controls(PlayerId player, PlanetId planet, int areaIndex) {
+        return RegroupingQuery.controlsArea(state(), player, planet, areaIndex);
+    }
+
+    public boolean isEmpty(PlanetId planet, int areaIndex) {
+        return RegroupingQuery.isEmptyArea(state(), planet, areaIndex);
+    }
+
+    /** {@code RuleId.PLAN_BG_040}: where {@code player} may place an order. */
+    public boolean mayPlaceOrder(PlayerId player, PlanetId planet) {
+        return OrderPlacementQuery.mayPlaceOrder(state(), player, planet);
+    }
+
+    public boolean hasPresence(PlayerId player, PlanetId planet) {
+        return OrderPlacementQuery.hasFriendlyPresence(state(), player, planet);
+    }
+
+    /** A cheap static worth of an area: conquest points weigh more than resource capacity. */
+    public int areaValue(PlanetId planet, int areaIndex) {
+        AreaDef def = area(planet, areaIndex);
+        int resources = resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
+        return def.conquestPoints() * 3 + resources;
+    }
+
+    public int planetValue(PlanetId planet) {
+        int total = 0;
+        for (int i = 0; i < areaCount(planet); i++) {
+            total += areaValue(planet, i);
+        }
+        return total;
+    }
+
+    // --- units, bases, transports --------------------------------------------------------------
+
+    public List<Unit> unitsOn(PlanetId planet) {
+        List<Unit> out = new ArrayList<>();
+        for (Unit u : state().units().values()) {
+            if (u.location() instanceof UnitLocation.InArea in && in.planet().equals(planet)) {
+                out.add(u);
+            }
+        }
+        out.sort(java.util.Comparator.comparing(u -> u.id().toString()));
+        return out;
+    }
+
+    public List<Unit> unitsIn(PlanetId planet, int areaIndex) {
+        return unitsOn(planet).stream()
+                .filter(u -> ((UnitLocation.InArea) u.location()).areaIndex() == areaIndex)
+                .toList();
+    }
+
+    /** Units controlled by {@code player} (mind control counts, {@code RuleId.KEY_BW_260}). */
+    public List<Unit> unitsOf(PlayerId player, PlanetId planet, int areaIndex) {
+        return unitsIn(planet, areaIndex).stream().filter(u -> UnitQuery.controllerOf(u).equals(player)).toList();
+    }
+
+    public List<Unit> unitsOf(PlayerId player, PlanetId planet) {
+        return unitsOn(planet).stream().filter(u -> UnitQuery.controllerOf(u).equals(player)).toList();
+    }
+
+    public List<Unit> enemyUnitsIn(PlanetId planet, int areaIndex) {
+        return unitsIn(planet, areaIndex).stream().filter(u -> !UnitQuery.controllerOf(u).equals(me())).toList();
+    }
+
+    public List<Unit> enemyUnitsOn(PlanetId planet) {
+        return unitsOn(planet).stream().filter(u -> !UnitQuery.controllerOf(u).equals(me())).toList();
+    }
+
+    public int areaIndexOf(Unit unit) {
+        return ((UnitLocation.InArea) unit.location()).areaIndex();
+    }
+
+    public UnitDef def(UnitId unit) {
+        return UnitDefQuery.of(catalog, broodWar(), unit.type());
+    }
+
+    public UnitDef def(engine.catalog.UnitDefId type) {
+        return UnitDefQuery.of(catalog, broodWar(), type);
+    }
+
+    /** A proxy for a unit's fighting worth: its printed cost plus one. */
+    public double strength(UnitDef def) {
+        return 1.0 + def.cost().mineral() + def.cost().gas();
+    }
+
+    public double strength(UnitId unit) {
+        return strength(def(unit));
+    }
+
+    /** {@code RuleId.GVF_BG_020}: can {@code attacker} target a unit of {@code target}'s type? */
+    public boolean canTarget(UnitDef attacker, UnitDef target) {
+        return switch (target.type()) {
+            case GROUND -> attacker.canTargetGround();
+            case FLYING -> attacker.canTargetFlying();
+        };
+    }
+
+    public Optional<Base> baseIn(PlanetId planet, int areaIndex) {
+        return state().bases().values().stream()
+                .filter(b -> b.planet().equals(planet) && b.areaIndex() == areaIndex)
+                .findFirst();
+    }
+
+    public Optional<Base> baseOf(PlayerId player, PlanetId planet) {
+        return state().bases().values().stream()
+                .filter(b -> b.id().owner().equals(player) && b.planet().equals(planet))
+                .findFirst();
+    }
+
+    public List<Base> basesOf(PlayerId player) {
+        return state().bases().values().stream()
+                .filter(b -> b.id().owner().equals(player))
+                .sorted(java.util.Comparator.comparingInt(b -> b.id().index()))
+                .toList();
+    }
+
+    public boolean hasEnemyBaseOn(PlanetId planet) {
+        return state().bases().values().stream()
+                .anyMatch(b -> !b.id().owner().equals(me()) && b.planet().equals(planet));
+    }
+
+    public List<Transport> transportsOf(PlayerId player) {
+        return state().transports().values().stream()
+                .filter(t -> t.id().owner().equals(player))
+                .sorted(java.util.Comparator.comparingInt(t -> t.id().index()))
+                .toList();
+    }
+
+    public Set<PlanetId> routePlanets(RouteId route) {
+        NavigationRoute r = state().routes().get(route);
+        RegroupingQuery.RoutePlanets rp = RegroupingQuery.routePlanets(r);
+        return Set.of(rp.a(), rp.b());
+    }
+
+    public List<NavigationRoute> routesTouching(PlanetId planet) {
+        return state().routes().values().stream()
+                .filter(r -> routePlanets(r.id()).contains(planet))
+                .sorted(java.util.Comparator.comparingInt(r -> r.id().index()))
+                .toList();
+    }
+
+    /** {@code RuleId.MOB_BG_070}: routes from {@code planet} on which {@code player} has a transport. */
+    public List<RouteId> transportRoutesOf(PlayerId player, PlanetId planet) {
+        return transportsOf(player).stream()
+                .map(Transport::route)
+                .filter(r -> routePlanets(r).contains(planet))
+                .toList();
+    }
+
+    public int conquestPoints(PlayerId player) {
+        return player(player).conquestPoints();
+    }
+
+    /** Areas of {@code planet} where {@code player} has units. */
+    public Set<Integer> occupiedAreas(PlayerId player, PlanetId planet) {
+        return unitsOf(player, planet).stream().map(this::areaIndexOf).collect(Collectors.toCollection(TreeSet::new));
+    }
+}

@@ -1,0 +1,90 @@
+package ai.brain.reflex.policies;
+
+import ai.brain.board.Board;
+import ai.brain.reflex.Policy;
+import ai.brain.reflex.Situation;
+import ai.brain.seat.Candidate;
+import ai.brain.seat.Decision;
+import ai.brain.seat.PlacedOrder;
+import engine.command.Command;
+import engine.state.OrderType;
+import engine.state.PlanetId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The Execution phase's own choices ({@code EXEC-BG-030}, {@code EXEC-BG-050}): which of our
+ * top-of-stack orders to reveal (we know their types from {@code SeatMemory}), and whether to
+ * execute the revealed order or take the Event-card option.
+ */
+public final class ExecutionPolicy implements Policy {
+
+    public static final String NAME = "reflex.execution";
+
+    @Override
+    public Optional<Decision> decide(Situation s) {
+        return switch (s.cluster()) {
+            case EXECUTION_REVEAL -> reveal(s);
+            case EXECUTION_EXECUTE_OR_EVENT -> executeOrEvent(s);
+            default -> Optional.empty();
+        };
+    }
+
+    private Optional<Decision> reveal(Situation s) {
+        Board b = s.board();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.RevealOrder c : s.offered(Command.RevealOrder.class)) {
+            List<PlacedOrder> ours = s.memory().ownOrdersOn(c.planet());
+            // The top-most of our tokens on that planet is the one that will be revealed.
+            OrderType type = ours.isEmpty() ? OrderType.BUILD : ours.get(ours.size() - 1).type();
+            candidates.add(new Candidate(c, revealValue(b, c.planet(), type)));
+        }
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    static double revealValue(Board b, PlanetId planet, OrderType type) {
+        boolean base = b.baseOf(b.me(), planet).isPresent();
+        int own = b.unitsOf(b.me(), planet).size();
+        int enemy = b.enemyUnitsOn(planet).size();
+        return switch (type) {
+            // Reinforce/found first so later orders on the same planet find units and bases.
+            case MOBILIZE -> own > 0 || !b.transportRoutesOf(b.me(), planet).isEmpty() ? 5 + (enemy > 0 ? 1 : 0) : 1;
+            case BUILD -> base ? 4 : (own > 0 ? 4.5 : 0.5);
+            case RESEARCH -> base ? 3 : 0.5;
+            case STAR -> 3;
+        };
+    }
+
+    /**
+     * Execute when the order can do something; take the Event card when a Build has no workers to
+     * spend or the temperament prefers cards over a weak order.
+     */
+    private Optional<Decision> executeOrEvent(Situation s) {
+        Board b = s.board();
+        List<Command.ExecuteOrder> executes = s.offered(Command.ExecuteOrder.class);
+        List<Command.TakeEventCardOption> events = s.offered(Command.TakeEventCardOption.class);
+        if (executes.isEmpty()) {
+            return events.isEmpty() ? Optional.empty() : Optional.of(s.decide(events.get(0), NAME));
+        }
+        // The view blanks every order, so the revealed token's planet comes from our own memory of the
+        // RevealOrder we submitted; without it the order's own type still says what it can do.
+        Optional<PlanetId> planet = s.memory().revealed().map(PlacedOrder::planet);
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.ExecuteOrder e : executes) {
+            OrderType effective = e.starEffectiveType().orElse(e.order().type());
+            double score = planet.map(p -> revealValue(b, p, effective)).orElse(3.0) + 2;
+            if (effective == OrderType.BUILD && b.mine().workerPool().available() == 0) {
+                score -= 4;
+            }
+            candidates.add(new Candidate(e, score));
+        }
+        for (Command.TakeEventCardOption ev : events) {
+            candidates.add(new Candidate(ev, 1.5 + s.profile().temperament().eventCardPreference() * 4));
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+}

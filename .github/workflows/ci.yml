@@ -1,0 +1,63 @@
+name: CI
+
+# Runs `./gradlew build` (compile + every module's JUnit suite) on every pull request and on every
+# push to `main`, against the engine and server revisions pinned in `.engine-ref` / `.server-ref`,
+# checked out beside this repository the way settings.gradle.kts expects.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (compile + tests, all modules)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ai
+        uses: actions/checkout@v4
+        with:
+          path: ai
+
+      - name: Resolve sibling refs
+        id: refs
+        run: |
+          echo "engine=$(grep -v '^#' ai/.engine-ref | grep -v '^$' | head -1)" >> "$GITHUB_OUTPUT"
+          echo "server=$(grep -v '^#' ai/.server-ref | grep -v '^$' | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout rulesEngine
+        uses: actions/checkout@v4
+        with:
+          repository: sc-boardgame/rulesEngine
+          ref: ${{ steps.refs.outputs.engine }}
+          path: rulesEngine
+
+      - name: Checkout server
+        uses: actions/checkout@v4
+        with:
+          repository: sc-boardgame/server
+          ref: ${{ steps.refs.outputs.server }}
+          path: server
+
+      - name: Set up the JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # build.gradle.kts pins the toolchain to 24 and gradle.properties forbids Gradle from
+          # downloading a JDK itself; this step is what puts it on the machine.
+          java-version: '24'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        working-directory: ai
+        run: ./gradlew build --no-daemon
