@@ -1,0 +1,96 @@
+package ai.brain.wire;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.brain.fixtures.Games;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import engine.command.Command;
+import engine.event.Event;
+import engine.state.Frame;
+import engine.state.PlayerId;
+import engine.view.EventRedactor;
+import engine.view.PlayerView;
+import engine.view.RedactedEvent;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** The brain's codec round-trips real views, commands and events through its own two directions. */
+class WireCodecTest {
+
+    @Test
+    void everyOfferedCommandRoundTripsAtSeveralPositions() {
+        int checked = 0;
+        for (int stopAt : new int[] {0, 5, 12, 30, 60, 90, 120}) {
+            Games.Position pos = Games.playUntil(21, false, s -> false, stopAt);
+            if (Games.isOver(pos.state())) {
+                break;
+            }
+            for (PlayerId seat : List.of(Games.P1, Games.P2)) {
+                for (Command c : Games.ENGINE.legalCommands(pos.state(), seat)) {
+                    ObjectNode encoded = WireCodec.encodeCommand(c);
+                    assertEquals(c.getClass().getSimpleName(), encoded.get(WireCodec.TYPE_KEY).textValue());
+                    Command decoded = WireCodec.decodeCommand(encoded);
+                    assertEquals(c, decoded);
+                    checked++;
+                }
+            }
+        }
+        assertTrue(checked > 50, "checked " + checked);
+    }
+
+    @Test
+    void viewsRoundTripThroughEncodeAndDecode() {
+        for (int stopAt : new int[] {0, 25, 70, 140}) {
+            Games.Position pos = Games.playUntil(21, false, s -> false, stopAt);
+            for (PlayerId seat : List.of(Games.P1, Games.P2)) {
+                PlayerView view = Games.ENGINE.viewFor(pos.state(), seat);
+                JsonNode encoded = WireCodec.encode(view);
+                PlayerView decoded = (PlayerView) WireCodec.decode(PlayerView.class, encoded);
+                assertEquals(view, decoded);
+            }
+        }
+    }
+
+    @Test
+    void battleViewRoundTrips() {
+        Games.Position pos = Games.playUntil(3, false, s -> Games.topIs(s, Frame.BattleFrame.class), 5000);
+        if (Games.topIs(pos.state(), Frame.BattleFrame.class)) {
+            PlayerView view = Games.ENGINE.viewFor(pos.state(), Games.P1);
+            assertEquals(view, WireCodec.decode(PlayerView.class, WireCodec.encode(view)));
+        }
+    }
+
+    @Test
+    void redactedEventsRoundTrip() {
+        Games.Position pos = Games.playUntil(21, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        PlayerId actor = pos.whoMayAct();
+        Command c = Games.ENGINE.legalCommands(pos.state(), actor).get(0);
+        engine.ReduceResult.Reduced r = (engine.ReduceResult.Reduced) Games.ENGINE.reduce(pos.state(), c);
+        for (Event e : r.events()) {
+            RedactedEvent redacted = EventRedactor.redact(e, Games.P2);
+            JsonNode encoded = WireCodec.encode(redacted);
+            assertEquals(redacted, WireCodec.decode(RedactedEvent.class, encoded));
+        }
+    }
+
+    @Test
+    void strictness() {
+        ObjectNode bad = WireCodec.mapper().createObjectNode();
+        bad.put(WireCodec.TYPE_KEY, "DeclineEventCards");
+        bad.put("player", "player1");
+        bad.put("extra", 1);
+        assertThrows(WireCodec.WireError.class, () -> WireCodec.decodeCommand(bad));
+        ObjectNode unknown = WireCodec.mapper().createObjectNode();
+        unknown.put(WireCodec.TYPE_KEY, "NoSuchCommand");
+        assertThrows(WireCodec.WireError.class, () -> WireCodec.decodeCommand(unknown));
+    }
+
+    @Test
+    void idsAreBareScalarsAndCompositeIdsAreObjects() {
+        Command c = new Command.DeclineEventCards(new PlayerId("player1"));
+        assertEquals("{\"@type\":\"DeclineEventCards\",\"player\":\"player1\"}", WireCodec.encodeCommand(c).toString());
+    }
+}

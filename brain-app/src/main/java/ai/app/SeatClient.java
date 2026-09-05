@@ -1,0 +1,347 @@
+package ai.app;
+
+import ai.brain.journal.DecisionRecord;
+import ai.brain.journal.Journal;
+import ai.brain.seat.Bot;
+import ai.brain.seat.Candidate;
+import ai.brain.seat.Decision;
+import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
+import ai.brain.wire.WireCodec;
+import com.fasterxml.jackson.databind.JsonNode;
+import engine.command.Command;
+import engine.command.Rejection;
+import engine.state.PlayerId;
+import engine.view.PlayerView;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * The seat client (docs/architecture.md §5.2): the only part that speaks to the server, and
+ * deliberately dumb. Bootstraps from {@code /api/view}, listens on {@code /api/events} with
+ * {@code Last-Event-ID}, and on every wake-up re-reads {@code /api/legal-commands}; when the list
+ * is non-empty it re-reads the view, asks the bot, paces, and {@code POST}s the chosen command.
+ * Redacted events (from the stream and from the command response, de-duplicated by {@code seq})
+ * feed the seat's memory. A {@code 422} is a bot bug: journaled, counted, and answered with the
+ * first offered command so the game keeps moving.
+ */
+public final class SeatClient implements AutoCloseable {
+
+    /** How a run ended. */
+    public record Outcome(String phase, int commands, int rejections, long lastSeq) {
+    }
+
+    private final URI base;
+    private final String token;
+    private final Bot bot;
+    private final PlayerId seat;
+    private final Journal journal;
+    private final Pacing pacing;
+    private final Duration pollInterval;
+    private final HttpClient http;
+    private final LinkedBlockingQueue<WireCodec.EventEnvelope> events = new LinkedBlockingQueue<>();
+    private final AtomicLong lastEventSeq = new AtomicLong(-1);
+    private final AtomicLong lastEventAtNanos = new AtomicLong(System.nanoTime());
+    private final AtomicBoolean closed = new AtomicBoolean(false);
+    private volatile boolean streamConnected;
+    private Thread streamThread;
+    private SeatMemory memory;
+    private long appliedSeq = -1;
+    private int commands;
+    private int rejections;
+    private int consecutiveRejections;
+
+    public SeatClient(URI base, String token, Bot bot, Journal journal, Pacing pacing, Duration pollInterval) {
+        this.base = base.toString().endsWith("/") ? base : URI.create(base + "/");
+        this.token = token;
+        this.bot = bot;
+        this.seat = bot.seat();
+        this.journal = journal;
+        this.pacing = pacing;
+        this.pollInterval = pollInterval;
+        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        this.memory = SeatMemory.fresh(seat);
+    }
+
+    public PlayerId seat() {
+        return seat;
+    }
+
+    public boolean streamConnected() {
+        return streamConnected;
+    }
+
+    /** Age of the newest event seen on the stream — the readiness signal of docs/architecture.md §7.4. */
+    public Duration lastEventAge() {
+        return Duration.ofNanos(System.nanoTime() - lastEventAtNanos.get());
+    }
+
+    public int rejections() {
+        return rejections;
+    }
+
+    /** {@code GET /api/meta}, {@code GET /api/view}, then the event stream from the view's watermark. */
+    public void bootstrap() throws IOException, InterruptedException {
+        JsonNode meta = getJson("api/meta", true);
+        boolean seated = false;
+        for (JsonNode p : meta.get("players")) {
+            seated |= p.textValue().equals(seat.leader());
+        }
+        if (!seated) {
+            throw new IllegalStateException("seat " + seat.leader() + " is not in this game's roster: " + meta.get("players"));
+        }
+        WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
+        appliedSeq = snapshot.seq();
+        lastEventSeq.set(snapshot.seq());
+        openStream(snapshot.seq());
+    }
+
+    /** Plays until the game is over (or the client is closed). */
+    public Outcome run() throws IOException, InterruptedException {
+        while (!closed.get()) {
+            drainEvents();
+            String phase = getJson("api/status", false).get("phase").textValue();
+            if (phase.equals("GAME_OVER")) {
+                return new Outcome(phase, commands, rejections, appliedSeq);
+            }
+            List<Command> legal = WireCodec.decodeLegalCommands(getJson("api/legal-commands", true));
+            if (legal.isEmpty()) {
+                WireCodec.EventEnvelope woke = events.poll(pollInterval.toMillis(), TimeUnit.MILLISECONDS);
+                if (woke != null) {
+                    apply(woke);
+                }
+                continue;
+            }
+            WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
+            SeatInput input = new SeatInput(snapshot.view(), legal, snapshot.seq());
+            long t0 = System.nanoTime();
+            Decision decision = bot.decide(input, memory);
+            long wall = System.nanoTime() - t0;
+            journal.record(record(snapshot.seq(), decision, wall));
+            pace(decision, wall);
+            submit(decision, legal);
+        }
+        return new Outcome("CLOSED", commands, rejections, appliedSeq);
+    }
+
+    private void submit(Decision decision, List<Command> legal) throws IOException, InterruptedException {
+        Optional<Rejection> rejection = post(decision.command());
+        if (rejection.isEmpty()) {
+            memory = memory.afterDecision(decision);
+            commands++;
+            consecutiveRejections = 0;
+            return;
+        }
+        rejections++;
+        consecutiveRejections++;
+        System.err.println("REJECTED " + seat.leader() + " " + decision.command() + " -> " + rejection.get());
+        if (consecutiveRejections > 3) {
+            throw new IllegalStateException("the server refused four commands in a row; last: " + rejection.get());
+        }
+        Command safe = legal.get(0);
+        if (!safe.equals(decision.command()) && post(safe).isEmpty()) {
+            memory = memory.afterCommand(safe);
+            commands++;
+        }
+    }
+
+    /** {@code POST /api/commands}: empty on success (events applied), the rejection on {@code 422}. */
+    private Optional<Rejection> post(Command command) throws IOException, InterruptedException {
+        String body = WireCodec.encodeCommand(command).toString();
+        for (int attempt = 0; ; attempt++) {
+            HttpRequest request = HttpRequest.newBuilder(base.resolve("api/commands"))
+                    .header("Authorization", "Bearer " + token)
+                    .header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(30))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            switch (response.statusCode()) {
+                case 200 -> {
+                    JsonNode envelope = WireCodec.mapper().readTree(response.body());
+                    for (JsonNode e : envelope.get("events")) {
+                        apply(WireCodec.decodeEventEnvelope(e));
+                    }
+                    return Optional.empty();
+                }
+                case 422 -> {
+                    return Optional.of(WireCodec.decodeRejectionEnvelope(WireCodec.mapper().readTree(response.body())));
+                }
+                case 503 -> {
+                    if (attempt >= 5) {
+                        throw new IOException("server unavailable after " + attempt + " retries");
+                    }
+                    Thread.sleep(200L * (attempt + 1));
+                }
+                case 409 -> throw new IllegalStateException("another writer owns this game (409)");
+                case 401, 403 -> throw new IllegalStateException("seat token refused (" + response.statusCode() + ")");
+                default -> throw new IOException("POST /api/commands -> " + response.statusCode() + ": " + response.body());
+            }
+        }
+    }
+
+    private void pace(Decision decision, long alreadySpentNanos) throws InterruptedException {
+        long minimum = pacing.forCluster(decision.cluster());
+        long remaining = minimum - alreadySpentNanos / 1_000_000;
+        if (remaining > 0) {
+            Thread.sleep(remaining);
+        }
+    }
+
+    private void drainEvents() {
+        List<WireCodec.EventEnvelope> batch = new ArrayList<>();
+        events.drainTo(batch);
+        for (WireCodec.EventEnvelope e : batch) {
+            apply(e);
+        }
+    }
+
+    private void apply(WireCodec.EventEnvelope envelope) {
+        if (envelope.seq() >= 0 && envelope.seq() <= appliedSeq) {
+            return; // seen already, via the stream or the command response
+        }
+        memory = memory.afterEvent(envelope.event());
+        if (envelope.seq() >= 0) {
+            appliedSeq = envelope.seq();
+        }
+    }
+
+    private JsonNode getJson(String path, boolean authenticated) throws IOException, InterruptedException {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(30)).GET();
+        if (authenticated) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 401 || response.statusCode() == 403) {
+            throw new IllegalStateException("seat token refused for " + path + " (" + response.statusCode() + ")");
+        }
+        if (response.statusCode() != 200) {
+            throw new IOException("GET " + path + " -> " + response.statusCode() + ": " + response.body());
+        }
+        return WireCodec.mapper().readTree(response.body());
+    }
+
+    // --- the SSE stream -------------------------------------------------------------------------------
+
+    private void openStream(long fromSeq) {
+        streamThread = new Thread(() -> streamLoop(fromSeq), "sse-" + seat.leader());
+        streamThread.setDaemon(true);
+        streamThread.start();
+    }
+
+    private void streamLoop(long fromSeq) {
+        long resumeFrom = fromSeq;
+        while (!closed.get()) {
+            try {
+                HttpRequest request = HttpRequest.newBuilder(base.resolve("api/events"))
+                        .header("Authorization", "Bearer " + token)
+                        .header("Accept", "text/event-stream")
+                        .header("Last-Event-ID", Long.toString(resumeFrom))
+                        .GET().build();
+                HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                if (response.statusCode() != 200) {
+                    Thread.sleep(500);
+                    continue;
+                }
+                streamConnected = true;
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                    String id = null;
+                    StringBuilder data = new StringBuilder();
+                    String line;
+                    while (!closed.get() && (line = reader.readLine()) != null) {
+                        lastEventAtNanos.set(System.nanoTime());
+                        if (line.isEmpty()) {
+                            if (data.length() > 0) {
+                                dispatch(id, data.toString());
+                                if (id != null) {
+                                    resumeFrom = Math.max(resumeFrom, Long.parseLong(id.trim()));
+                                }
+                            }
+                            id = null;
+                            data.setLength(0);
+                        } else if (line.startsWith("id:")) {
+                            id = line.substring(3).trim();
+                        } else if (line.startsWith("data:")) {
+                            data.append(line.substring(5).trim());
+                        }
+                        // lines starting with ':' are keepalive comments
+                    }
+                }
+            } catch (IOException e) {
+                // reconnect below
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } finally {
+                streamConnected = false;
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private void dispatch(String id, String data) {
+        try {
+            JsonNode node = WireCodec.mapper().readTree(data);
+            if (node.has("event")) {
+                WireCodec.EventEnvelope envelope = WireCodec.decodeEventEnvelope(node);
+                lastEventSeq.set(envelope.seq());
+                events.add(envelope);
+            }
+            // A "bootstrap-required" control frame is handled by the next /api/view read, which the
+            // run loop performs before every decision anyway.
+        } catch (IOException | RuntimeException e) {
+            System.err.println("unreadable event frame (" + e.getMessage() + "): " + data);
+        }
+    }
+
+    private DecisionRecord record(long seq, Decision decision, long wall) {
+        List<DecisionRecord.ScoredCandidate> candidates = new ArrayList<>();
+        int shown = 0;
+        for (Candidate c : decision.candidates()) {
+            if (shown++ >= 16) {
+                break;
+            }
+            candidates.add(new DecisionRecord.ScoredCandidate(brief(c.command()), c.score()));
+        }
+        return new DecisionRecord(seat, seq, memory.round(), decision.cluster(), decision.provider(),
+                brief(decision.command()), candidates, decision.playInstance(), wall);
+    }
+
+    private static String brief(Command c) {
+        String s = c.toString();
+        return s.length() > 160 ? s.substring(0, 160) + "…" : s;
+    }
+
+    @Override
+    public void close() {
+        closed.set(true);
+        if (streamThread != null) {
+            streamThread.interrupt();
+        }
+    }
+
+    /** A view the health endpoint can report. */
+    public static String describe(PlayerView view) {
+        return view.state().flow().stack().isEmpty() ? "<empty>" : view.state().flow().stack().get(0).getClass().getSimpleName();
+    }
+}

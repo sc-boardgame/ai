@@ -8,3 +8,9 @@ dependencies {
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.22.1")
     testImplementation(testFixtures(project(":brain")))
 }
+
+dependencies {
+    // The end-to-end test drives brain-app's SeatClient against the real server in process.
+    testImplementation(project(":brain-app"))
+    testImplementation(project(":playbook"))
+}
