@@ -91,4 +91,20 @@ class DeterminizerTest {
         check(pos, Games.P1, 17);
         check(pos, Games.P2, 18);
     }
+
+    @Test
+    void ownDeckDrawnStandardIsFilledSoTheSampleOffersTheSameCommands() {
+        // A battle in which some side played a standard from the deck (BTL-BG-080): the view hides
+        // that card even from its owner, and the sample must still not offer a second standard.
+        for (long seed : new long[] {3, 5, 8, 13, 21}) {
+            Games.Position pos = Games.playUntil(seed, false, s -> s.flow().stack().get(0) instanceof Frame.BattleFrame f
+                    && f.skirmishes().stream().anyMatch(sk -> !sk.cardsRevealed()
+                            && (sk.attackerCards().standardFromDeck() || sk.defenderCards().standardFromDeck())), 8000);
+            if (!(pos.state().flow().stack().get(0) instanceof Frame.BattleFrame)) {
+                continue;
+            }
+            check(pos, Games.P1, seed);
+            check(pos, Games.P2, seed);
+        }
+    }
 }

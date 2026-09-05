@@ -105,7 +105,7 @@ public final class Determinizer {
                     known.add(id);
                 }
             }
-            int blanks = isMe ? 0 : blankStandards(battle, p.id());
+            int blanks = blankStandards(battle, p.id(), isMe);
             List<CardId> forBattle = take(unseen, blanks);
             int handSize = view.handSizes().getOrDefault(p.id(), 0);
             List<CardId> hand = isMe ? new ArrayList<>(p.hand()) : new ArrayList<>(known.subList(0, Math.min(known.size(), handSize)));
@@ -388,23 +388,36 @@ public final class Determinizer {
         return !stack.isEmpty() && stack.get(0) instanceof Frame.BattleFrame f ? Optional.of(f) : Optional.empty();
     }
 
-    /** How many face-down standards of {@code player} the view blanked in the open battle. */
-    private static int blankStandards(Optional<Frame.BattleFrame> battle, PlayerId player) {
+    /**
+     * How many face-down standards of {@code player} the view blanked in the open battle: an
+     * opponent's every placed standard, and the viewer's own deck-drawn standards, which the view
+     * hides from him too ({@code BTL-BG-080} is a blind draw).
+     */
+    private static int blankStandards(Optional<Frame.BattleFrame> battle, PlayerId player, boolean isViewer) {
         if (battle.isEmpty()) {
             return 0;
         }
         Frame.BattleFrame f = battle.get();
         BattleSide side = f.attacker().equals(player) ? BattleSide.ATTACKER : f.defender().equals(player) ? BattleSide.DEFENDER : null;
-        if (side == null || !hasPlaced(f, side)) {
+        if (side == null) {
             return 0;
         }
         int n = 0;
         for (Skirmish sk : f.skirmishes()) {
-            if (!sk.cardsRevealed() && sk.cardsOf(side).standard().isEmpty() && !sk.cardsOf(side).faceUp()) {
+            if (isBlank(f, sk, side, isViewer)) {
                 n++;
             }
         }
         return n;
+    }
+
+    /** Whether the view blanked this side's standard card in this skirmish. */
+    private static boolean isBlank(Frame.BattleFrame f, Skirmish sk, BattleSide side, boolean isViewer) {
+        Skirmish.CardPlacement p = sk.cardsOf(side);
+        if (sk.cardsRevealed() || p.standard().isPresent() || p.faceUp()) {
+            return false;
+        }
+        return isViewer ? p.standardFromDeck() : hasPlaced(f, side);
     }
 
     /** {@code BTL-BG-070}: the attacker places first; a side has placed once the step moved past it. */
@@ -423,13 +436,11 @@ public final class Determinizer {
         for (Skirmish sk : f.skirmishes()) {
             Skirmish.CardPlacement attacker = sk.attackerCards();
             Skirmish.CardPlacement defender = sk.defenderCards();
-            if (!sk.cardsRevealed()) {
-                if (!f.attacker().equals(me) && hasPlaced(f, BattleSide.ATTACKER)) {
-                    attacker = fill(attacker, sampled.get(f.attacker()));
-                }
-                if (!f.defender().equals(me) && hasPlaced(f, BattleSide.DEFENDER)) {
-                    defender = fill(defender, sampled.get(f.defender()));
-                }
+            if (isBlank(f, sk, BattleSide.ATTACKER, f.attacker().equals(me))) {
+                attacker = fill(attacker, sampled.get(f.attacker()));
+            }
+            if (isBlank(f, sk, BattleSide.DEFENDER, f.defender().equals(me))) {
+                defender = fill(defender, sampled.get(f.defender()));
             }
             out = out.plus(new Skirmish(sk.attackerUnit(), sk.defenderUnit(), sk.supportingUnits(), attacker, defender,
                     sk.splashTriggeredBy(), sk.cardsRevealed()));

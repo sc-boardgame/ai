@@ -172,7 +172,14 @@ public final class CardPlacementIsmcts {
         String bestKey = null;
         int bestVisits = -1;
         List<Candidate> ranked = new ArrayList<>();
+        java.util.Set<String> offered = new java.util.HashSet<>();
+        for (Command c : input.legal()) {
+            offered.add(c.toString());
+        }
         for (Map.Entry<String, Node> e : root.children.entrySet()) {
+            if (!offered.contains(e.getKey())) {
+                continue; // never answer with an action the real state does not offer
+            }
             Node child = e.getValue();
             ranked.add(new Candidate(root.actions.get(e.getKey()), child.visits == 0 ? Double.NaN : child.total / child.visits));
             if (child.visits > bestVisits) {
