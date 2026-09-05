@@ -63,7 +63,7 @@ class TacticalBotTest {
     void tacticalBotPlaysWholeGamesWithoutRejections() {
         for (long seed : new long[] {41, 42}) {
             Map<PlayerId, Bot> bots = Map.of(
-                    Games.P1, new TacticalBot(Games.P1, Games.CATALOG, PolicyProfile.DEFAULT, seed, new TacticalBot.Budget(2, 120)),
+                    Games.P1, new TacticalBot(Games.P1, Games.CATALOG, PolicyProfile.DEFAULT, seed, new TacticalBot.Budget(2, 120, 3, 2)),
                     Games.P2, new ReflexBot(Games.P2, Games.CATALOG, PolicyProfile.DEFAULT, seed));
             assertTrue(play(bots, seed) > 40);
         }
@@ -74,14 +74,14 @@ class TacticalBotTest {
         Games.Position pos = Games.playUntil(7, false, s -> Games.topIs(s, Frame.MobilizeFrame.class));
         Frame.MobilizeFrame frame = (Frame.MobilizeFrame) pos.state().flow().stack().get(0);
         PlayerId actor = frame.order().owner();
-        TacticalBot bot = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120));
+        TacticalBot bot = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120, 3, 2));
         SeatInput in = pos.inputFor(actor);
         Decision first = bot.decide(in, pos.memories().get(actor));
         assertTrue(first.provider().startsWith("tactician.mobilize["), first.provider());
         assertTrue(bot.stanceFor(frame.order()).isPresent());
         assertTrue(in.legal().contains(first.command()));
         // The same input decides the same way: deterministic given the seed.
-        Decision again = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120))
+        Decision again = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120, 3, 2))
                 .decide(in, pos.memories().get(actor));
         assertEquals(first.command(), again.command());
     }

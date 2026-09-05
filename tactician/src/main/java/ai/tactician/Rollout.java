@@ -133,6 +133,11 @@ public final class Rollout {
         return new Result(score, steps, completed);
     }
 
+    /** The evaluator's score of {@code state} for {@code me}, as a rollout would report it at its horizon. */
+    public double scoreOf(GameState state, PlayerId me) {
+        return evaluator.score(new Board(engine.viewFor(state, me), catalog), me).total();
+    }
+
     private static boolean isOver(GameState state) {
         return !state.flow().stack().isEmpty() && state.flow().stack().get(0) instanceof Frame.GameOverFrame;
     }

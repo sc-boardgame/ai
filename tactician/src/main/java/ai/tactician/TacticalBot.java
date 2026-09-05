@@ -25,7 +25,6 @@ import engine.state.GameState;
 import engine.state.OrderId;
 import engine.state.PlayerId;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,9 +41,19 @@ import java.util.Optional;
  */
 public final class TacticalBot implements Bot {
 
-    public record Budget(int samples, int stepCap) {
-        public static final Budget MEDIUM = new Budget(6, 160);
-        public static final Budget HARD = new Budget(16, 240);
+    /**
+     * Search effort: {@code samples} determinizations per Move Units stance, {@code battleTopK}
+     * candidates × {@code battleSamples} determinizations per battle decision, and the playout
+     * step cap. {@code battleSamples} 0 leaves battles to the reflex heuristics.
+     */
+    public record Budget(int samples, int stepCap, int battleTopK, int battleSamples) {
+        public static final Budget MEDIUM = new Budget(6, 160, 5, 4);
+        public static final Budget HARD = new Budget(16, 240, 8, 12);
+        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0);
+
+        public Budget(int samples, int stepCap) {
+            this(samples, stepCap, 5, 4);
+        }
     }
 
     private final PlayerId seat;
@@ -58,6 +67,7 @@ public final class TacticalBot implements Bot {
     private final ReflexBot reflex;
     private final Map<OrderId, MobilizePolicy.Stance> committed = new HashMap<>();
     private final Map<MobilizePolicy.Stance, ReflexBot> byStance = new HashMap<>();
+    private final BattleSearch battles;
 
     public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, Budget budget) {
         this(seat, catalog, profile, gameSeed, new PlaybookOrderPlanner(), budget);
@@ -73,6 +83,9 @@ public final class TacticalBot implements Bot {
         this.engine = new EngineImpl(catalog);
         this.rollout = new Rollout(engine, catalog, new Evaluator());
         this.reflex = new ReflexBot(seat, catalog, profile, gameSeed, planner);
+        Search search = new Search(engine, catalog, rollout, seat, profile, gameSeed, planner, reflex);
+        this.battles = budget.battleSamples() > 0
+                ? new BattleSearch(catalog, search, budget.battleTopK(), budget.battleSamples(), budget.stepCap()) : null;
     }
 
     @Override
@@ -83,6 +96,10 @@ public final class TacticalBot implements Bot {
     @Override
     public Decision decide(SeatInput input, SeatMemory memory) {
         DecisionContext context = DecisionRouter.classify(input.view(), input.legal());
+        if (battles != null && isBattleChoice(context.cluster())) {
+            Decision reflexAnswer = reflex.decide(input, memory);
+            return battles.decide(context.cluster(), input, memory, reflexAnswer).orElse(reflexAnswer);
+        }
         if (context.cluster() != Cluster.MOBILIZE_MOVE_UNITS) {
             return reflex.decide(input, memory);
         }
@@ -98,6 +115,11 @@ public final class TacticalBot implements Bot {
         }
         Decision d = withStance(stance).decide(input, memory);
         return new Decision(d.command(), d.cluster(), "tactician.mobilize[" + stance + "]", d.candidates(), d.playInstance());
+    }
+
+    private static boolean isBattleChoice(Cluster cluster) {
+        return cluster == Cluster.BATTLE_ARRANGEMENT || cluster == Cluster.BATTLE_SUPPORT
+                || cluster == Cluster.BATTLE_CARD_PLACEMENT || cluster == Cluster.BATTLE_RETREAT;
     }
 
     private ReflexBot withStance(MobilizePolicy.Stance stance) {
@@ -154,14 +176,7 @@ public final class TacticalBot implements Bot {
 
     /** Mean for most temperaments; the lower quartile for a defensive one (docs/architecture.md §5.8). */
     static double aggregate(double[] samples, Temperament temperament) {
-        double[] valid = Arrays.stream(samples).filter(d -> !Double.isNaN(d)).sorted().toArray();
-        if (valid.length == 0) {
-            return Double.NaN;
-        }
-        if (temperament == Temperament.DEFENSIVE) {
-            return valid[Math.min(valid.length - 1, valid.length / 4)];
-        }
-        return Arrays.stream(valid).average().orElse(Double.NaN);
+        return Search.aggregate(samples, temperament);
     }
 
     /** The stance committed to for {@code order}, if the bot has decided one. */

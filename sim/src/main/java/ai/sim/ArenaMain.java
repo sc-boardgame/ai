@@ -103,9 +103,14 @@ public final class ArenaMain {
         if (spec.equals("tactical")) {
             return TacticalFactory.standard();
         }
+        if (spec.equals("tactical-nobattle")) {
+            return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.REFLEX_BATTLES);
+        }
         if (spec.startsWith("tactical:")) {
-            int samples = Integer.parseInt(spec.substring("tactical:".length()));
-            return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, new ai.tactician.TacticalBot.Budget(samples, 200));
+            String[] parts = spec.substring("tactical:".length()).split(":");
+            int samples = Integer.parseInt(parts[0]);
+            int battleSamples = parts.length > 1 ? Integer.parseInt(parts[1]) : 4;
+            return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, new ai.tactician.TacticalBot.Budget(samples, 200, 5, battleSamples));
         }
         if (spec.startsWith("reflex:")) {
             String[] parts = spec.split(":");

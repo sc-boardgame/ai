@@ -169,7 +169,7 @@ public final class BattlePolicy implements Policy {
     }
 
     /** {@code BTL-BG-170}: major values if an icon matches the front-line unit, else minor. */
-    static double standardValue(Board b, CardId card, UnitId front) {
+    public static double standardValue(Board b, CardId card, UnitId front) {
         CardDef def = b.catalog().cards().get(card);
         Unit unit = b.state().units().get(front);
         UnitDef frontDef = b.def(front);
@@ -269,7 +269,7 @@ public final class BattlePolicy implements Policy {
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
     }
 
-    static BattleSide sideOf(Board b, Frame.BattleFrame battle) {
+    public static BattleSide sideOf(Board b, Frame.BattleFrame battle) {
         return battle.attacker().equals(b.me()) ? BattleSide.ATTACKER : BattleSide.DEFENDER;
     }
 }
