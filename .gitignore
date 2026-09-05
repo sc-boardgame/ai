@@ -1,0 +1,12 @@
+# build outputs (Gradle, once the modules exist)
+build/
+.gradle/
+out/
+*.class
+# spike outputs
+tools/autoplay/*.log
+tools/autoplay/node_modules/
+# editors
+.idea/
+.vscode/
+*.iml
