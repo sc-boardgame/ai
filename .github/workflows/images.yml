@@ -1,0 +1,317 @@
+name: images
+
+# Builds the two container images of docs/architecture.md §7.2 — `ai-brain` (brain-app/Dockerfile)
+# and `ai-strategist` (strategist-app/Dockerfile) — and pushes them to the registry the game server
+# uses, following server/.gitea/workflows/build-publish.yml step for step. Read that file's header
+# before changing anything here: its hard-won rules (secrets through `env:`, never `${{ }}` in a
+# script body; the context streamed into a docker volume, never bind-mounted; a pinned-subnet build
+# network at the pod's MTU) all apply verbatim, because the images are built by the same runner.
+#
+# ── One file, two runners ────────────────────────────────────────────────────────────────────
+# Harbor (registry.example.com) is reachable only from the cluster's own Gitea Actions runner,
+# not from GitHub-hosted runners. GitHub is the source of truth; the `mirror` job pushes every
+# branch and tag to the self-hosted Gitea, whose runner executes `.github/workflows/` too and
+# runs the `publish` job. So each job is guarded on `github.server_url`:
+#   build    GitHub only  — every PR and push: prove both Dockerfiles build (docker buildx, no push)
+#   mirror   GitHub only  — mirror the ref to Gitea (same shape as server/.github/workflows/push-to-gitea.yml)
+#   publish  Gitea only   — pushes to main and tags: kaniko builds and pushes to Harbor
+# The registry, naming and credentials are the server's: `sc-boardgame/<image>:<sha8>` on a
+# branch, `<tag>-<sha8>` plus the bare tag on a tag.
+#
+# ── The build context ────────────────────────────────────────────────────────────────────────
+# Both Dockerfiles need the PARENT directory holding `ai/` and `rulesEngine/` side by side —
+# settings.gradle.kts walks up for the engine exactly as the server's does — so every job lays the
+# workspace out that way and takes the engine revision from `.engine-ref`, as ci.yml does.
+#
+# ── Required configuration ───────────────────────────────────────────────────────────────────
+# GitHub (Settings -> Secrets and variables -> Actions):
+#   Secret    SIBLING_REPO_TOKEN   reads sc-boardgame/rulesEngine (ci.yml needs it already)
+#   Secret    GITEA_TOKEN          write:repository on gitea_admin/ai, for the mirror
+#   Variable  GITEA_HOST           public host of the Gitea instance (gitea.example.com)
+# Gitea (Settings -> Actions):
+#   Secrets   HARBOR_USERNAME, HARBOR_PASSWORD, HARBOR_CA, SIBLING_REPO_TOKEN — the server's set
+#   Variables RULES_ENGINE_REPO (default gitea_admin/rulesEngine), RULES_ENGINE_REF (override)
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["*"]
+  workflow_dispatch:
+
+concurrency:
+  group: images-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: registry.example.com
+  IMAGE_REPO: registry.example.com/sc-boardgame
+  BRAIN_IMAGE: ai-brain
+  STRATEGIST_IMAGE: ai-strategist
+  # The Gitea runner's pod network MTU and the shared kaniko build network — the server's values,
+  # because it is the same runner and the same daemon (see build-publish.yml "Prepare the build
+  # network" for why both the MTU and the pinned subnet are load-bearing).
+  POD_MTU: 1400
+  BUILD_NET: scbg-build-mtu1400
+  BUILD_SUBNET: 172.30.99.0/24
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────────────────────
+  build:
+    name: build images (no push)
+    runs-on: ubuntu-latest
+    if: ${{ github.server_url == 'https://github.com' }}
+    steps:
+      - name: Checkout ai
+        uses: actions/checkout@v4
+        with:
+          path: ai
+
+      - name: Resolve the engine revision
+        id: engine
+        run: |
+          set -euo pipefail
+          REF="${{ vars.RULES_ENGINE_REF }}"
+          if [ -z "$REF" ]; then
+            REF="$(grep -vE '^\s*(#|$)' ai/.engine-ref | head -n1 | tr -d '[:space:]')"
+          fi
+          [ -n "$REF" ] || { echo "::error::ai/.engine-ref names no revision"; exit 1; }
+          echo "REF=$REF" >> "$GITHUB_OUTPUT"
+          echo "engine ref: \`$REF\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout rulesEngine (sibling dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.RULES_ENGINE_REPO || 'sc-boardgame/rulesEngine' }}
+          ref: ${{ steps.engine.outputs.REF }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
+          path: rulesEngine
+
+      - name: Which images exist
+        id: which
+        run: |
+          set -euo pipefail
+          # strategist-app is Track S's module (docs/implementation-plan.md S5). Its Dockerfile is
+          # committed ahead of it; build the image only once the module is in the build.
+          if grep -q 'strategist-app' ai/settings.gradle.kts && [ -f ai/strategist-app/build.gradle.kts ]; then
+            echo "STRATEGIST=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "STRATEGIST=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ strategist-app is not in settings.gradle.kts yet — its image was not built." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ai-brain
+        uses: docker/build-push-action@v6
+        with:
+          # The parent directory: `ai/` and `rulesEngine/` side by side. BuildKit reads
+          # ai/brain-app/Dockerfile.dockerignore beside the Dockerfile.
+          context: .
+          file: ai/brain-app/Dockerfile
+          push: false
+          tags: ${{ env.IMAGE_REPO }}/${{ env.BRAIN_IMAGE }}:ci
+          cache-from: type=gha,scope=ai-brain
+          cache-to: type=gha,scope=ai-brain,mode=max
+
+      - name: Build ai-strategist
+        if: steps.which.outputs.STRATEGIST == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ai/strategist-app/Dockerfile
+          push: false
+          tags: ${{ env.IMAGE_REPO }}/${{ env.STRATEGIST_IMAGE }}:ci
+          cache-from: type=gha,scope=ai-strategist
+          cache-to: type=gha,scope=ai-strategist,mode=max
+
+  # ───────────────────────────────────────────────────────────────────────────────────────────
+  mirror:
+    name: mirror to Gitea
+    runs-on: ubuntu-latest
+    if: ${{ github.server_url == 'https://github.com' && github.event_name == 'push' }}
+    env:
+      REPO_PATH: gitea_admin/ai
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to Gitea repository
+        # One-way, no force-push: a diverged Gitea branch fails loudly rather than being overwritten.
+        env:
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITEA_HOST: ${{ vars.GITEA_HOST }}
+        run: |
+          set -euo pipefail
+          : "${GITEA_TOKEN:?GITEA_TOKEN is not set on this repository}"
+          : "${GITEA_HOST:?GITEA_HOST is not set on this repository}"
+          git config --global user.name  "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          REMOTE="https://oauth2:${GITEA_TOKEN}@${GITEA_HOST}/${REPO_PATH}.git"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            git push "${REMOTE}" "refs/tags/${TAG_NAME}"
+          else
+            CURRENT_BRANCH="$(git symbolic-ref --short HEAD)"
+            git push "${REMOTE}" "${CURRENT_BRANCH}:${CURRENT_BRANCH}"
+          fi
+
+  # ───────────────────────────────────────────────────────────────────────────────────────────
+  publish:
+    name: build & push to Harbor (Gitea runner)
+    runs-on: ubuntu-latest
+    if: ${{ github.server_url != 'https://github.com' && github.event_name == 'push' }}
+    steps:
+      - name: Checkout ai
+        uses: actions/checkout@v4
+        with:
+          path: ai
+
+      - name: Resolve engine ref
+        id: engine
+        run: |
+          set -euo pipefail
+          REF="${{ vars.RULES_ENGINE_REF }}"
+          if [ -z "$REF" ]; then
+            REF="$(grep -vE '^\s*(#|$)' ai/.engine-ref | head -n1 | tr -d '[:space:]')"
+          fi
+          [ -n "$REF" ] || { echo "::error::ai/.engine-ref names no revision"; exit 1; }
+          echo "REF=$REF" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout rulesEngine (sibling dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.RULES_ENGINE_REPO || 'gitea_admin/rulesEngine' }}
+          ref: ${{ steps.engine.outputs.REF }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
+          path: rulesEngine
+
+      - name: Compute image tag
+        id: tag
+        run: |
+          set -euo pipefail
+          SHORT_SHA="$(echo "${{ github.sha }}" | cut -c1-8)"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "TAG=${{ github.ref_name }}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            echo "TAG=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ENGINE_SHA=$(git -C rulesEngine rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if grep -q 'strategist-app' ai/settings.gradle.kts && [ -f ai/strategist-app/build.gradle.kts ]; then
+            echo "STRATEGIST=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "STRATEGIST=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ strategist-app is not in the build yet — only ai-brain was published." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Prepare Harbor auth + CA for kaniko
+        # Secrets arrive as ENV, never interpolated into the script: the robot account name
+        # contains a `$` and bash would expand it (build-publish.yml, same step).
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+          HARBOR_CA: ${{ secrets.HARBOR_CA }}
+        run: |
+          set -euo pipefail
+          : "${HARBOR_USERNAME:?HARBOR_USERNAME is not set on this repository}"
+          : "${HARBOR_PASSWORD:?HARBOR_PASSWORD is not set on this repository}"
+          : "${HARBOR_CA:?HARBOR_CA is not set on this repository}"
+          CREDS="${RUNNER_TEMP:-/tmp}/harbor"
+          mkdir -p "$CREDS/.docker"
+          AUTH="$(printf '%s:%s' "$HARBOR_USERNAME" "$HARBOR_PASSWORD" | base64 -w0)"
+          cat > "$CREDS/.docker/config.json" <<EOF
+          {"auths":{"${REGISTRY}":{"auth":"${AUTH}"}}}
+          EOF
+          printf '%s' "$HARBOR_CA" > "$CREDS/harbor-ca.crt"
+          grep -q 'BEGIN CERTIFICATE' "$CREDS/harbor-ca.crt" \
+            || { echo "::error::HARBOR_CA does not look like a PEM certificate"; exit 1; }
+          echo "CREDS=$CREDS" >> "$GITHUB_ENV"
+
+      - name: Prepare the build network
+        run: |
+          set -euo pipefail
+          # Idempotent, shared, pinned subnet, pod MTU — see build-publish.yml for the two
+          # failures (a black-holed Gradle download; Harbor's own subnet claimed by the bridge)
+          # each half of this prevents.
+          if ! docker network inspect "${BUILD_NET}" >/dev/null 2>&1; then
+            docker network create \
+              --opt "com.docker.network.driver.mtu=${POD_MTU}" \
+              --subnet "${BUILD_SUBNET}" \
+              "${BUILD_NET}" >/dev/null 2>&1 || true
+          fi
+          docker network inspect "${BUILD_NET}" >/dev/null 2>&1 \
+            || { echo "::error::could not create or find the ${BUILD_NET} network"; exit 1; }
+          SUBNET="$(docker network inspect "${BUILD_NET}" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}')"
+          MTU="$(docker network inspect "${BUILD_NET}" --format '{{index .Options "com.docker.network.driver.mtu"}}')"
+          [ "$SUBNET" = "${BUILD_SUBNET}" ] || { echo "::error::${BUILD_NET} has subnet ${SUBNET}, expected ${BUILD_SUBNET}"; exit 1; }
+          [ "$MTU" = "${POD_MTU}" ] || { echo "::error::${BUILD_NET} has MTU ${MTU}, expected ${POD_MTU}"; exit 1; }
+
+      - name: Stage the build context
+        run: |
+          set -euo pipefail
+          # kaniko reads only a context-ROOT .dockerignore. Both images share one allowlist
+          # (ai/ and rulesEngine/, trimmed), so the brain's copy serves both builds.
+          cp ai/brain-app/Dockerfile.dockerignore .dockerignore
+          ls -la
+
+      - name: Build & push
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.tag.outputs.TAG }}"
+          CTX_VOL="scbg-ai-ctx-${{ github.run_id }}"
+          AUX_VOL="scbg-ai-aux-${{ github.run_id }}"
+          cleanup() { docker volume rm -f "$CTX_VOL" "$AUX_VOL" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+
+          docker volume create "$CTX_VOL" >/dev/null
+          docker volume create "$AUX_VOL" >/dev/null
+          # The context travels as a tar into a volume: `-v "$PWD:..."` is resolved by the dind
+          # daemon, which has no such path (build-publish.yml "Build & push").
+          tar -cf - . | docker run --rm -i -v "$CTX_VOL:/ctx" alpine:3 tar -xf - -C /ctx
+          tar -cf - -C "$CREDS" .docker harbor-ca.crt \
+            | docker run --rm -i -v "$AUX_VOL:/aux" alpine:3 tar -xf - -C /aux
+          docker run --rm -v "$CTX_VOL:/ctx" alpine:3 sh -c '
+            set -e
+            test -f /ctx/ai/brain-app/Dockerfile || { echo "MISSING: ai/brain-app/Dockerfile"; exit 1; }
+            test -d /ctx/rulesEngine/src        || { echo "MISSING: rulesEngine/src"; exit 1; }
+            test -f /ctx/.dockerignore          || { echo "MISSING: .dockerignore"; exit 1; }
+          ' || { echo "::error::the build context did not reach the volume"; exit 1; }
+
+          build() {
+            local image="$1" dockerfile="$2"
+            local destinations="--destination ${IMAGE_REPO}/${image}:${TAG}"
+            if [ "${{ github.ref_type }}" = "tag" ]; then
+              destinations="$destinations --destination ${IMAGE_REPO}/${image}:${{ github.ref_name }}"
+            fi
+            docker run --rm \
+              --network "${BUILD_NET}" \
+              -e DOCKER_CONFIG=/aux/.docker \
+              -v "$CTX_VOL:/workspace" \
+              -v "$AUX_VOL:/aux" \
+              gcr.io/kaniko-project/executor:v1.23.2 \
+              --context dir:///workspace \
+              --dockerfile "/workspace/${dockerfile}" \
+              $destinations \
+              --registry-certificate "${REGISTRY}=/aux/harbor-ca.crt" \
+              --cache=true \
+              --cache-repo "${IMAGE_REPO}/${image}-cache" \
+              --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+              --label "org.opencontainers.image.revision=${{ github.sha }}" \
+              --label "org.opencontainers.image.version=${TAG}" \
+              --label "de.copjo.sc-boardgame.rules-engine-revision=${{ steps.tag.outputs.ENGINE_SHA }}" \
+              --single-snapshot
+            echo "\`${IMAGE_REPO}/${image}:${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          echo "### Images" >> "$GITHUB_STEP_SUMMARY"
+          build "${BRAIN_IMAGE}" ai/brain-app/Dockerfile
+          if [ "${{ steps.tag.outputs.STRATEGIST }}" = "true" ]; then
+            build "${STRATEGIST_IMAGE}" ai/strategist-app/Dockerfile
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "rulesEngine revision baked in: \`${{ steps.tag.outputs.ENGINE_SHA }}\`" >> "$GITHUB_STEP_SUMMARY"

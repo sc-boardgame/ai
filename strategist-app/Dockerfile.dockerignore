@@ -1,0 +1,20 @@
+# Per-Dockerfile ignore file for strategist-app/Dockerfile — see brain-app/Dockerfile.dockerignore
+# for why it is named this way and why CI copies it to the context root for kaniko.
+/*
+!/ai
+!/rulesEngine
+
+**/build/
+**/.gradle/
+**/.claude/
+**/*.iml
+**/.idea/
+**/.DS_Store
+ai/docs/
+ai/deploy/
+ai/tools/
+ai/wire-contract/
+ai/.git
+ai/.github
+rulesEngine/docs/
+rulesEngine/.git

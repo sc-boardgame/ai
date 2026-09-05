@@ -32,7 +32,7 @@ import java.util.Map;
  *   <li>{@code SC_SEED} — the decision seed (default: derived from the seat)</li>
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
  *   <li>{@code SC_JOURNAL} — path of a JSON-lines decision journal (default: none)</li>
- *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz} (default 8080; {@code 0} disables)</li>
+ *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz} and {@code /metrics} (default 8080; {@code 0} disables)</li>
  * </ul>
  */
 public final class Main {
@@ -47,13 +47,14 @@ public final class Main {
         String token = tokenFor(env, seat);
         long seed = env.containsKey("SC_SEED") ? Long.parseLong(env.get("SC_SEED")) : seat.leader().hashCode();
         Bot bot = bot(seat, env.getOrDefault("SC_TIER", "medium"), env.getOrDefault("SC_PROFILE", "random"), seed);
-        Journal journal = env.containsKey("SC_JOURNAL")
+        Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
-                : Journal.NONE;
+                : Journal.NONE);
         Pacing pacing = Pacing.named(env.get("SC_PACING"));
 
         try (SeatClient client = new SeatClient(base, token, bot, journal, pacing, Duration.ofMillis(1500))) {
             HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client);
+            Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " tier=" + env.getOrDefault("SC_TIER", "medium"));
             client.bootstrap();
             SeatClient.Outcome outcome = client.run();
