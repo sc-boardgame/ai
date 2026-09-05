@@ -27,7 +27,8 @@ import java.util.Map;
  *   <li>{@code SC_SEAT} — the seat to play, e.g. {@code player2}</li>
  *   <li>{@code SC_TOKEN} — that seat's bearer token; or {@code SCBG_SEAT_TOKENS} in the server's
  *       own {@code player1=tokA,player2=tokB} form, from which the seat's entry is taken</li>
- *   <li>{@code SC_TIER} — {@code easy} | {@code medium} (default) | {@code hard} (see {@link HardTier})</li>
+ *   <li>{@code SC_TIER} — {@code easy} (reflex, hot temperatures) | {@code medium} (default; the tactical bot)
+ *       | {@code commander} (tactical with ISMCTS card placement) | {@code hard} (see {@link HardTier})</li>
  *   <li>{@code SC_PROFILE} — {@code random} (default) or {@code DOCTRINE:TEMPERAMENT}</li>
  *   <li>{@code SC_SEED} — the decision seed (default: derived from the seat)</li>
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
@@ -80,6 +81,12 @@ public final class Main {
         }
         if (tier.equalsIgnoreCase("hard")) {
             return HardTier.bot(seat, profile, seed, System.getenv());
+        }
+        if (tier.equalsIgnoreCase("medium")) {
+            return new ai.tactician.TacticalBot(seat, CatalogFixtures.m1Stub(), profile, seed, ai.tactician.TacticalBot.Budget.MEDIUM);
+        }
+        if (tier.equalsIgnoreCase("commander")) {
+            return new ai.tactician.TacticalBot(seat, CatalogFixtures.m1Stub(), profile, seed, ai.tactician.TacticalBot.Budget.COMMANDER);
         }
         return new ReflexBot(seat, CatalogFixtures.m1Stub(), profile, seed, new PlaybookOrderPlanner());
     }
