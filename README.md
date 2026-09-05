@@ -28,7 +28,8 @@ information (hands, decks, face-down orders) and evaluates candidate macro-actio
 real `rulesEngine` in-process. Strategic decisions — the four orders of a Planning phase, which
 Event card to play, what to research — take a plan from an optional LLM *strategist* that thinks
 asynchronously on the opponents' time, publishes plans with precomputed contingencies, and never
-emits commands directly; the fast layers never wait for it. A per-seat *policy profile*
+emits commands directly; the fast layers wait for it only when a surprise score says the board
+changed enough to be worth it, within a per-round thinking clock. A per-seat *policy profile*
 (doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
 temperature, persona) is chosen or randomized per game and shapes every layer. Every layer is a
 complete player without the layers above it, which is also the difficulty ladder. Deployment v1 is

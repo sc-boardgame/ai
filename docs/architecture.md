@@ -31,7 +31,7 @@ play-throughs surfaced; Appendix C has references.
 | D5 | **Java 24 for the brain; the strategist is language-agnostic behind the API (JVM in v1 for one toolchain); no Go in v1.** Go remains the right tool if a Kubernetes operator or a fleet controller is built later. | Embedding the engine (D2) forces the JVM for the brain. The strategist never sees engine types, so it could be Python or TypeScript later without touching the brain. Adding a Go control plane for what the manager's provisioner already expresses as Helm values would be complexity without a consumer. |
 | D6 | **Every decision is journaled** (inputs, candidates, chosen command, provider, timing, LLM request/response ids). Non-LLM tiers are deterministic given a seed; LLM outputs are recorded so any game can be replayed and any position turned into a regression test. | The engine's own replayability is the property that makes it debuggable; the AI must not break it. |
 | D7 | **The arena — bot vs. bot in-process, no server — is the primary development tool**, and the win-rate ladder it produces is the acceptance metric for every milestone. | In-process random play runs a whole game in well under a second (Appendix A); the arena is also the best fuzzer the engine has, as Appendix B shows. |
-| D8 | **The strategist is asynchronous.** It thinks on the opponents' time, keeps a versioned plan with contingencies, and the turn-facing layers never wait for it beyond a short grace period; a scripted doctrine default always exists. | LLM calls take 5–40 s. A bot must still act within a second or two when it is its turn. Pondering between turns and reacting from a cached plan gives both. (§5.10) |
+| D8 | **The strategist is asynchronous.** It thinks on the opponents' time, keeps a versioned plan with contingencies, and the turn-facing layers wait for it only when a *surprise score* says the situation changed enough to be worth it, within a per-round thinking clock; a scripted doctrine default always exists. | LLM calls take 5–40 s. A bot must act within a second or two on routine turns, yet stop and think when an enemy token lands on its home planet right before its move. Pondering between turns, contingencies in the plan, and surprise-driven bounded waiting give all three. (§5.10, §5.11) |
 | D9 | **Behaviour is data: a per-seat *policy profile*** (doctrine × temperament × evaluator weights × decision temperature × persona), chosen or randomized per game and consumed by every layer. | Players want opponents that differ from game to game and can be told to "play aggressive" or "go for the Special Victory"; profiles make that a configuration, not a code path, and randomization inside decisions makes the bot less exploitable. (§5.8) |
 | D10 | **The LLM's context is generated, not hand-written**: a cached static prefix derived from `docs/rules.md`, the `Catalog` (unit tables, card texts) and a curated strategy knowledge base, plus a rendered board and *pre-evaluated candidate actions* computed by the tactician. The provider sits behind a one-method port (`Strategist`), Claude by default through the official SDK, with recorded and null implementations. | Everything the model needs already exists as data in the engine; deriving the prompt from it keeps the prompt in sync with the rules and cards, prompt caching makes the large stable prefix cheap, and scored candidates turn the LLM's weakest skill (tactics) into a choice among options the search already vetted. (§5.6.1–5.6.3) |
 
@@ -379,12 +379,7 @@ cluster maps to a provider chain, e.g.:
 The router also owns the **time budget**: it hands each provider a deadline derived from the
 cluster class and the difficulty tier, and the tactician is an anytime algorithm. The strategist is
 not in the chain as a synchronous call at all: the router reads the *current plan* the strategist
-has published (§5.10) and, for a strategic cluster with no valid plan, waits at most a short grace
-period (default 2 s) before falling back to the profile's scripted doctrine (§5.8). Deadlines per
-class, at the Medium tier: mechanical 0 s, local tactical ≤ 0.3 s, tactical cluster 0.5–3 s,
-strategic ≤ 2 s of waiting plus the tactician's own budget. The reflex layer always has an answer
-ready the moment the legal list arrives, so the bot's visible reaction time is bounded by these
-numbers, never by an LLM call.
+has published (§5.10) and, for a strategic cluster with no valid plan, decides *whether* to wait for one by the surprise score of §5.11 — routine turns act at once from the plan or the profile's scripted doctrine (§5.8), a surprising board buys a bounded wait. Deadlines per class, at the Medium tier: mechanical 0 s, local tactical ≤ 0.3 s, tactical cluster 0.5–3 s; strategic clusters add the surprise-dependent wait of §5.11, drawn from the seat's thinking clock. The reflex layer always has an answer ready the moment the legal list arrives, so the bot's visible reaction time is bounded by these numbers plus whatever thinking time the router deliberately spends.
 
 ### 5.4 Tactician — determinized search on the embedded engine
 
@@ -498,9 +493,7 @@ option for a "Medium+" tier; `claude-haiku-4-5` ($1/$5) for flavour text only. W
 game per seat on Opus 5, ~$0.80 on Sonnet 5**, before prompt caching (the rules digest and card
 texts are a stable prefix, so cache reads cut the input cost by most of that) and before the
 reflection memo is tightened. Latency of 5–40 s per call is acceptable only because the calls are
-asynchronous and mostly happen on the opponents' time (§5.10); the router never blocks a mechanical
-or tactical decision on the strategist, and a plan that arrives late is used from the next decision
-on.
+asynchronous and mostly happen on the opponents' time (§5.10); the router never blocks a mechanical or tactical decision on the strategist, waits for a strategic one only when the surprise score of §5.11 justifies it, and otherwise uses a plan that arrives late from the next decision on.
 
 **Contract with the lower layers.** The plan is *advice*. The order planner tries to honour
 `orders[]` and reports each deviation (`illegal: no friendly presence on Tarsonis`, `dominated:
@@ -781,6 +774,79 @@ board delta and the belief digest are new tokens on each call.
 
 **Journal.** Every plan version is recorded with its assumptions, whether it was ever used, and
 which decisions consumed it; a replay reconstructs the exact plan the bot acted on at every `seq`.
+
+### 5.11 Surprises: when the bot should stop and think
+
+"Never block" is wrong as a rule. A plan computed on the opponents' time assumes the board it
+saw; the one move that invalidates it can be the move made *immediately before our turn* — an
+enemy token dropped on our home planet in Planning cycle 3, a transport appearing on the route to
+our expansion, a base lost in a battle we were not part of. A human stops and thinks at that
+moment, and so should the bot. What is wrong is blocking *by default*; what is right is making the
+wait a decision the router takes, sized by how much the situation changed and bounded by a clock.
+
+**Surprise score.** When a non-empty legal list arrives, the router compares the view with the
+current plan's assumptions and runs a fixed set of *surprise detectors*, each with a weight and
+each cheap to evaluate on the redacted view:
+
+| Detector | Example | Typical weight |
+|---|---|---|
+| Enemy order placed on a planet we hold or plan to hold | opponent's token now on top of our stack on Tarsonis | high |
+| Our planned placement is now covered or its planet contested | the Build we were going to place under a Mobilize is no longer on top | high |
+| Enemy force newly able to reach one of our areas | a transport built on the route to our expansion; units moved adjacent | medium–high |
+| Loss or gain outside the plan | base destroyed, resource card lost, an opponent's Event card resolved against us | medium |
+| Tempo shift | second "The End Draws Near" drawn, an opponent crossing a CP threshold, Stage III reached | medium |
+| Battle-shape surprise | the attacker committed two cards where the stance assumed one; a cloaked unit revealed | low–medium (battle clusters have their own tactician budget) |
+
+Contingencies in the plan (§5.10) *subtract* from the score: a surprise the plan already answers
+("if an enemy order lands on Tarsonis, cover it with our Build") is not a surprise. The context
+builder feeds the strategist the belief model's list of likely enemy moves precisely so that the
+common surprises are pre-answered and never need a wait.
+
+**Graduated response.** The score selects one of four modes, each with a deadline; the reflex
+answer is always computed first so there is a fallback the moment the deadline expires:
+
+| Mode | When | What happens | Deadline (Hard tier defaults) |
+|---|---|---|---|
+| 0 — act | score below threshold, or a contingency matches | act from the plan or the matching contingency | tactician budget only |
+| 1 — re-evaluate locally | medium score | the tactician re-runs the affected cluster with an enlarged budget; for Planning that is the phase simulation of §6.6 with the new token in the sample space (cover it, reinforce under it, ignore it) | 3–5 s |
+| 2 — wait for a draft | high score | an `urgent` situation report with a *delta prompt* (what changed since the plan) goes to the strategist; the brain waits for the draft while the tactician prepares its own answer; the draft, if it arrives, adjusts the plan and the tactician's candidate ordering | 5–10 s |
+| 3 — wait for a deep plan | very high score on a strategic cluster (home planet threatened in cycle 3–4; a doctrine exit condition just fired; a round-defining attack decision) | as mode 2 but waiting for the deep plan; the bot is visibly "thinking" | 20–45 s, rate-limited by the thinking clock |
+
+Mechanical decisions never enter this table; a `ConfirmSupport` is never worth thinking about.
+
+**Start thinking at the event, not at the turn.** The surprising event is public the moment it
+happens — `OrderPlaced` carries the owner and the planet — so the scheduler fires the urgent
+situation report *then*, not when our legal list arrives. In a six-player game there are several
+placements between an opponent's and ours, and the think usually finishes before we are asked; in
+a two-player game the wait on our turn is whatever remains of it. Blocking time is therefore
+"deadline minus time already spent", not the whole deadline.
+
+**The thinking clock.** Every seat has a budget of blocking time per round and per game (Hard:
+60 s per round, 6 min per game by default; configurable per game as *fast / normal / deliberate*
+when the humans create it). Modes 2 and 3 draw on it; when it is spent, only modes 0 and 1 remain
+for the rest of the round. This is what keeps a Hard bot from turning a game into a wait, while
+still letting it spend half a minute on the decision that matters — which is how humans play too.
+The pacing profile's minimum think time (§5.2) is the floor; the thinking clock is the ceiling.
+
+**Visibility.** The server has no turn timer and no presence channel today, so other players
+cannot tell a thinking bot from a stalled one; within the deadlines above that is acceptable (a
+human takes as long over a hard placement). A small per-seat "status" hint in the server's status
+endpoint would let UIs show "Kerrigan is thinking…"; it is a nice-to-have that touches `server`
+and both UIs and is not required for correctness.
+
+**Worked example.** Two-player game, Planning, cycle 3 of 4. Our plan: Build on Chau Sara (home),
+then Mobilize onto Tarsonis to take a conquest area. The opponent places a token on Chau Sara. The
+detector "enemy order on a held planet" fires (high); no contingency covers Chau Sara because the
+belief model rated an attack there unlikely. Mode 2: the scheduler sends an urgent delta report
+("enemy token on Chau Sara, cycle 3, our remaining placements: 2; belief: 60 % Mobilize, 30 %
+Build-bluff, 10 % Research-bluff") and the tactician simultaneously simulates the three answers —
+cover the token with our Build (executes first, adds units), cover it with a Mobilize that pulls
+the Tarsonis force home, or ignore it and keep the expansion — over sampled order types. Six
+seconds later the draft arrives: keep the Build on Chau Sara but place it *now*, on top of the
+enemy token, and downgrade the Tarsonis Mobilize to cycle 4. The tactician's numbers agree; the
+router acts; the deep plan that follows on the opponents' time carries the revised expansion.
+Without the wait the bot would have placed the Tarsonis Mobilize as planned and discovered the
+problem when its home base fell.
 
 ---
 
@@ -1069,12 +1135,13 @@ strategist client, per game, from config.
 
 The only API inside a bot pod. It is asynchronous by design (§5.10): the brain *posts situations*
 whenever the scheduler decides a plan is worth computing, and the strategist *posts plans* back
-when they are ready; neither call ever blocks a game decision.
+when they are ready. By default neither call blocks a game decision; when the surprise score of §5.11 justifies a wait, the brain marks the situation `urgent` and long-polls for that specific plan up to its deadline.
 
 | Endpoint | Direction | Body | Semantics |
 |---|---|---|---|
-| `POST /v1/situations` | brain → strategist | `SituationReport{seat, seq, callKind: draft \| deep \| stance \| reflection, phase, board (rendered text), panels, hand, eventCardsHeld, beliefs, candidates[], profile, lastPlan, deviations[], budget}` | `202 Accepted`; idempotent on `(seat, seq, callKind)`; a newer situation for the same seat and kind cancels an older in-flight one |
+| `POST /v1/situations` | brain → strategist | `SituationReport{seat, seq, callKind: draft \| deep \| stance \| reflection, phase, board (rendered text), panels, hand, eventCardsHeld, beliefs, candidates[], profile, lastPlan, deviations[], budget, priority: background \| urgent, deadlineMs, delta (what changed since lastPlan, for urgent reports)}` | `202 Accepted`; idempotent on `(seat, seq, callKind)`; a newer situation for the same seat and kind cancels an older in-flight one; an `urgent` report pre-empts `background` work for that seat |
 | `POST /v1/plans` | strategist → brain | `Plan{seat, basedOnSeq, callKind, assumptions, plan (the §5.6 schema), usage, providerRequestId}` | the brain validates against the current view and stores it in the plan cache; `409` if the seat is unknown |
+| `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | brain → strategist | — | long-poll for one specific plan; returns it as soon as it exists or `204` at the timeout — the blocking primitive of §5.11 |
 | `GET /v1/plans/latest?seat=` | brain → strategist (fallback) | — | for a brain that restarted and lost its cache |
 | `GET /healthz`, `GET /metrics` | both | — | liveness and Prometheus metrics |
 
@@ -1115,7 +1182,7 @@ Each milestone ends with the arena ladder updated and a plan record under `docs/
 | A2 | **Evaluator, profiles, tuned reflex** | evaluator with per-faction weights; policy profiles (doctrines, temperaments, temperatures, mid-game switching); payment planner; opening book per doctrine; arena tuning loop and the doctrine × faction matrix | beats A1 > 65 %; average game length within human norms; no profile degenerate in the matrix |
 | A3 | **Tactician: battles** | determinizer, belief model (cards), ISMCTS for card placement, flat MC for arrangement/support/retreat | beats A2 > 65 % in 2-player; battle-outcome regression suite from journaled positions |
 | A4 | **Tactician: movement, build, research, planning** | macro-action generators, flat MC over determinizations to end of round, order priors and the Planning-phase simulation (§6.6), the tech value table (§6.5) | beats A3 > 60 %; 6-player arena games stable; the value table reproduces known-good tech paths |
-| A5 | **Strategist** | the `Strategist` port and Claude adapter (§5.6.1), the context builder with the generated static prefix and pre-evaluated candidates (§5.6.2), the strategy knowledge base (§5.6.3), plan schema with contingencies, the asynchronous scheduler and plan cache (§5.10), draft/deep refinement, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 %; p95 visible reaction time of a Hard bot equal to Medium's |
+| A5 | **Strategist** | the `Strategist` port and Claude adapter (§5.6.1), the context builder with the generated static prefix and pre-evaluated candidates (§5.6.2), the strategy knowledge base (§5.6.3), plan schema with contingencies, the asynchronous scheduler and plan cache (§5.10), draft/deep refinement, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 %; p95 reaction time of a Hard bot equal to Medium's on routine decisions, surprise decisions inside the thinking clock, and the worked example of §5.11 reproduced as a position test |
 | A6 | **Deployment** | brain and strategist images, the chart's `bots` templates (per-seat pods, §7.2), the pod-internal API (§7.5), manager seat kinds and UI, quota change, CI wire-manifest gate, metrics | a game with two AI seats created from the manager plays to completion on the cluster; a third bot added to the running game joins without a server restart; teardown leaves nothing behind |
 | A7 | **Commander tier & polish** | order priors from human journals, personalities, commander's log in the UI, pacing | player feedback |
 | A8 | (optional) **Self-play learning** | value network on the arena's data as an evaluator replacement | only if A4's tactician is CPU-bound in practice |
