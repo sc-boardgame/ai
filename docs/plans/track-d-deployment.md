@@ -40,10 +40,10 @@ by the egress policy: `get.helm.sh`, `mirror.openshift.com`, Docker Hub's blob C
   reference — not the "small, well-tested change" the brief allowed. The manager's own API carries
   the seat kinds (`PublicSeat.controller`/`tier`), which is what the browser labels from.
 - **The manager's update path is a merge patch of `spec`** on the game's Argo CD `Application`,
-  taking the chart version back off the live object (the session row does not store it). It needs
-  `patch` on `applications.argoproj.io` in the manager's Role — `contracts.md` §5 predates that
-  verb and `deploy/platform` was not changed here; the first `PUT …/bot` on a cluster will say so
-  with a 403, and the seat is restored (tested).
+  taking the chart version back off the live object (the session row does not store it). The
+  manager's Role already grants `patch` on `applications.argoproj.io`, so no RBAC change ships
+  with it; any failure of the patch restores the seat row and audits it (tested against the
+  memory provisioner).
 - **Doctrines offered by the manager are the five the brain implements** (`CP_RACE`,
   `ECONOMY_BOOM`, `SPECIAL_VICTORY_RUSH`, `TURTLE`, `DENIAL`), not the eight of §5.8: a name
   `Doctrine.valueOf` rejects is a bot that dies at start.
@@ -78,7 +78,7 @@ by the egress policy: `get.helm.sh`, `mirror.openshift.com`, Docker Hub's blob C
 4. **The NetworkPolicy** against OpenShift's actual DNS namespace labels and pod port (5353), and
    that the bot pods are not selected by the game Service.
 5. **The manager's `PUT …/bot` against a real Argo CD** (merge patch semantics on `spec.sources`,
-   automated sync adding and pruning a Deployment, and the Role's `patch` verb).
+   automated sync adding and pruning a Deployment).
 6. **The `mirror` and `publish` jobs**: the ai repository on Gitea (`gitea_admin/ai`) and its
    secrets do not exist until someone creates them.
 

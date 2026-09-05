@@ -109,7 +109,7 @@ without them; claim, invite and reveal refuse a bot's seat; the browser labels i
 the owner alone sees a pinned doctrine. `PUT /api/sessions/:id/seats/:i/bot` `{ tier, profile? }`
 and `DELETE` on the same path hand a free seat to a bot, or back, **on a running game**: the manager
 merge-patches `spec` on the Argo CD `Application` and Argo adds or prunes one Deployment without
-touching the game server (its Role needs `patch` on `applications.argoproj.io`).
+touching the game server (its Role already grants `patch` on `applications.argoproj.io`).
 
 Manager configuration: `BOT_BRAIN_IMAGE`, `BOT_STRATEGIST_IMAGE` (the on/off switch — unset, a
 game asking for an AI seat gets a 503 naming the variable), `BOT_LLM_SECRET` (`ai-player-llm`),
