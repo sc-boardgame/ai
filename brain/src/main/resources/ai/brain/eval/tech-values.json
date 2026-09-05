@@ -1,1 +1,8 @@
-{}
+{
+  "OVERMIND": { "Burrow": 0.000, "Chitinous Plating": 0.042, "Consume": -0.083, "Dark Swarm": 0.125, "Ensnare": 0.042, "Guardian Aspect": -0.042, "Improved Carapace": 0.042, "Improved Flyer Attack": 0.083, "Metabolic Boost": 0.025, "Parasite": 0.025, "Plague": -0.042, "Spawn Broodling": 0.167, "Sunken Colony": 0.083 },
+  "KERRIGAN": { "Burrow": -0.042, "Chitinous Plating": -0.083, "Consume": -0.083, "Dark Swarm": -0.042, "Ensnare": -0.083, "Guardian Aspect": -0.083, "Improved Carapace": -0.083, "Improved Flyer Attack": 0.000, "Metabolic Boost": -0.042, "Parasite": -0.042, "Plague": -0.042, "Spawn Broodling": -0.042, "Sunken Colony": -0.042 },
+  "RAYNOR": { "Bunker": 0.130, "Cloaking Field": 0.130, "Defense Matrix": 0.043, "EMP Shockwave": 0.043, "Irradiate": 0.000, "Lockdown": 0.000, "Nuke": 0.000, "Scanner Sweep": 0.043, "Siege Mode": 0.000, "Spider Mines": 0.087, "Stim Packs": 0.000, "Yamato Gun": 0.000 },
+  "MENGSK": { "Bunker": 0.000, "Cloaking Field": 0.125, "Defense Matrix": 0.000, "EMP Shockwave": -0.042, "Irradiate": 0.000, "Lockdown": 0.000, "Nuke": 0.000, "Scanner Sweep": 0.000, "Siege Mode": 0.042, "Spider Mines": 0.042, "Stim Packs": 0.042, "Yamato Gun": 0.083 },
+  "TASSADAR": { "Cloaking Field": -0.125, "Hallucination": -0.125, "Increased Carrier Capacity": 0.042, "Increased Reaver Capacity": 0.000, "Observers": -0.083, "Psionic Storm": 0.000, "Recall": 0.125, "Shield Battery": 0.000, "Singularity Charge": -0.125, "Stasis Field": -0.042, "Summon Archon": -0.083 },
+  "ALDARIS": { "Cloaking Field": 0.042, "Hallucination": 0.000, "Increased Carrier Capacity": -0.125, "Increased Reaver Capacity": -0.083, "Observers": 0.042, "Psionic Storm": 0.000, "Recall": 0.042, "Shield Battery": -0.083, "Singularity Charge": -0.042, "Stasis Field": 0.000, "Summon Archon": 0.000 }
+}
