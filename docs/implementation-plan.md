@@ -199,3 +199,53 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A3.1 Determinizer — done, with the round-trip property (redacting a sample yields the view) tested at every phase.
 - A3.3 Battle search — the rollout engine and the flat Monte Carlo over stances exist (`TacticalBot`, applied to Move Units); the card-placement ISMCTS is not started, and the tactical bot only breaks even with the reflex bot.
 - A3.2, A3.4, A4–A7 — not started.
+
+---
+
+## 8. Step-by-step build-out of the whole architecture
+
+The steps below cover everything `architecture.md` describes that §4 has not delivered yet. They are
+grouped in three tracks that can proceed in parallel — they touch disjoint modules and repositories —
+and a closing track that integrates them. Each step names its deliverable and its done-when; the
+status of every step is kept in §7.
+
+### Track T — tactics, beliefs and evaluation (`brain`, `tactician`, `sim`)
+
+| Step | Deliverable | Done when |
+|---|---|---|
+| T1 Belief model | `brain/belief`: card knowledge per opponent (cards proven absent from hand, reset on reshuffle events), tempo facts (End-Draws-Near count, Event-deck stage, CP pace per player), order priors `P(type | context)` as a data table with arena-learned defaults; the determinizer reads all three | determinizer samples never contain a card the belief model has ruled out; priors table loads from resources |
+| T2 Payment planner | `brain/reflex/PaymentPlanner`: composes `Payment`s — permanent resources first, deplete-to-deny when the threat map says a card is lost at Regrouping, keep gas for a planned gas purchase; used by Build/Research policies for every construction command | composed payments are never refused over 200 arena games |
+| T3 Opening book and doctrine switching | per-faction × doctrine setup choices as data; exit conditions evaluated each Regrouping, switching the doctrine (journaled) | no random setup at Medium+; a Special-Victory rush that becomes impossible turns into a CP race in a position test |
+| T4 Battle search | `tactician/battle`: flat Monte Carlo over determinizations for skirmish arrangement, support assignment, card placement (every legal (skirmish, card) pair, plus deck play, grouped by resulting values) and retreat, to the end of the battle; `TacticalBot` routes the battle clusters to it | tactical beats reflex ≥ 60 % over 60 seeds in 2-player base games |
+| T5 Planning-phase simulation and shopping lists | top-k placements from the planner are simulated: sample opponents' remaining placements from the priors, play the Execution phase with reflex bots, score at Regrouping; Build/Research candidates ranked by the same rollouts | planning decisions journaled with sampled scores; no regression in the ladder |
+| T6 Tech value table | `sim` task computing, per faction and opponent race, the win-rate delta of each technology over determinized battles; stored as a resource; Research policy reads it | table reproduces the obvious paths (anti-air techs rise against flyers) in a test |
+| T7 Tuning loop and matrix | `sim/tune`: hill-climbing over `Weights` against the previous version; the doctrine × doctrine × faction matrix with a Markdown report | a tuned weight file is committed and beats `Weights.DEFAULT` |
+| T8 Position suite | journal records exported as position tests (`(view, offered, profile) → expected set`), a runner, a first suite from arena games | suite green in `./gradlew build` |
+| T9 Commander tier | order priors trained from journals (T1's table refreshed from `sim` runs), ISMCTS for card placement behind a budget flag, the commander's log (plan notes and deviations as journal text), pacing profiles | `commander` factory exists in the arena and beats `tactical` |
+
+### Track S — the strategist (`api`, `strategist`, `strategist-app`, brain integration)
+
+| Step | Deliverable | Done when |
+|---|---|---|
+| S1 Schemas | `api`: `SituationReport` and `Plan` (with plays, orders, postures, contingencies, notes) as Java records plus a JSON schema file, validation, the trigger vocabulary for contingencies | schema round-trips; invalid plans are rejected with a reason |
+| S2 Port and adapters | `strategist`: the `Strategist` port, `NullStrategist`, `RecordedStrategist` (journaled responses keyed by seat/seq/callKind), `ClaudeStrategist` on the official Anthropic Java SDK with structured output, prompt caching breakpoints, per-call-kind model and effort, timeouts, refusal and error handling, usage metering and a per-game token cap | adapter tests with a fake transport; recorded replay test |
+| S3 Context builder and knowledge base | static prefix generated from the engine's rules text and `Catalog` (faction sheet, technology cards, Event cards, playbook descriptions), the knowledge base Markdown, the volatile part (board text, panels, hand, beliefs, pre-evaluated candidates, deviations, last plan) | prefix is byte-stable per faction and ruleset; a rendered report fits the token budget |
+| S4 Scheduler and plan cache | single-flight background planning per seat, draft/deep refinement, cancellation on invalidated assumptions, contingency evaluation, the thinking clock | scheduler tests with a scripted strategist |
+| S5 The strategist container | `strategist-app`: the §7.5 API (`POST /v1/situations`, `GET /v1/plans/wait`, `GET /v1/plans/latest`, `/healthz`, `/metrics`) | end-to-end test: brain posts a situation, a recorded strategist answers, brain long-polls the plan |
+| S6 Brain integration | `StrategistClient` (HTTP) and an in-process binding; the playbook planner honours `plan.plays` with deviations reported; surprise score and graduated waiting in the seat client; reflection memo; the Hard tier in `brain-app` (`SC_TIER=hard`, `SC_STRATEGIST_URL`) | Hard plays a whole game with a recorded strategist; the §5.11 worked example passes as a position test |
+
+### Track D — deployment (`deploy`, `server` chart, `manager`)
+
+| Step | Deliverable | Done when |
+|---|---|---|
+| D1 Images | Dockerfiles for `brain-app` and `strategist-app`, a CI workflow building and pushing them, JVM sizing flags | images build in CI |
+| D2 Chart | `server/charts/sc-game-server`: the `bots` values block, one Deployment per AI seat with the brain container and the optional strategist container, `NetworkPolicy`, readiness on `/healthz` | `helm template` renders the documented manifests for a mixed roster |
+| D3 Manager | `manager`: seat `controller`/`tier`/`profile` columns (append-only migration), the create-game form, `buildValues` emitting `bots`, claim/reveal refusing AI seats, the browser labelling AI seats, an Application update path for adding a bot | manager tests green; the docs show the create-game payload |
+| D4 Operations | `/metrics` (Prometheus text) on both containers with the §7.4 metrics, quota change documented, the wire-manifest CI gate against `.engine-ref` | metrics scraped in a test; CI fails on a manifest change |
+
+### Track X — closing
+
+| Step | Deliverable |
+|---|---|
+| X1 | Integrate the tracks: the Hard and Commander factories in the arena, tiers in `brain-app`, one green `./gradlew build` |
+| X2 | Docs: `system.md` describes every module as built; `README.md` status; this plan's §7; per-track records under `docs/plans/` |
