@@ -38,8 +38,9 @@ public final class Evaluator {
         this.w = w;
     }
 
+    /** The bundled (tuned when a weights resource exists) weights. */
     public Evaluator() {
-        this(Weights.DEFAULT);
+        this(Weights.bundled());
     }
 
     public Score score(Board b, PlayerId seat) {

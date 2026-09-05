@@ -22,6 +22,27 @@ public final class ResearchPolicy implements Policy {
 
     public static final String NAME = "reflex.research";
 
+    /** Whether a technology's Combat-deck card matches one of our units that can target flying units. */
+    static boolean matchesAntiAirUnit(Board b, CardDef.TechnologyCard t) {
+        engine.catalog.UnitIconSet icons = switch (t.outcome()) {
+            case engine.catalog.TechnologyOutcome.JoinsCombatDeckAsStandard js -> js.matchingUnits();
+            case engine.catalog.TechnologyOutcome.JoinsCombatDeckAsReinforcement jr -> jr.matchingUnits();
+            default -> null;
+        };
+        if (icons == null) {
+            return false;
+        }
+        for (engine.state.Unit u : b.state().units().values()) {
+            if (engine.query.UnitQuery.controllerOf(u).equals(b.me())) {
+                engine.catalog.UnitDef def = b.def(u.id());
+                if (def.canTargetFlying() && icons.matches(def, u)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @Override
     public Optional<Decision> decide(Situation s) {
         Optional<Command.DrawResearchCombatCards> draw = s.offered(Command.DrawResearchCombatCards.class).stream().findFirst();
@@ -29,17 +50,37 @@ public final class ResearchPolicy implements Policy {
             return Optional.of(s.decide(draw.get(), NAME));
         }
         Board b = s.board();
+        boolean enemyFlyers = false;
+        for (engine.state.Unit u : b.state().units().values()) {
+            if (!engine.query.UnitQuery.controllerOf(u).equals(b.me()) && b.def(u.id()).type() == engine.catalog.UnitType.FLYING) {
+                enemyFlyers = true;
+                break;
+            }
+        }
         List<Candidate> candidates = new ArrayList<>();
         for (Command.PurchaseTechnology c : s.offered(Command.PurchaseTechnology.class)) {
             int copies = 0;
             int cost = 0;
+            boolean antiAir = false;
             for (CardId id : b.mine().technologyDeck()) {
                 if (b.catalog().cards().get(id) instanceof CardDef.TechnologyCard t && t.techName().equals(c.techName())) {
                     copies++;
                     cost = t.cost().mineral() + t.cost().gas();
+                    antiAir |= matchesAntiAirUnit(b, t);
                 }
             }
-            candidates.add(new Candidate(c, 2 + cost + copies * 0.5));
+            double score = 2 + cost + copies * 0.5;
+            // §6.5: the measured value table, plus the opponent adjustment — flyers on the board make
+            // technologies for our anti-air units worth more.
+            score += ai.brain.eval.TechValues.bundled().value(b.faction(b.me()), c.techName()) * 10;
+            if (enemyFlyers && antiAir) {
+                score += 2;
+            }
+            int pathIndex = s.profile().techPath().indexOf(c.techName());
+            if (pathIndex >= 0) {
+                score += 20 - pathIndex;
+            }
+            candidates.add(new Candidate(c, score));
         }
         if (!candidates.isEmpty()) {
             return Optional.of(recomposed(s, s.choose(candidates, s.profile().temperature().strategic(), NAME)));

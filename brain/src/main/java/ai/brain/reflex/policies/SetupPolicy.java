@@ -29,7 +29,12 @@ public final class SetupPolicy implements Policy {
     @Override
     public Optional<Decision> decide(Situation s) {
         return switch (s.cluster()) {
-            case SETUP_CHOOSE_FACTION -> Optional.of(s.decide(s.rng().pick(s.offered(Command.ChooseFaction.class)), NAME));
+            case SETUP_CHOOSE_FACTION -> {
+                List<Command.ChooseFaction> offered = s.offered(Command.ChooseFaction.class);
+                Optional<Command.ChooseFaction> pinned = s.profile().faction()
+                        .flatMap(f -> offered.stream().filter(c -> c.faction() == f).findFirst());
+                yield Optional.of(s.decide(pinned.orElseGet(() -> s.rng().pick(offered)), NAME));
+            }
             case SETUP_CHOOSE_LEADERSHIP, REGROUPING_LEADERSHIP -> leadership(s);
             case SETUP_PLACE_PLANET -> placePlanet(s);
             case SETUP_PLACE_BASE -> placeBase(s);

@@ -83,6 +83,12 @@ public final class TacticalBot implements Bot {
     }
 
     public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, OrderPlanner planner, Budget budget) {
+        this(seat, catalog, profile, gameSeed, planner, budget, new Evaluator());
+    }
+
+    /** With an explicit evaluator — the tuning loop's entry point (docs/architecture.md §5.7). */
+    public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, OrderPlanner planner, Budget budget,
+                       Evaluator evaluator) {
         this.seat = seat;
         this.catalog = catalog;
         this.profile = profile;
@@ -90,7 +96,7 @@ public final class TacticalBot implements Bot {
         this.planner = planner;
         this.budget = budget;
         this.engine = new EngineImpl(catalog);
-        this.rollout = new Rollout(engine, catalog, new Evaluator());
+        this.rollout = new Rollout(engine, catalog, evaluator);
         this.reflex = new ReflexBot(seat, catalog, profile, gameSeed, planner);
         this.search = new Search(engine, catalog, rollout, seat, profile, gameSeed, planner, reflex);
         this.battles = budget.battleSamples() > 0
