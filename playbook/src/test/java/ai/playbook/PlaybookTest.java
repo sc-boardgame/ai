@@ -1,0 +1,106 @@
+package ai.playbook;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.brain.board.Board;
+import ai.brain.fixtures.Games;
+import ai.brain.plan.RankedPlacement;
+import ai.brain.profile.PolicyProfile;
+import ai.brain.profile.Temperament;
+import ai.brain.reflex.Situation;
+import ai.brain.router.DecisionRouter;
+import ai.brain.seat.DecisionRng;
+import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
+import engine.command.Command;
+import engine.state.Frame;
+import engine.state.OrderType;
+import engine.state.PlanetId;
+import engine.state.PlayerId;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Position tests for the playbook (docs/implementation-plan.md A1.6): plays are found where their
+ * preconditions hold, and the expansion play's Build comes out below its Mobilize.
+ */
+class PlaybookTest {
+
+    private static Situation situation(Games.Position pos, PlayerId actor, SeatMemory memory) {
+        SeatInput in = pos.inputFor(actor);
+        return new Situation(DecisionRouter.classify(in.view(), in.legal()), in, memory,
+                new Board(in.view(), Games.CATALOG), PolicyProfile.DEFAULT, DecisionRng.of(1, actor, in.seq()));
+    }
+
+    @Test
+    void everyPlayHasOrdersAndRules() {
+        for (Play play : Playbook.ALL) {
+            assertFalse(play.orders().isEmpty(), play.name());
+            assertFalse(play.rules().isEmpty(), play.name());
+            assertEquals(play, Playbook.byName(play.name()).orElseThrow());
+        }
+        // The expansion play's Build (index 0) must stay below its Mobilize (index 1).
+        assertEquals(1, Playbook.EXPAND_FOUND_BASE.orders().get(0).mustStayBelow());
+        assertEquals(Play.Timing.EARLY, Playbook.EXPAND_FOUND_BASE.orders().get(0).timing());
+        assertEquals(Play.Timing.LATE, Playbook.EXPAND_FOUND_BASE.orders().get(1).timing());
+    }
+
+    @Test
+    void firstPlanningOffersEconomyAndTechOnTheHomePlanetAndAnExpansionOverTheTransport() {
+        Games.Position pos = Games.playUntil(11, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        PlayerId actor = pos.whoMayAct();
+        Situation s = situation(pos, actor, pos.memories().get(actor));
+        List<PlayInstance> plays = PlayFinder.find(s.board(), s.memory(), Temperament.BALANCED);
+        PlanetId home = s.board().basesOf(actor).get(0).planet();
+        assertTrue(plays.stream().anyMatch(p -> p.play() == Playbook.ECONOMY_TURN && p.target().equals(home)));
+        assertTrue(plays.stream().anyMatch(p -> p.play() == Playbook.TECH_UP && p.target().equals(home)));
+        // GAL-BG-140: the starting transport sits on a route from home, so the planet across it is an expansion target.
+        assertTrue(plays.stream().anyMatch(p -> p.play() == Playbook.EXPAND_FOUND_BASE && p.source().equals(Optional.of(home))),
+                () -> "no expansion found in " + plays.stream().map(PlayInstance::id).toList());
+    }
+
+    @Test
+    void expansionPlacesBuildFirstThenMobilizeOnTop() {
+        Games.Position pos = Games.playUntil(11, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        PlayerId actor = pos.whoMayAct();
+        Situation s = situation(pos, actor, pos.memories().get(actor));
+        PlayInstance expansion = PlayFinder.find(s.board(), s.memory(), Temperament.BALANCED).stream()
+                .filter(p -> p.play() == Playbook.EXPAND_FOUND_BASE)
+                .max(Comparator.comparingDouble(PlayInstance::worth)).orElseThrow();
+        PlanetId target = expansion.target();
+        PlaybookOrderPlanner planner = new PlaybookOrderPlanner();
+
+        // Cycle 1, nothing placed: the Build on the target is a top-ranked placement labelled with the play.
+        List<RankedPlacement> ranked = planner.rank(s, s.offered(Command.PlaceOrder.class));
+        RankedPlacement build = ranked.stream()
+                .filter(r -> r.command().type() == OrderType.BUILD && r.command().planet().equals(target))
+                .findFirst().orElseThrow();
+        assertEquals(Optional.of(expansion.id()), build.playInstance());
+        RankedPlacement mobilizeNow = ranked.stream()
+                .filter(r -> r.command().type() == OrderType.MOBILIZE && r.command().planet().equals(target))
+                .findFirst().orElseThrow();
+        assertTrue(build.score() > mobilizeNow.score(), "Build first: " + build + " vs " + mobilizeNow);
+
+        // After the Build is placed for that play, the Mobilize on the same planet is what the play wants next.
+        SeatMemory withBuild = s.memory()
+                .afterCommand(build.command())
+                .withPlayInstance(target, OrderType.BUILD, expansion.id());
+        Situation later = new Situation(s.context(), s.input(), withBuild, s.board(), s.profile(), s.rng());
+        List<RankedPlacement> ranked2 = planner.rank(later, s.offered(Command.PlaceOrder.class));
+        RankedPlacement top = ranked2.stream().max(Comparator.comparingDouble(RankedPlacement::score)).orElseThrow();
+        assertEquals(OrderType.MOBILIZE, top.command().type());
+        assertEquals(target, top.command().planet());
+        assertEquals(Optional.of(expansion.id()), top.playInstance());
+    }
+
+    @Test
+    void timingFitPrefersEarlyThenLate() {
+        assertTrue(PlaybookOrderPlanner.timingFit(Play.Timing.EARLY, 1) > PlaybookOrderPlanner.timingFit(Play.Timing.EARLY, 4));
+        assertTrue(PlaybookOrderPlanner.timingFit(Play.Timing.LATE, 4) > PlaybookOrderPlanner.timingFit(Play.Timing.LATE, 1));
+        assertEquals(1.0, PlaybookOrderPlanner.timingFit(Play.Timing.ANY, 2));
+    }
+}

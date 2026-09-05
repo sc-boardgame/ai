@@ -3,6 +3,7 @@ package ai.brain.journal;
 import ai.brain.router.Cluster;
 import engine.state.PlayerId;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * One journaled decision (docs/architecture.md §5.9): what the seat saw ({@code seq}, round), how
@@ -17,6 +18,7 @@ public record DecisionRecord(
         String provider,
         String command,
         List<ScoredCandidate> candidates,
+        Optional<String> playInstance,
         long wallNanos) {
 
     public record ScoredCandidate(String command, double score) {

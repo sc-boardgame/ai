@@ -23,6 +23,15 @@ public record SeatMemory(PlayerId seat, int round, PVector<PlacedOrder> ownOrder
         return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty());
     }
 
+    /** {@link #afterCommand(Command)} plus the play instance the decision named, if any. */
+    public SeatMemory afterDecision(Decision decision) {
+        SeatMemory next = afterCommand(decision.command());
+        if (decision.playInstance().isPresent() && decision.command() instanceof Command.PlaceOrder place) {
+            return next.withPlayInstance(place.planet(), place.type(), decision.playInstance().get());
+        }
+        return next;
+    }
+
     /** Records the effect of a command this seat just submitted (and the engine accepted). */
     public SeatMemory afterCommand(Command command) {
         if (command instanceof Command.PlaceOrder place && place.player().equals(seat)) {

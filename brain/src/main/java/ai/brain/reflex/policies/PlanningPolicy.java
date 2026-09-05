@@ -1,6 +1,7 @@
 package ai.brain.reflex.policies;
 
 import ai.brain.plan.OrderPlanner;
+import ai.brain.plan.RankedPlacement;
 import ai.brain.reflex.Policy;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
@@ -27,8 +28,13 @@ public final class PlanningPolicy implements Policy {
         return switch (s.cluster()) {
             case PLANNING_PLACE_ORDER -> {
                 List<Command.PlaceOrder> offered = s.offered(Command.PlaceOrder.class);
-                List<Candidate> ranked = planner.rank(s, offered);
-                yield Optional.of(s.choose(ranked, s.profile().temperature().strategic(), planner.name()));
+                List<RankedPlacement> ranked = planner.rank(s, offered);
+                List<Candidate> candidates = ranked.stream().map(r -> new Candidate(r.command(), r.score())).toList();
+                Decision chosen = s.choose(candidates, s.profile().temperature().strategic(), planner.name());
+                Optional<String> instance = ranked.stream()
+                        .filter(r -> r.command().equals(chosen.command()))
+                        .findFirst().flatMap(RankedPlacement::playInstance);
+                yield Optional.of(instance.map(chosen::withPlayInstance).orElse(chosen));
             }
             case PLANNING_DEFEND_ORDER -> Optional.empty();
             case PLANNING_CLOSE_CHOICE -> Optional.empty();

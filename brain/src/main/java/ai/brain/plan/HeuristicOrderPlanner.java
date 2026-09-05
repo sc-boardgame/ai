@@ -3,7 +3,6 @@ package ai.brain.plan;
 import ai.brain.board.Board;
 import ai.brain.profile.Doctrine;
 import ai.brain.reflex.Situation;
-import ai.brain.seat.Candidate;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatMemory;
 import engine.command.Command;
@@ -31,10 +30,10 @@ public final class HeuristicOrderPlanner implements OrderPlanner {
     }
 
     @Override
-    public List<Candidate> rank(Situation s, List<Command.PlaceOrder> offered) {
-        List<Candidate> out = new ArrayList<>();
+    public List<RankedPlacement> rank(Situation s, List<Command.PlaceOrder> offered) {
+        List<RankedPlacement> out = new ArrayList<>();
         for (Command.PlaceOrder c : offered) {
-            out.add(new Candidate(c, score(s.board(), s.memory(), s.profile().doctrine(),
+            out.add(new RankedPlacement(c, score(s.board(), s.memory(), s.profile().doctrine(),
                     s.profile().temperament().attackMargin(), c)));
         }
         return out;

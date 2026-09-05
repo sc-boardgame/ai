@@ -79,8 +79,8 @@ public final class ArenaMain {
             }
             if (journal) {
                 for (ai.brain.journal.DecisionRecord d : r.journal()) {
-                    System.out.println(String.format("  #%d r%d %s %s %s -> %s", d.seq(), d.round(), d.seat().leader(),
-                            d.cluster(), d.provider(), d.command()));
+                    System.out.println(String.format("  #%d r%d %s %s %s%s -> %s", d.seq(), d.round(), d.seat().leader(),
+                            d.cluster(), d.provider(), d.playInstance().map(i -> " [" + i + "]").orElse(""), d.command()));
                 }
             }
             if (showStalls) {

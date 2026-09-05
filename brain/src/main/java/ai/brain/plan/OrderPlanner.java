@@ -1,7 +1,6 @@
 package ai.brain.plan;
 
 import ai.brain.reflex.Situation;
-import ai.brain.seat.Candidate;
 import engine.command.Command;
 import java.util.List;
 
@@ -12,7 +11,7 @@ import java.util.List;
  */
 public interface OrderPlanner {
 
-    List<Candidate> rank(Situation s, List<Command.PlaceOrder> offered);
+    List<RankedPlacement> rank(Situation s, List<Command.PlaceOrder> offered);
 
     /** The name the journal records as provider. */
     String name();

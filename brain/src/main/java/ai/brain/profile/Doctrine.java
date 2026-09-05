@@ -12,19 +12,19 @@ import java.util.Map;
 public enum Doctrine {
     CP_RACE(
             Map.of(OrderType.BUILD, 0.40, OrderType.MOBILIZE, 0.40, OrderType.RESEARCH, 0.20),
-            List.of("EXPAND_FOUND_BASE", "REINFORCE", "ASSAULT", "ECONOMY_TURN", "BLOCK", "TECH_UP", "EVACUATE")),
+            List.of("CLAIM_AREAS", "EXPAND_FOUND_BASE", "ASSAULT", "REINFORCE", "ECONOMY_TURN", "BLOCK", "TECH_UP", "EVACUATE")),
     ECONOMY_BOOM(
             Map.of(OrderType.BUILD, 0.55, OrderType.MOBILIZE, 0.25, OrderType.RESEARCH, 0.20),
-            List.of("ECONOMY_TURN", "EXPAND_FOUND_BASE", "TECH_UP", "REINFORCE", "BLOCK", "ASSAULT", "EVACUATE")),
+            List.of("ECONOMY_TURN", "EXPAND_FOUND_BASE", "CLAIM_AREAS", "TECH_UP", "REINFORCE", "BLOCK", "ASSAULT", "EVACUATE")),
     SPECIAL_VICTORY_RUSH(
             Map.of(OrderType.BUILD, 0.40, OrderType.MOBILIZE, 0.45, OrderType.RESEARCH, 0.15),
-            List.of("EXPAND_FOUND_BASE", "ASSAULT", "REINFORCE", "ECONOMY_TURN", "BLOCK", "TECH_UP", "EVACUATE")),
+            List.of("EXPAND_FOUND_BASE", "CLAIM_AREAS", "ASSAULT", "REINFORCE", "ECONOMY_TURN", "BLOCK", "TECH_UP", "EVACUATE")),
     TURTLE(
             Map.of(OrderType.BUILD, 0.50, OrderType.MOBILIZE, 0.20, OrderType.RESEARCH, 0.30),
-            List.of("REINFORCE", "ECONOMY_TURN", "TECH_UP", "BLOCK", "EXPAND_FOUND_BASE", "EVACUATE", "ASSAULT")),
+            List.of("REINFORCE", "ECONOMY_TURN", "CLAIM_AREAS", "TECH_UP", "BLOCK", "EXPAND_FOUND_BASE", "EVACUATE", "ASSAULT")),
     DENIAL(
             Map.of(OrderType.BUILD, 0.30, OrderType.MOBILIZE, 0.50, OrderType.RESEARCH, 0.20),
-            List.of("BLOCK", "ASSAULT", "REINFORCE", "EXPAND_FOUND_BASE", "ECONOMY_TURN", "TECH_UP", "EVACUATE"));
+            List.of("BLOCK", "ASSAULT", "CLAIM_AREAS", "REINFORCE", "EXPAND_FOUND_BASE", "ECONOMY_TURN", "TECH_UP", "EVACUATE"));
 
     private final Map<OrderType, Double> orderMix;
     private final List<String> playPriorities;

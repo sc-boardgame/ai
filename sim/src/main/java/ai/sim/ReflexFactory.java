@@ -35,7 +35,7 @@ public final class ReflexFactory implements Arena.BotFactory {
     @Override
     public Bot create(PlayerId seat, Catalog catalog, long seed) {
         PolicyProfile p = profile.orElseGet(() -> PolicyProfile.random(DecisionRng.of(seed, seat, -1)));
-        return new ReflexBot(seat, catalog, p, seed);
+        return new ReflexBot(seat, catalog, p, seed, new ai.playbook.PlaybookOrderPlanner());
     }
 
     @Override

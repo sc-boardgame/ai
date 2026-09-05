@@ -54,7 +54,9 @@ class ArenaTest {
         assertEquals(r.commands(), r.journal().size());
         assertTrue(r.journal().stream().noneMatch(d -> d.cluster() == Cluster.UNKNOWN),
                 () -> "unknown clusters: " + r.journal().stream().filter(d -> d.cluster() == Cluster.UNKNOWN).map(Object::toString).toList());
-        assertTrue(r.journal().stream().allMatch(d -> d.provider().startsWith("reflex")));
+        assertTrue(r.journal().stream().allMatch(d -> d.provider().startsWith("reflex") || d.provider().startsWith("playbook")));
+        // docs/architecture.md §5.13: placements carry the play instance they serve.
+        assertTrue(r.journal().stream().anyMatch(d -> d.playInstance().isPresent()));
     }
 
     private static String describe(Ladder.Result r) {

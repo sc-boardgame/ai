@@ -92,7 +92,7 @@ public final class Games {
                     throw new IllegalStateException("refused " + d.command() + ": " + r);
                 }
                 state = red.state();
-                memories.put(p, memories.get(p).afterCommand(d.command()));
+                memories.put(p, memories.get(p).afterDecision(d));
                 for (Event e : red.events()) {
                     for (PlayerId q : List.of(P1, P2)) {
                         memories.put(q, memories.get(q).afterEvent(EventRedactor.redact(e, q)));

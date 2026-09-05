@@ -37,6 +37,7 @@ public final class JsonLinesJournal implements Journal {
             cn.put("command", c.command());
             cn.put("score", c.score());
         }
+        record.playInstance().ifPresent(i -> node.put("playInstance", i));
         node.put("wallNanos", record.wallNanos());
         try {
             out.write(MAPPER.writeValueAsString(node));

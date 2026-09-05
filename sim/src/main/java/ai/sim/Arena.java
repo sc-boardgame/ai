@@ -172,7 +172,7 @@ public final class Arena {
                     }
                     case ReduceResult.Reduced reduced -> {
                         state = reduced.state();
-                        memories.put(seat, memories.get(seat).afterCommand(decision.command()));
+                        memories.put(seat, memories.get(seat).afterDecision(decision));
                         int begun = feedEvents(reduced.events(), memories);
                         rounds += begun;
                         if (begun > 0) {
@@ -252,7 +252,7 @@ public final class Arena {
             candidates.add(new DecisionRecord.ScoredCandidate(brief(c.command()), c.score()));
         }
         return new DecisionRecord(seat, seq, round, decision.cluster(), decision.provider(),
-                brief(decision.command()), candidates, wall);
+                brief(decision.command()), candidates, decision.playInstance(), wall);
     }
 
     private static String brief(Command c) {
