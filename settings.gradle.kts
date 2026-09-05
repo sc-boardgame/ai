@@ -38,4 +38,4 @@ if (serverDir != null) {
     include("wire-contract")
 }
 
-include("api", "brain", "playbook", "tactician", "sim", "brain-app")
+include("api", "brain", "playbook", "tactician", "strategist", "sim", "brain-app")
