@@ -1,5 +1,6 @@
 package ai.tactician;
 
+import ai.brain.belief.OrderPriors;
 import ai.brain.seat.SeatMemory;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
@@ -97,10 +98,20 @@ public final class Determinizer {
                 unseen.add(id);
             }
             Collections.shuffle(unseen, new java.util.Random(rnd.nextLong()));
+            // Cards the belief model knows to be in this opponent's hand go there first.
+            List<CardId> known = new ArrayList<>();
+            for (CardId id : memory.cards().knownInHandOf(p.id())) {
+                if (unseen.remove(id)) {
+                    known.add(id);
+                }
+            }
             int blanks = isMe ? 0 : blankStandards(battle, p.id());
             List<CardId> forBattle = take(unseen, blanks);
-            List<CardId> hand = isMe ? new ArrayList<>(p.hand())
-                    : take(unseen, view.handSizes().getOrDefault(p.id(), 0));
+            int handSize = view.handSizes().getOrDefault(p.id(), 0);
+            List<CardId> hand = isMe ? new ArrayList<>(p.hand()) : new ArrayList<>(known.subList(0, Math.min(known.size(), handSize)));
+            if (!isMe) {
+                hand.addAll(take(unseen, handSize - hand.size()));
+            }
             List<CardId> pile = take(unseen, view.combatCardDrawPileSizes().getOrDefault(p.id(), 0));
             sampledHands.put(p.id(), forBattle);
             spare.put(p.id(), unseen);
@@ -331,14 +342,19 @@ public final class Determinizer {
         return new Orders(orders, stacks);
     }
 
-    /** The placement prior {@code P(type | owner, planet context)} of docs/architecture.md §5.5. */
+    private static final OrderPriors PRIORS = OrderPriors.bundled();
+
+    /** The placement prior {@code P(type | owner, planet context)} of docs/architecture.md §5.5, from {@link OrderPriors}. */
     private static void pick(GameState state, PlayerId owner, PlanetId planet, Map<OrderType, Integer> normal,
                              Map<OrderType, Integer> special, SplittableRandom rnd, OrderType[] type, boolean[] sp) {
         boolean base = OrderPlacementQuery.hasFriendlyBase(state, owner, planet);
         boolean units = OrderPlacementQuery.hasFriendlyUnit(state, owner, planet);
-        double[] prior = base ? new double[] {0.45, 0.30, 0.25}
-                : units ? new double[] {0.40, 0.50, 0.10} : new double[] {0.20, 0.70, 0.10};
+        OrderPriors.Context context = OrderPriors.contextOf(base, units);
         OrderType[] types = {OrderType.BUILD, OrderType.MOBILIZE, OrderType.RESEARCH};
+        double[] prior = new double[3];
+        for (int i = 0; i < 3; i++) {
+            prior[i] = PRIORS.weight(context, types[i]);
+        }
         double total = 0;
         double[] w = new double[3];
         for (int i = 0; i < 3; i++) {

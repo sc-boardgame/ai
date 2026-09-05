@@ -1,5 +1,6 @@
 package ai.brain.seat;
 
+import ai.brain.belief.CardKnowledge;
 import engine.command.Command;
 import engine.state.OrderType;
 import engine.state.PlanetId;
@@ -19,18 +20,18 @@ import org.pcollections.TreePVector;
  */
 public record SeatMemory(
         PlayerId seat, int round, PVector<PlacedOrder> ownOrders, Optional<PlacedOrder> revealed,
-        PVector<RevealedOrder> revealedThisRound) {
+        PVector<RevealedOrder> revealedThisRound, CardKnowledge cards) {
 
     /** A public reveal this round ({@code EXEC-BG-030}): whose token, which type, where. */
     public record RevealedOrder(PlayerId owner, OrderType type, PlanetId planet, boolean special) {
     }
 
     public static SeatMemory fresh(PlayerId seat) {
-        return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty(), TreePVector.empty());
+        return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty(), TreePVector.empty(), CardKnowledge.NONE);
     }
 
     private SeatMemory with(PVector<PlacedOrder> orders, Optional<PlacedOrder> revealedNow) {
-        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound);
+        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound, cards);
     }
 
     /** Orders {@code owner} has revealed this round, in order — what is no longer in his supply. */
@@ -81,22 +82,24 @@ public record SeatMemory(
 
     /** Records a redacted event this seat observed. */
     public SeatMemory afterEvent(RedactedEvent event) {
+        CardKnowledge nextCards = cards.afterEvent(event);
         return switch (event) {
             case RedactedEvent.PlanningPhaseBegan ignored ->
-                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty());
+                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards);
             case RedactedEvent.OrderRevealed r -> {
                 PVector<RevealedOrder> reveals = revealedThisRound.plus(
                         new RevealedOrder(r.owner(), r.type(), r.planet(), r.special()));
                 if (!r.owner().equals(seat)) {
-                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals);
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards);
                 }
                 if (revealed.isPresent() && revealed.get().planet().equals(r.planet()) && revealed.get().type() == r.type()) {
-                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals); // recorded from our own RevealOrder
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards); // recorded from our own RevealOrder
                 }
                 yield new SeatMemory(seat, round, remove(r.type(), r.planet()),
-                        Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())), reveals);
+                        Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())), reveals, nextCards);
             }
-            default -> this;
+            default -> nextCards == cards ? this
+                    : new SeatMemory(seat, round, ownOrders, revealed, revealedThisRound, nextCards);
         };
     }
 

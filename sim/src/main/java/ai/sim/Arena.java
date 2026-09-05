@@ -91,12 +91,22 @@ public final class Arena {
         void onRound(int round, GameState state);
     }
 
+    /** A look at every accepted command with the full state it was applied to — for learners. */
+    public interface DecisionListener {
+        void onCommand(PlayerId seat, GameState before, Command command);
+    }
+
     /** Plays one game; {@code factories} chooses a factory per seat. */
     public GameRecord play(Config config, Function<PlayerId, BotFactory> factories) {
         return play(config, factories, (round, state) -> { });
     }
 
     public GameRecord play(Config config, Function<PlayerId, BotFactory> factories, RoundListener listener) {
+        return play(config, factories, listener, (seat, before, command) -> { });
+    }
+
+    public GameRecord play(Config config, Function<PlayerId, BotFactory> factories, RoundListener listener,
+                           DecisionListener decisions) {
         long t0 = System.nanoTime();
         GameState state = GameState.newGame(TreePVector.from(config.seats()), config.ruleset(), config.seed());
         Map<PlayerId, Bot> bots = new LinkedHashMap<>();
@@ -171,6 +181,7 @@ public final class Arena {
                         }
                     }
                     case ReduceResult.Reduced reduced -> {
+                        decisions.onCommand(seat, state, decision.command());
                         state = reduced.state();
                         memories.put(seat, memories.get(seat).afterDecision(decision));
                         int begun = feedEvents(reduced.events(), memories);
