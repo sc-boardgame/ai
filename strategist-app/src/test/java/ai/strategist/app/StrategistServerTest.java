@@ -1,0 +1,124 @@
+package ai.strategist.app;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.api.CallKind;
+import ai.api.Json;
+import ai.api.Plan;
+import ai.api.Priority;
+import ai.api.SituationReport;
+import ai.api.Usage;
+import ai.strategist.BudgetedStrategist;
+import ai.strategist.PlanRequest;
+import ai.strategist.RecordedStrategist;
+import ai.strategist.Recording;
+import ai.strategist.TokenMeter;
+import ai.strategist.plan.Scheduler;
+import ai.strategist.fixtures.Reports;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** S5 done-when: the app runs in process with a recorded strategist; a situation is posted and its plan long-polled. */
+class StrategistServerTest {
+
+    private final HttpClient http = HttpClient.newHttpClient();
+    private StrategistServer server;
+    private TokenMeter meter;
+
+    @BeforeEach
+    void start() throws Exception {
+        SituationReport recorded = Reports.report("player1", 42, CallKind.DEEP);
+        Plan plan = new Plan("player1", 42, CallKind.DEEP, recorded.assumptions(), Reports.roundPlan(),
+                new Usage("claude-opus-5", 9000, 12000, 0, 800), "req_rec");
+        RecordedStrategist strategist = new RecordedStrategist(List.of(
+                new Recording("game-1", "player1", 42, CallKind.DEEP, Optional.of(plan), "", plan.usage()),
+                new Recording("game-1", "player1", 43, CallKind.DRAFT, Optional.empty(), "refusal", new Usage("claude-sonnet-5", 500, 0, 0, 3))));
+        meter = new TokenMeter(1_000_000);
+        Scheduler scheduler = new Scheduler(new BudgetedStrategist(strategist, meter), PlanRequest::of);
+        server = new StrategistServer(scheduler, new Metrics(scheduler, meter), 0);
+        server.start();
+    }
+
+    @AfterEach
+    void stop() {
+        server.close();
+    }
+
+    private HttpResponse<String> post(String path, String body) throws Exception {
+        return http.send(HttpRequest.newBuilder(server.uri().resolve(path)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return http.send(HttpRequest.newBuilder(server.uri().resolve(path)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void postASituationThenLongPollItsPlan() throws Exception {
+        SituationReport report = Reports.report("player1", 42, CallKind.DEEP);
+        HttpResponse<String> accepted = post("v1/situations", Json.write(report));
+        assertEquals(202, accepted.statusCode(), accepted.body());
+        assertTrue(accepted.body().contains("\"status\":\"accepted\""), accepted.body());
+        HttpResponse<String> again = post("v1/situations", Json.write(report));
+        assertEquals(202, again.statusCode());
+        assertTrue(again.body().contains("\"status\":\"known\""), "idempotent on seat, seq and call kind");
+
+        HttpResponse<String> plan = get("v1/plans/wait?seat=player1&seq=42&callKind=deep&timeoutMs=5000");
+        assertEquals(200, plan.statusCode(), plan.body());
+        Plan decoded = Json.read(plan.body(), Plan.class);
+        assertEquals(Reports.roundPlan(), decoded.plan());
+        assertEquals("req_rec", decoded.providerRequestId());
+
+        HttpResponse<String> latest = get("v1/plans/latest?seat=player1");
+        assertEquals(200, latest.statusCode());
+        assertEquals(decoded, Json.read(latest.body(), Plan.class));
+        assertEquals(404, get("v1/plans/latest?seat=player2").statusCode());
+
+        // A situation the recording answers with a refusal: the long-poll ends with 204, tokens are metered.
+        SituationReport refused = Reports.report("player1", 43, CallKind.DRAFT).withPriority(Priority.URGENT, 8000);
+        assertEquals(202, post("v1/situations", Json.write(refused)).statusCode());
+        assertEquals(204, get("v1/plans/wait?seat=player1&seq=43&callKind=draft&timeoutMs=2000").statusCode());
+        // Never posted: 204 at the timeout.
+        long t0 = System.nanoTime();
+        assertEquals(204, get("v1/plans/wait?seat=player1&seq=99&callKind=deep&timeoutMs=50").statusCode());
+        assertTrue(System.nanoTime() - t0 < 2_000_000_000L);
+
+        assertEquals(200, get("healthz").statusCode());
+        String metrics = get("metrics").body();
+        assertTrue(metrics.contains("sc_strategist_plans_total 1"), metrics);
+        assertTrue(metrics.contains("sc_strategist_no_plan_total 1"), metrics);
+        assertTrue(metrics.contains("sc_strategist_tokens_total{class=\"cache_read\"} 12000"), metrics);
+        // opus: 9000*5 + 12000*0.5 + 800*25 = 71000 µ$; sonnet: 500*2 + 3*10 = 1030 µ$.
+        assertTrue(metrics.contains("sc_strategist_cost_usd 0.072030"), metrics);
+        assertEquals(22303, meter.total().total());
+    }
+
+    @Test
+    void malformedAndBadRequestsAreRefused() throws Exception {
+        assertEquals(400, post("v1/situations", "{\"seat\":1}").statusCode());
+        assertEquals(405, get("v1/situations").statusCode());
+        assertEquals(400, get("v1/plans/wait?seat=player1").statusCode());
+        assertEquals(400, get("v1/plans/latest").statusCode());
+        assertEquals(Map.of("seat", "player 1", "seq", "4"), StrategistServer.query(URI.create("http://x/y?seat=player%201&seq=4&bare")));
+    }
+
+    @Test
+    void mainBuildsTheAdapterChainFromTheEnvironment() throws Exception {
+        TokenMeter m = new TokenMeter(10);
+        assertEquals("null", Main.strategist(Map.of("SC_STRATEGIST_MODE", "null"), m).name());
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("recording", ".jsonl");
+        java.nio.file.Files.writeString(file, new Recording("g", "player1", 1, CallKind.DEEP, Optional.empty(), "x", Usage.NONE).toJsonLine() + "\n");
+        assertEquals("recorded", Main.strategist(Map.of("SC_STRATEGIST_MODE", "recorded", "SC_RECORDING", file.toString()), m).name());
+        assertEquals(Metrics.costUsd(new Usage("claude-opus-5", 1_000_000, 0, 0, 0)), 5.0, 1e-9);
+        assertEquals(Metrics.costUsd(new Usage("claude-haiku-4-5", 0, 0, 0, 1_000_000)), 5.0, 1e-9);
+    }
+}

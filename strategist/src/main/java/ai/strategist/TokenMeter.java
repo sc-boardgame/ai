@@ -14,6 +14,7 @@ public final class TokenMeter {
     private final Map<String, Usage> byGame = new ConcurrentHashMap<>();
     private final Map<String, Usage> bySeat = new ConcurrentHashMap<>();
     private final Map<String, Integer> callsBySeat = new ConcurrentHashMap<>();
+    private final Map<String, Usage> byModel = new ConcurrentHashMap<>();
 
     /** {@code capPerGame <= 0} means no cap. */
     public TokenMeter(long capPerGame) {
@@ -24,6 +25,14 @@ public final class TokenMeter {
         byGame.merge(gameId, usage, Usage::plus);
         bySeat.merge(gameId + "#" + seat, usage, Usage::plus);
         callsBySeat.merge(gameId + "#" + seat, 1, Integer::sum);
+        if (usage.total() > 0) {
+            byModel.merge(usage.model(), usage, Usage::plus);
+        }
+    }
+
+    /** Usage per model id, for pricing. */
+    public Map<String, Usage> byModel() {
+        return Map.copyOf(byModel);
     }
 
     public Usage game(String gameId) {
