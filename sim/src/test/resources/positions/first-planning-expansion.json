@@ -1,0 +1,2 @@
+{ "name": "round 1, the first placement serves a play", "seed": 1001, "until": "PLANNING", "seat": "actor", "bot": "reflex",
+  "expect": { "kind": "PlaceOrder", "playInstance": "" } }

@@ -8,7 +8,8 @@ import java.util.Map;
 /**
  * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board]} where
  * {@code a}/{@code b} name a bot: {@code random}, {@code reflex}, {@code easy}, {@code tactical},
- * {@code tactical:<samples>}, or {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
+ * {@code tactical:<samples>[:<battle>[:<planning>]]}, {@code hard}, {@code commander}, or
+ * {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
  */
 public final class ArenaMain {
 
@@ -102,6 +103,12 @@ public final class ArenaMain {
         }
         if (spec.equals("tactical")) {
             return TacticalFactory.standard();
+        }
+        if (spec.equals("hard")) {
+            return TacticalFactory.withBudget("hard", PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.HARD);
+        }
+        if (spec.equals("commander")) {
+            return TacticalFactory.withBudget("commander", PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.COMMANDER);
         }
         if (spec.equals("tactical-nobattle")) {
             return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.REFLEX_BATTLES);

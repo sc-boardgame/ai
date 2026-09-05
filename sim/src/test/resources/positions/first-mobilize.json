@@ -1,0 +1,2 @@
+{ "name": "first Mobilize order: the reflex moves or passes, never destroys", "seed": 7, "until": "MOBILIZE", "seat": "actor", "bot": "reflex",
+  "expect": { "kind": "TransportUnit" } }

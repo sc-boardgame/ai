@@ -1,0 +1,2 @@
+{ "name": "first Build order buys a unit before workers", "seed": 5, "until": "BUILD", "seat": "actor", "bot": "reflex",
+  "expect": { "kind": "BuildUnit" } }

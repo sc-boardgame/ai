@@ -13,5 +13,7 @@ dependencies {
     implementation(project(":tactician"))
     implementation("sc-boardgame:engine")
     implementation("org.pcollections:pcollections:4.0.2")
+    // Position tests are JSON files.
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.22.1")
     testImplementation(testFixtures(project(":brain")))
 }

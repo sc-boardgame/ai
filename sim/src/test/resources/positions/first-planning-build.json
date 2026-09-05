@@ -1,0 +1,2 @@
+{ "name": "round 1, first placement is a Build by the playbook", "seed": 11, "until": "PLANNING", "seat": "actor", "bot": "reflex",
+  "expect": { "kind": "PlaceOrder", "type": "BUILD", "provider": "playbook" } }

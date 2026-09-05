@@ -50,17 +50,24 @@ public final class TacticalBot implements Bot {
      * candidates × {@code battleSamples} determinizations per battle decision, and the playout
      * step cap. {@code battleSamples} 0 leaves battles to the reflex heuristics.
      */
-    public record Budget(int samples, int stepCap, int battleTopK, int battleSamples, int planningTopK, int planningSamples) {
-        public static final Budget MEDIUM = new Budget(6, 160, 5, 4, 3, 2);
-        public static final Budget HARD = new Budget(16, 240, 8, 12, 4, 6);
-        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0, 0, 0);
+    public record Budget(int samples, int stepCap, int battleTopK, int battleSamples, int planningTopK, int planningSamples,
+                         int ismctsIterations) {
+        public static final Budget MEDIUM = new Budget(6, 160, 5, 4, 3, 2, 0);
+        public static final Budget HARD = new Budget(16, 240, 8, 12, 4, 6, 0);
+        /** The Commander tier (docs/architecture.md §5.8): Hard plus ISMCTS for card placement. */
+        public static final Budget COMMANDER = new Budget(16, 240, 8, 12, 4, 6, 60);
+        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0, 0, 0, 0);
 
         public Budget(int samples, int stepCap) {
-            this(samples, stepCap, 5, 4, 3, 2);
+            this(samples, stepCap, 5, 4, 3, 2, 0);
         }
 
         public Budget(int samples, int stepCap, int battleTopK, int battleSamples) {
-            this(samples, stepCap, battleTopK, battleSamples, 3, 2);
+            this(samples, stepCap, battleTopK, battleSamples, 3, 2, 0);
+        }
+
+        public Budget(int samples, int stepCap, int battleTopK, int battleSamples, int planningTopK, int planningSamples) {
+            this(samples, stepCap, battleTopK, battleSamples, planningTopK, planningSamples, 0);
         }
     }
 
@@ -77,6 +84,7 @@ public final class TacticalBot implements Bot {
     private final Map<MobilizePolicy.Stance, ReflexBot> byStance = new HashMap<>();
     private final BattleSearch battles;
     private final Search search;
+    private final CardPlacementIsmcts ismcts;
 
     public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, Budget budget) {
         this(seat, catalog, profile, gameSeed, new PlaybookOrderPlanner(), budget);
@@ -101,6 +109,8 @@ public final class TacticalBot implements Bot {
         this.search = new Search(engine, catalog, rollout, seat, profile, gameSeed, planner, reflex);
         this.battles = budget.battleSamples() > 0
                 ? new BattleSearch(catalog, search, budget.battleTopK(), budget.battleSamples(), budget.stepCap()) : null;
+        this.ismcts = budget.ismctsIterations() > 0
+                ? new CardPlacementIsmcts(engine, catalog, rollout, seat, profile, gameSeed, planner, budget.stepCap()) : null;
     }
 
     @Override
@@ -111,6 +121,11 @@ public final class TacticalBot implements Bot {
     @Override
     public Decision decide(SeatInput input, SeatMemory memory) {
         DecisionContext context = DecisionRouter.classify(input.view(), input.legal());
+        if (ismcts != null && context.cluster() == Cluster.BATTLE_CARD_PLACEMENT
+                && input.legal().stream().anyMatch(c -> c instanceof Command.PlaceStandardCard)) {
+            Frame.BattleFrame battle = context.frame(Frame.BattleFrame.class).orElseThrow();
+            return ismcts.choose(input, memory, battle, budget.ismctsIterations(), gameSeed ^ (input.seq() * 0x9E3779B97F4A7C15L));
+        }
         if (battles != null && isBattleChoice(context.cluster())) {
             Decision reflexAnswer = reflex.decide(input, memory);
             return battles.decide(context.cluster(), input, memory, reflexAnswer).orElse(reflexAnswer);

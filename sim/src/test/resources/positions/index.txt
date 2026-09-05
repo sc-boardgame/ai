@@ -1,0 +1,5 @@
+# one file per line; see ai.sim.position.Position for the format
+first-planning-build.json
+first-planning-expansion.json
+first-mobilize.json
+first-build.json
