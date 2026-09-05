@@ -195,10 +195,16 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A2.1 Evaluator — first version done (default weights, not yet tuned); not yet driving reflex choices.
 - A2.2 Belief model part 1 — threat map done; tempo facts and order priors not started.
 - A2.3 Profiles — doctrines, temperaments, temperatures and per-game sampling done; mid-game switching not started.
-- A2.4–A2.6 — not started.
-- A3.1 Determinizer — done, with the round-trip property (redacting a sample yields the view) tested at every phase.
-- A3.3 Battle search — the rollout engine and the flat Monte Carlo over stances exist (`TacticalBot`, applied to Move Units); the card-placement ISMCTS is not started, and the tactical bot only breaks even with the reflex bot.
-- A3.2, A3.4, A4–A7 — not started.
+- A2.4 Payment planner — done (T2).
+- A2.5 Opening book — done as per-faction weights (T3); doctrine switching done (T3).
+- A2.6 Tuning loop and matrix — done (T7): `Tuner`, `MatrixMain`, `docs/arena/doctrine-matrix.md`.
+- A3.1 Determinizer — done, with the round-trip property tested at every phase; reads card knowledge and the priors table (T1).
+- A3.2 Card knowledge — done (T1).
+- A3.3 Battle search — done (T4): `Search`, `BattleSearch`; tactical beats reflex 63 % over 60 seeds.
+- A3.4 Position suite — done (T8).
+- A4 Planning simulation — done (T5); tech value table — done (T6, measured offline); shopping-list rollouts for Build/Research — not done (reflex heuristics stand).
+- A7 Commander — done (T9): ISMCTS card placement, journal-learned priors; personas and the commander's log belong to the strategist track.
+- Track S and Track D — see their own lines below (added by their tracks).
 
 ---
 

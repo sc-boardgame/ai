@@ -130,10 +130,40 @@ traced to the play it serves and the next placement knows which plays are half d
 - **`ThreatMap.forPlayer`** — for each planet, the enemy force (strength and count) that can reach
   it this round: units on the planet plus units on adjacent planets whose owner has a transport on
   a connecting route.
+- **`CardKnowledge`** (kept in `SeatMemory`) — cards an opponent is known to hold, from public
+  events (Combat cards recovered by a Strategy card, technology cards announced on their way to
+  hand); forgotten when discarded. The determinizer deals them into that opponent's sampled hand
+  first.
+- **`OrderPriors`** — `P(type | planet context)` for face-down tokens (contexts: the owner has a
+  base there / units only / adjacency only), a JSON resource learned from arena games by
+  `ai.sim.PriorsMain`, which sees full state through the arena's decision listener.
+- **`Tempo`** — End-Draws-Near count, the estimated stage of the top Event card, each player's
+  conquest points, pace per round and distance to their victory threshold.
 - **`Evaluator.score(board, seat)`** — the position score with named terms: conquest points (scaled
   toward the seat's victory threshold), conquest income, workers, resource capacity, bases, army,
   garrison, exposure, development, hand quality, Special Victory progress, and a paranoia term
-  subtracting the best opponent's score. `Weights.DEFAULT` is the untuned vector.
+  subtracting the best opponent's score. `Weights.bundled()` loads `ai/brain/eval/weights.json`
+  (written by the tuning loop) and falls back to `Weights.DEFAULT`.
+- **`TechValues`** — per faction, each technology's measured win-rate delta, computed offline by
+  `ai.sim.TechValueMain` (a reflex seat pinned to the faction that buys the technology first, against
+  sampled-profile opponents, minus its baseline) and bundled as `ai/brain/eval/tech-values.json`;
+  the Research policy adds it to a purchase's score and raises anti-air technologies when the
+  opponent fields flyers.
+
+**Payments** (`ai.brain.reflex.PaymentPlanner`): every construction command's canonical payment
+is re-composed — permanent resources first, then cards the seat is about to lose at Regrouping
+(no base on the planet, or an enemy unit in the area), force-mined once to deny them, then the rest
+by lowest remaining room — and checked with the engine's own legality query; the canonical payment
+stands when the price cannot be covered.
+
+**Opening book and doctrine switching** (`ai.brain.profile`): `OpeningBook` holds per-faction
+weights (conquest, minerals, gas, unit limit, spread) the setup policy applies to planets, base
+areas and starting forces. `DoctrineSwitching.exit` evaluates the doctrine table's exit conditions
+at the first placement of a round (a Special-Victory rush without progress by round 4 becomes a
+point race, a point race trailing by five becomes denial, an economy boom under home threat
+turtles, a turtle behind on points with the End near races, denial in the lead races); the bot
+switches its doctrine and tags the decision's provider with `{doctrine->NAME}`. A profile can also
+pin a faction and a technology path (used by the offline measurements).
 
 ## 7a. The tactician (`ai.tactician`)
 
@@ -159,14 +189,34 @@ popped; `roundEnd()`: the next Planning phase began), then returns the evaluator
 A refused command falls back to the first offered one; an engine exception or a stall marks the
 playout incomplete so the caller discards it.
 
-**`TacticalBot`** is the Medium tier: a `ReflexBot` whose Move Units step is chosen by search. When
-a Mobilize order opens, the candidate stances — the reflex default, `HOLD` (claim only), `STAY`
-(move nothing) and an all-in `ATTACK(area)` for every enemy area on the planet — are each played out
-over `Budget.samples` determinizations to the order's resolution (battle included), and the stance
-with the best mean score (the lower quartile for a defensive temperament) is committed to for the
-rest of the order; its decisions carry the provider `tactician.mobilize[<stance>]`. Every other
-decision is the reflex layer's. Deterministic given the game seed. `Budget.MEDIUM` is 6 samples and
-a 160-step cap, which keeps a two-player game under a second in process.
+**`Search.evaluate`** is the generic flat Monte Carlo of §5.4: for each of `samples`
+determinizations every candidate command is applied, the game is played out with reflex bots (the
+seat under evaluation plays its own reflex policy) to a horizon, and the evaluator scores the
+position; a candidate's score is the mean (the lower quartile for a defensive temperament) over the
+samples in which it completed.
+
+**`BattleSearch`** applies it inside a battle: skirmish pairing, support assignment, Combat-card
+placement (one candidate per distinct value pair for the skirmish with the most at stake, plus the
+deck play) and retreats, pre-ranked by the reflex battle heuristics and cut to the top `k`, played
+to the end of the battle.
+
+**`CardPlacementIsmcts`** is the Commander tier's card-placement search: information-set MCTS
+whose nodes are the sequence of our own placement commands, with availability-counted UCT over the
+actions legal in each determinization, one expansion per iteration, reflex playouts to the order's
+resolution, and the most-visited root action chosen.
+
+**`TacticalBot`** is the Medium and Hard tier: a `ReflexBot` whose searched decisions are
+
+| Decision | Method | Provider tag |
+|---|---|---|
+| Move Units stance (reflex default, `HOLD`, `STAY`, all-in `ATTACK(area)`), committed per order | stance rollouts over `Budget.samples` determinizations to the order's resolution | `tactician.mobilize[<stance>]` |
+| the four battle clusters | `BattleSearch` (`battleTopK` × `battleSamples`) | `tactician.battle` |
+| card placement at the Commander budget | `CardPlacementIsmcts` (`ismctsIterations`) | `tactician.ismcts` |
+| Planning placements | the planner's top `planningTopK` placements played to the next Planning phase over `planningSamples` determinizations (opponents' remaining placements by their reflex bots), scored at Regrouping | `tactician.planning` |
+
+Every other decision is the reflex layer's. Deterministic given the game seed. `Budget.MEDIUM`
+(6 stance samples, 5×4 battle, 3×2 planning) plays a two-player game in about five seconds in
+process; `Budget.HARD` raises every count; `Budget.COMMANDER` adds 60 ISMCTS iterations.
 
 ## 8. The arena (`ai.sim`)
 
@@ -183,12 +233,21 @@ full decision journal.
 `Ladder.run(a, b, games, firstSeed, broodWar, players)` plays consecutive seeds with the two
 factories alternating seat one and aggregates wins, stalls, engine errors, rejections and averages.
 `RandomBot` is the baseline; `ReflexFactory` builds `ReflexBot`s with the playbook planner and a
-fixed or per-game sampled profile; `TacticalFactory` builds `TacticalBot`s.
+fixed or per-game sampled profile; `TacticalFactory` builds `TacticalBot`s. Offline tasks on the
+same classpath: `PriorsMain` (order priors), `TechValueMain` (tech value table), `MatrixMain` (the
+doctrine × doctrine table, `docs/arena/doctrine-matrix.md`) and `tune.TuneMain` (`Tuner`: coordinate
+hill-climbing over `Weights`, tactical challenger vs. incumbent, accepted above 56 %).
+
+**Position tests** (`ai.sim.position`): a `Position` JSON file names a seed, ruleset, frame to
+stop at, command cap, seat, bot tier and the expected decision (command kind; for a placement the
+order type and planet; provider or play-instance prefix). `PositionSuiteTest` replays every file
+listed in `positions/index.txt`; `PositionExporter` turns any journaled arena decision into one.
 
 ```
 ./gradlew :sim:installDist
 sim/build/install/sim/bin/sim [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board]
-   a, b ∈ random | reflex | easy | tactical | tactical:<samples> | reflex:<DOCTRINE>[:<TEMPERAMENT>]
+   a, b ∈ random | reflex | easy | tactical | tactical:<samples>[:<battle>[:<planning>]] | hard | commander
+        | reflex:<DOCTRINE>[:<TEMPERAMENT>]
 ```
 
 `--games` prints one line per game, `--journal` every decision, `--stalls` the stall frames, and
@@ -255,11 +314,9 @@ finished games, zero rejections, about 10 conquest points on average at the end.
 3–5 rounds because a two-player Event deck reaches its second "The End Draws Near" card or Stage III
 quickly. A game takes about 0.4 s in process.
 
-Tactical (6 samples) against reflex, 30 seeds: 14 wins to 16, zero rejections, about 0.9 s per game.
-The search almost always confirms the reflex default stance and occasionally holds instead of
-attacking; with only the Move Units stance searched and an untuned evaluator it does not yet beat
-the reflex bot. The battle search (card placement) and the evaluator tuning loop are the next
-milestones' work.
+Tactical (Medium budget: stance, battle and planning search) against reflex, 60 seeds: 38 wins to
+22 (63 %), zero rejections, about five seconds per game in process. The stance search alone breaks
+even with reflex; the battle search and the Planning-phase simulation are what lift it.
 
 ## 14. Engine gaps the arena meets
 
