@@ -31,6 +31,8 @@ play-throughs surfaced; Appendix C has references.
 | D5 | **Java 24 for the brain; no Go in v1.** Go remains the right tool if a Kubernetes operator or a multiplexing fleet controller is built later. | Embedding the engine (D2) forces the JVM. Adding a second language for a control plane that the manager's provisioner can already express as Helm values would be complexity without a consumer. |
 | D6 | **Every decision is journaled** (inputs, candidates, chosen command, provider, timing, LLM request/response ids). Non-LLM tiers are deterministic given a seed; LLM outputs are recorded so any game can be replayed and any position turned into a regression test. | The engine's own replayability is the property that makes it debuggable; the AI must not break it. |
 | D7 | **The arena — bot vs. bot in-process, no server — is the primary development tool**, and the win-rate ladder it produces is the acceptance metric for every milestone. | In-process random play runs a whole game in well under a second (Appendix A); the arena is also the best fuzzer the engine has, as Appendix B shows. |
+| D8 | **The strategist is asynchronous.** It thinks on the opponents' time, keeps a versioned plan with contingencies, and the turn-facing layers never wait for it beyond a short grace period; a scripted doctrine default always exists. | LLM calls take 5–40 s. A bot must still act within a second or two when it is its turn. Pondering between turns and reacting from a cached plan gives both. (§5.10) |
+| D9 | **Behaviour is data: a per-seat *policy profile*** (doctrine × temperament × evaluator weights × decision temperature × persona), chosen or randomized per game and consumed by every layer. | Players want opponents that differ from game to game and can be told to "play aggressive" or "go for the Special Victory"; profiles make that a configuration, not a code path, and randomization inside decisions makes the bot less exploitable. (§5.8) |
 
 ---
 
@@ -94,6 +96,10 @@ Two properties of the engine's contract shape everything below:
   exception: construction commands are offered with *one canonical `Payment`* and the client may
   compose any other legal payment. The AI therefore never has to know *whether* something is legal,
   only *which* legal thing is best — the whole rules-knowledge problem collapses to evaluation.
+  This is the single biggest simplification in the whole design: the AI is a *ranker* of offered
+  commands, never a generator of moves, and an illegal move is impossible by construction as long
+  as the chosen command comes from the offered list (constructed payments and resolutions are the
+  only exceptions, and `reduce` validates those).
 - **The redacted `PlayerView` is the full `GameState` record with hidden fields blanked**, flow
   stack included (`engine.view.PlayerView`): the seat can read `flow.stack()` to know exactly which
   frame and step it is in (`BattleFrame.step`, `BuildFrame.step`, `RegroupingFrame.step`, …). Hidden
@@ -347,7 +353,14 @@ cluster maps to a provider chain, e.g.:
 | Unknown command kind (drift) | reflex: prefer a `Decline*`/`Pass*`/`Confirm*` if offered, else the first offered command; journal `unknown_kind` |
 
 The router also owns the **time budget**: it hands each provider a deadline derived from the
-cluster class and the difficulty tier, and the tactician is an anytime algorithm.
+cluster class and the difficulty tier, and the tactician is an anytime algorithm. The strategist is
+not in the chain as a synchronous call at all: the router reads the *current plan* the strategist
+has published (§5.10) and, for a strategic cluster with no valid plan, waits at most a short grace
+period (default 2 s) before falling back to the profile's scripted doctrine (§5.8). Deadlines per
+class, at the Medium tier: mechanical 0 s, local tactical ≤ 0.3 s, tactical cluster 0.5–3 s,
+strategic ≤ 2 s of waiting plus the tactician's own budget. The reflex layer always has an answer
+ready the moment the legal list arrives, so the bot's visible reaction time is bounded by these
+numbers, never by an LLM call.
 
 ### 5.4 Tactician — determinized search on the embedded engine
 
@@ -441,7 +454,7 @@ something to reason about:
 | When | Input | Output (schema) |
 |---|---|---|
 | Setup: faction and Stage I Leadership choice | roster, ruleset, opponents' picks so far | `SetupChoice{faction, leadershipCard, rationale}` (may be table-driven at lower tiers) |
-| Start of Planning | board (text), our hand summary, resources, tech, event cards held, belief digest (threat map, opponent pace, tempo), last round's plan and its deviations | `RoundPlan{orders:[{type, planet, purpose, stackPreference}], buildPriorities, researchPriorities, aggression, holdAreas, targetAreas, retreatPolicy, notes}` |
+| Start of Planning (normally computed earlier, during Regrouping and the opponents' Execution turns — §5.10) | board (text), our hand summary, resources, tech, event cards held, belief digest (threat map, opponent pace, tempo), the seat's policy profile (§5.8), last round's plan and its deviations | `RoundPlan{orders:[{type, planet, purpose, stackPreference}], buildPriorities, researchPriorities, aggression, holdAreas, targetAreas, retreatPolicy, contingencies:[{trigger, then}], notes}` |
 | Battle start (Hard tier only) | the battle (units both sides, our hand, guard tokens/modules), plan | `BattleStance{commitLevel, protectUnits, acceptableLosses}` |
 | Regrouping: Play Event Cards, when ≥2 cards or a card with a strategic fork | cards' printed text, board | `EventChoice{card, resolutionIntent}` |
 | End of round | events of the round (formatted with `formatEvent`), plan, outcome | `Reflection{lessons, updatedAssessment}` — a short memo carried into the next call (bounded, replaces rather than accumulates) |
@@ -460,9 +473,10 @@ option for a "Medium+" tier; `claude-haiku-4-5` ($1/$5) for flavour text only. W
 ~1 K output tokens per call and ~30 calls per game: ≈ 240 K input + 30 K output → about **$2 per
 game per seat on Opus 5, ~$0.80 on Sonnet 5**, before prompt caching (the rules digest and card
 texts are a stable prefix, so cache reads cut the input cost by most of that) and before the
-reflection memo is tightened. Latency of 5–20 s per call is acceptable only because the calls sit
-at phase boundaries; the router never blocks a mechanical decision on the strategist, and a plan
-that arrives late is used from the next decision on.
+reflection memo is tightened. Latency of 5–40 s per call is acceptable only because the calls are
+asynchronous and mostly happen on the opponents' time (§5.10); the router never blocks a mechanical
+or tactical decision on the strategist, and a plan that arrives late is used from the next decision
+on.
 
 **Contract with the lower layers.** The plan is *advice*. The order planner tries to honour
 `orders[]` and reports each deviation (`illegal: no friendly presence on Tarsonis`, `dominated:
@@ -503,17 +517,76 @@ among candidates, and (as numbers) in the strategist's prompt. Per seat, compute
 Weights are per faction and per tier, live in a versioned data file, and are tuned in the arena
 (§8) by simple hill-climbing/CMA-ES against the previous version — no ML infrastructure needed.
 
-### 5.8 Difficulty tiers and personalities
+### 5.8 Behaviour policies: profiles, doctrines, temperaments, randomization
+
+A seat's behaviour is a **policy profile**, a data object loaded at game start and read by every
+layer. It never changes legality or information access; it changes what the seat *wants*.
+
+```yaml
+profile:
+  doctrine: SPECIAL_VICTORY_RUSH      # or random: [SPECIAL_VICTORY_RUSH: 0.3, CP_RACE: 0.4, ECONOMY_BOOM: 0.3]
+  temperament: AGGRESSIVE             # AGGRESSIVE | BALANCED | DEFENSIVE | OPPORTUNISTIC
+  evaluator: kerrigan/aggressive-v3   # weight vector, versioned
+  temperature: { tactical: 0.15, strategic: 0.3, cards: 0.5 }   # decision softmax temperatures
+  pacing: brisk
+  persona: "Kerrigan: ruthless, taunting, sacrifices Zerglings without a second thought"
+  switching: { onDoctrineFailure: true, randomEveryRound: 0.05 }
+```
+
+**Doctrines** are the "specific strategy the AI should push for". Each is a small data record —
+not a code path — with: evaluator weight deltas, an order-mix prior for the Planning phase
+(e.g. `AGGRESSIVE: {MOBILIZE: 0.5, BUILD: 0.35, RESEARCH: 0.15}`), build and research priority
+lists per building tier, target-selection rules for the tactician's macro-action generators,
+retreat thresholds, an *entry condition* and *exit conditions*. The initial set, per faction where
+the objective is faction-specific:
+
+| Doctrine | Pushes for | Exit condition (switch to fallback) |
+|---|---|---|
+| `SPECIAL_VICTORY_RUSH` | the faction's printed objective: Kerrigan 3 conquest areas, Overmind bases on 3 planets, Raynor 6 resource areas, Mengsk two whole planets, Tassadar most areas, Aldaris stall for the End-game (`WIN-BG-110`/`120`) — all timed for Stage III | objective judged unreachable by the evaluator (e.g. under Brood War the Special Victory Leadership card was not taken, `WIN-BW-045`) |
+| `CP_RACE` | conquest-point areas, holding them through Regrouping, reaching 15 first | trailing the leader by ≥ 5 CP after round 4 |
+| `ECONOMY_BOOM` | workers, second base, resource cards, Supply/R&D modules, tech; army late | a base lost or a home-planet threat above threshold |
+| `AIR_SUPERIORITY` / `GROUND_MASS` | one tech line (Starport/Spire/Stargate vs. Barracks/Pool/Gateway), units the opponent's mix cannot target well (`GVF-*`) | opponent's detector/anti-air answer appears |
+| `TURTLE` | garrison home planets, Defend orders and guard tokens under Brood War (`DEF-BW-*`), force-mine to deny (`RES-BG-070`), Event-card option over risky orders | End-Draws-Near count reaches 1 with CP deficit |
+| `RAIDER` | transports on many routes, opportunistic strikes on undefended resource areas, retreat rather than hold | transport losses above threshold |
+| `DENIAL` | attack the leader's conquest areas, block their stacks by placing orders on top (`PLAN-BG-080`), tempo control on End-Draws-Near | own CP lead |
+
+**Temperaments** modulate how any doctrine is executed: the attack-acceptance rule (aggressive
+uses the mean of the sampled outcomes, defensive the 25th percentile), threat-response weight in
+the evaluator, willingness to commit two cards or play from the deck, preference for
+`TakeEventCardOption` over a weak order, retreat thresholds, and how much of the army may leave a
+base planet.
+
+**Randomization** happens at three levels, and each is a configuration knob:
+
+1. *Per game*: the profile is sampled from a per-faction distribution unless pinned by the game's
+   configuration ("play an Aldaris that stalls for the end"). The sampled profile is hidden from
+   opponents; only the seat's tier is public.
+2. *Per decision*: candidates are chosen by softmax over their scores at the profile's temperature
+   instead of argmax — lower tiers run hotter. In card placement the tactician's ISMCTS output is a
+   *distribution*, and sampling from it is exactly the mixed strategy a good card player uses; a
+   deterministic argmax bot leaks its hand.
+3. *Mid-game*: doctrine switching on exit conditions (a Special Victory rush that has become
+   impossible turns into a CP race) and, optionally, a small per-round probability of a random
+   switch so the bot does not become readable over a long game.
+
+Every layer consumes the profile: the reflex layer's opening book and order planner read the
+doctrine's order-mix and targets; the tactician reads evaluator weights, temperature and the
+temperament's risk rule; the strategist receives the doctrine and persona in its system prompt and
+is asked to plan *within* them (the plan schema echoes the doctrine so drift is visible). The
+doctrine's scripted defaults are what make §5.10 work: even with no LLM answer at all, the seat has
+a coherent strategy to act on immediately.
+
+The arena (§8) runs a doctrine × doctrine × faction matrix for every evaluator version so that no
+profile is degenerate; a profile that never wins at its tier is retuned or removed.
+
+**Difficulty tiers** select the layers and budgets:
 
 | Tier | Layers | Budget per tactical cluster | Typical use |
 |---|---|---|---|
-| Easy | reflex only, deliberately noisy candidate choice | 0 | learning the rules |
+| Easy | reflex only, high decision temperature | 0 | learning the rules |
 | Medium | reflex + tactician | 0.5 s, 8 samples | default opponent |
 | Hard | reflex + tactician + strategist (Sonnet 5 or Opus 5) | 2 s, 32 samples | the "thinks about the game" experience |
 | Commander | Hard + opponent order priors trained from human journals + ISMCTS in battles | 3–5 s | strongest |
-
-Personality = evaluator weight profile + strategist persona preamble + pacing profile. It never
-changes legality or information access.
 
 ### 5.9 Decision journal, determinism and replay
 
@@ -523,6 +596,58 @@ strategist calls the request/response ids and the plan. Non-LLM providers are se
 `(gameSeed, seat, seq)` so a replay of the game's journal plus the bot's journal reproduces the
 bot's choices; LLM responses are replayed from the journal. Any journal record can be exported as
 an arena "position test" (given this view and this plan, the bot must choose from this set).
+
+### 5.10 Thinking on the opponents' time — the asynchronous strategist
+
+The problem: an LLM plan takes 5–40 s, and a seat must act within a second or two of receiving a
+non-empty legal list, or the game feels dead. The answer is the same one chess engines use —
+*ponder* while it is not your turn — plus a plan format that lets the fast layers act on it without
+another call.
+
+**Two clocks.** The *turn clock* starts when the legal list arrives and ends when the router's
+deadline (§5.3) expires; only reflex and tactician run on it. The *thinking clock* runs
+continuously; the strategist runs on it as a single-flight background task per seat, publishing
+plans into a versioned **plan cache**. A plan carries the `seq` it was computed from and its
+*assumptions* (round, which of our orders are still face-down, a hash of the planets it reasons
+about, the doctrine in force). The router uses the newest plan whose assumptions still hold;
+otherwise the doctrine's scripted default (§5.8).
+
+**When the strategist thinks.** Most of a game is other seats' time, and the game's own structure
+tells the scheduler where the long windows are:
+
+| Window | Typical length in a 2–4 player game | What is computed |
+|---|---|---|
+| Regrouping (mostly automatic, a few discard/Event-card decisions) → our first Planning turn | seconds to a minute | next round's `RoundPlan` (the main call) |
+| Opponents' Execution turns | the longest windows; whole battles happen here | re-plan only on a *significant* event (a battle on a planet we hold, a base lost, an opponent's Event card resolved, an order revealed on a planet in our `holdAreas`); otherwise idle |
+| Our own Execution turn, after the order is chosen | while the tactician plays it out | speculative `BattleStance` for the battle our Mobilize is about to start |
+| An opponent's order revealed on a planet we defend | before their Move Units step ends | speculative `BattleStance` as defender |
+
+Everything computed on the opponents' time uses the same redacted view the seat would have on its
+own turn; nothing about hidden information changes.
+
+**Progressive refinement.** Two plans per round: a *fast draft* (a smaller model or the same model
+at `effort: low`, 2–5 s) and a *deep plan* (Opus 5 at `effort: high`, 15–40 s) that replaces the
+draft when it arrives if its assumptions still hold. Structured outputs make partial JSON useless,
+so this is two calls, not one streamed call. The draft is what makes a Hard bot respond to a
+surprise as fast as a Medium bot; the deep plan is what makes it play like it has a strategy.
+
+**Contingencies instead of re-planning.** The plan schema (§5.6) includes
+`contingencies: [{trigger, then}]` — "if an enemy stack appears on Tarsonis, switch order 3 to
+Mobilize there", "if the attack on Chau Sara fails, retreat to area 1 and Build next turn". Triggers
+are drawn from a fixed vocabulary the router can evaluate on the redacted view (order revealed on
+planet, base lost, battle lost/won, CP delta, End-Draws-Near count). This is how the LLM "thinks in
+detail about strategy in the meantime" and the fast layers still answer in milliseconds: the
+strategic branching has been precomputed.
+
+**Cancellation and cost.** A plan in flight whose assumptions are already invalidated (the board
+changed under it) is cancelled — tokens already generated are still billed, so the scheduler is
+conservative: at most one deep plan and one draft per round, plus at most one re-plan on
+significant events, plus battle stances on demand; a per-game token cap enforces the ceiling. Prompt
+caching keeps the repeated prefix (rules digest, card texts, faction notes, persona) cheap; only the
+board delta and the belief digest are new tokens on each call.
+
+**Journal.** Every plan version is recorded with its assumptions, whether it was ever used, and
+which decisions consumed it; a replay reconstructs the exact plan the bot acted on at every `seq`.
 
 ---
 
@@ -621,9 +746,10 @@ bots:
   seats:
     - player: player2
       tier: hard          # easy | medium | hard | commander
-      persona: kerrigan-default
+      profile: random     # a profile name from §5.8, or random from the faction's distribution
     - player: player3
       tier: medium
+      profile: { doctrine: TURTLE, temperament: DEFENSIVE }
   llm:
     existingSecret: ai-player-llm     # key ANTHROPIC_API_KEY; only mounted when a seat's tier needs it
     model: claude-opus-5
@@ -661,8 +787,10 @@ Why this is the right v1:
 Changes outside this repo, all small: **`server`** — the chart's `bots` block and a
 `GET /api/meta` field listing seat kinds so UIs can label "AI (Hard)" (optional; the manager already
 knows). **`manager`** — `POST /api/sessions` accepts `seats[].controller: HUMAN | AI` with
-`tier`/`persona`, `game_seat` gains those columns (append-only migration), `buildValues` emits the
-`bots` block, `claim`/`reveal` refuse AI seats, the browser lists them as taken by "AI · Hard".
+`tier` and an optional `profile` (a doctrine/temperament pick or `random`; the create-game form
+offers the doctrines of §5.8 as choices), `game_seat` gains those columns (append-only migration),
+`buildValues` emits the `bots` block, `claim`/`reveal` refuse AI seats, the browser lists them as
+taken by "AI · Hard".
 `GameSpec`/`ProvisionResult` gain the seat descriptors. No change to join, invite links or hotseat.
 
 ### 7.3 v2 option: a fleet service (and where Go fits)
@@ -706,10 +834,10 @@ Each milestone ends with the arena ladder updated and a plan record under `docs/
 |---|---|---|---|
 | A0 | **Spikes** (done, `tools/`) | HTTP autoplay on `sc-console/core`; in-process random self-play benchmark against `Bootstrap` | Numbers in Appendix A; stalls in Appendix B filed against `rulesEngine` |
 | A1 | **Legal, complete reflex bot** | `brain` with router + reflex policy for every command kind, both rulesets, seat client, journal; `sim` arena runs bot-vs-bot in process | 1 000 arena games, 0 rejections, 0 non-engine stalls; a whole game over HTTP vs. a human in `ui-console`; beats the random policy > 95 % |
-| A2 | **Evaluator + tuned reflex** | evaluator with per-faction weights; payment planner; opening book for Planning; arena tuning loop | beats A1 > 65 %; average game length within human norms |
+| A2 | **Evaluator, profiles, tuned reflex** | evaluator with per-faction weights; policy profiles (doctrines, temperaments, temperatures, mid-game switching); payment planner; opening book per doctrine; arena tuning loop and the doctrine × faction matrix | beats A1 > 65 %; average game length within human norms; no profile degenerate in the matrix |
 | A3 | **Tactician: battles** | determinizer, belief model (cards), ISMCTS for card placement, flat MC for arrangement/support/retreat | beats A2 > 65 % in 2-player; battle-outcome regression suite from journaled positions |
 | A4 | **Tactician: movement, build, research** | macro-action generators, flat MC over determinizations to end of round, order priors | beats A3 > 60 %; 6-player arena games stable |
-| A5 | **Strategist** | Claude integration, prompts, plan schema, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 % |
+| A5 | **Strategist** | Claude integration, prompts, plan schema with contingencies, the asynchronous scheduler and plan cache (§5.10), draft/deep refinement, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 %; p95 visible reaction time of a Hard bot equal to Medium's |
 | A6 | **Deployment** | container image, chart `bots` block, manager seat kinds and UI, CI wire-manifest gate, metrics | a game with two AI seats created from the manager plays to completion on the cluster; teardown leaves nothing behind |
 | A7 | **Commander tier & polish** | order priors from human journals, personalities, commander's log in the UI, pacing | player feedback |
 | A8 | (optional) **Self-play learning** | value network on the arena's data as an evaluator replacement | only if A4's tactician is CPU-bound in practice |

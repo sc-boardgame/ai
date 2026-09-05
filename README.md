@@ -26,10 +26,13 @@ submits one of the offered commands. Inside, decisions are routed by class. Mech
 skirmishes, playing Combat cards, buying things — go to a *tactician* that samples the hidden
 information (hands, decks, face-down orders) and evaluates candidate macro-actions by running the
 real `rulesEngine` in-process. Strategic decisions — the four orders of a Planning phase, which
-Event card to play, what to research — take a plan from an optional LLM *strategist* that is
-called a few times per round at phase boundaries and never emits commands directly. Every layer is
-a complete player without the layers above it, which is also the difficulty ladder. Deployment v1
-is a container in the game server's pod, configured through the game's Helm values and torn down
+Event card to play, what to research — take a plan from an optional LLM *strategist* that thinks
+asynchronously on the opponents' time, publishes plans with precomputed contingencies, and never
+emits commands directly; the fast layers never wait for it. A per-seat *policy profile*
+(doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
+temperature, persona) is chosen or randomized per game and shapes every layer. Every layer is a
+complete player without the layers above it, which is also the difficulty ladder. Deployment v1 is
+a container in the game server's pod, configured through the game's Helm values and torn down
 with the game.
 
 ## Layout (planned)
