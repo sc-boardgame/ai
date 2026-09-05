@@ -44,21 +44,24 @@ rendered by the game server's Helm chart from the game's values and torn down wi
 ## Layout
 
 ```
+api/            the brain <-> strategist contract: SituationReport, Plan, the plan JSON schema, validation
 brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
-playbook/       named plays as data, play grounding, the play-driven order planner
+playbook/       named plays as data, play grounding, the play-driven and the plan-aware order planners
 tactician/      the determinizer, rollouts on the embedded engine, the tactical (Medium) bot
-sim/            the arena: bot vs bot in process, random baseline, ladder, CLI
-brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, Dockerfile
-strategist-app/ the strategist container's Dockerfile (the module itself is Track S's)
+strategist/     the Strategist port and adapters (Claude, recorded, null), context builder, knowledge base,
+                plan cache, scheduler, contingencies, surprise score, the Hard seat
+strategist-app/ the strategist container: the brain <-> strategist HTTP API, metrics, main, Dockerfile
+sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, the Hard factory
+brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, the Hard tier, Dockerfile
 wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
 deploy/         how the bots reach the cluster: images, chart values, manager fields, quota, operations
 tools/          the A0 spikes
 docs/           architecture, system description, implementation plan, milestone records
 ```
 
-Not built yet (see the plan): the battle search and evaluator tuning, the strategist (LLM layer and
-its container). Deployment (images, the chart's `bots` block, the manager's AI seats, `/metrics`,
-the wire-manifest gate) is built but has never run on the cluster — see
+Not yet done (see the plan): the strategist's reflection memo and battle-stance calls, and running any
+of the deployment on the cluster — images, the chart's `bots` block, the manager's AI seats, `/metrics` and
+the wire-manifest gate are built but unproven there; see
 [`docs/plans/track-d-deployment.md`](docs/plans/track-d-deployment.md).
 
 ## Build and run

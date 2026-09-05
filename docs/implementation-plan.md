@@ -204,11 +204,16 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A3.4 Position suite — done (T8).
 - A4 Planning simulation — done (T5); tech value table — done (T6, measured offline); shopping-list rollouts for Build/Research — done (`tactician.shopping`).
 - A7 Commander — done (T9): ISMCTS card placement, journal-learned priors; personas and the commander's log belong to the strategist track.
-- Track S and Track D — see their own lines below (added by their tracks).
 - D1 Images — done: `brain-app/Dockerfile`, `strategist-app/Dockerfile` (against Track S's contract, ahead of the module), `.github/workflows/images.yml` building both on every PR and publishing to Harbor from the Gitea runner. Not yet built by a Docker daemon anywhere — the first `build` job run is the proof.
 - D2 Chart — done in `server/charts/sc-game-server` 0.2.0: the `bots` values block and schema, one Deployment per AI seat with the brain and the optional strategist container, two egress NetworkPolicies, `ci/bots-values.yaml`. The golden render was produced by hand for want of `helm`; regenerate it with `tests/render.sh` on the first machine that has one (`plans/track-d-deployment.md`).
 - D3 Manager — done (manager M9): V6 seat `controller`/`tier`/`profile`, `POST /api/sessions` `seats[]`, `buildValues` emitting `bots`, claim/invite/reveal refusing AI seats, the create form and the "AI · Hard" labels, `PUT`/`DELETE …/seats/:i/bot` patching a running game's Application; 431 tests green against a real Postgres. Never run against a cluster.
 - D4 Operations — done: `/metrics` on the brain (`ai.app.Metrics`, scraped in a test), the wire-manifest gate (`WireManifestGateTest` against a pinned manifest, its own CI step), the quota re-derived in `deploy/README.md` (the ceiling is `requests.cpu`, not pods; no quota file was changed). Strategist metrics are Track S's container.
+- S1 Schemas — done: `api` with `SituationReport`, `Plan`, `RoundPlan`, the trigger vocabulary, `plan-schema.json` pinned to the records, `PlanValidator`.
+- S2 Port and adapters — done: `Strategist`, `NullStrategist`, `RecordedStrategist`/`RecordingStrategist`, `ClaudeStrategist` on anthropic-java 2.34.0 with structured output, caching breakpoint, per-kind models, timeouts, refusal/error handling, `TokenMeter`/`BudgetedStrategist`.
+- S3 Context builder and knowledge base — done: `RulesDigest` from the engine's rules text, `StaticPrefix` per faction and ruleset (13.5 K / 17 K tokens), the knowledge Markdown, `ReportBuilder` and `ContextBuilder`.
+- S4 Scheduler and plan cache — done: `PlanCache`, `Scheduler` (single flight, supersede, pre-empt, invalidate, round budgets, long-poll), `ThinkingClock`, `Contingencies` over `Facts`.
+- S5 The strategist container — done: `strategist-app` with the §7.5 API, `/healthz`, `/metrics`, env configuration; end-to-end test with a recorded strategist.
+- S6 Brain integration — done: `StrategistClient` (HTTP and in-process), `PlanAwareOrderPlanner` with deviations, `SurpriseScore`/`WaitMode`, `HardSeat`, `HardFactory`, `SC_TIER=hard`; the §5.11 worked example passes as a position test. Not done: the reflection memo and battle-stance calls (the port and schedule accept them; nothing posts them yet).
 
 ---
 

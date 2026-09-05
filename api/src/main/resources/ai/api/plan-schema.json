@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RoundPlan",
+  "description": "A round plan for one seat of StarCraft: The Board Game (docs/architecture.md 5.6, 5.13). Plays are the intent; orders are the placements derived from them. Every planet is referenced by the id in brackets on the board; every play by its name from the playbook.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["plays", "orders", "buildPriorities", "researchPriorities", "aggression", "holdAreas", "targetAreas", "postures", "retreatPolicy", "contingencies", "notes"],
+  "properties": {
+    "plays": {
+      "type": "array",
+      "description": "The plays to run this round, highest priority first. At most four orders' worth.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["play", "target", "source", "priority"],
+        "properties": {
+          "play": { "type": "string", "description": "A play name from the playbook section." },
+          "target": { "type": "string", "description": "The planet id the play acts on." },
+          "source": { "type": "string", "description": "The planet id units come from, or empty." },
+          "priority": { "type": "integer", "description": "1 = most important." }
+        }
+      }
+    },
+    "orders": {
+      "type": "array",
+      "description": "The four placements derived from the plays, in intended placement order (first placed = bottom of its stack, PLAN-BG-080).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "planet", "purpose", "stackPreference"],
+        "properties": {
+          "type": { "type": "string", "enum": ["BUILD", "MOBILIZE", "RESEARCH"] },
+          "planet": { "type": "string", "description": "A planet id where we may place an order (PLAN-BG-040)." },
+          "purpose": { "type": "string", "description": "One line: what this order is for." },
+          "stackPreference": { "type": "string", "enum": ["EARLY", "LATE", "ANY"], "description": "EARLY = place in cycles 1-2 (bottom of the stack), LATE = cycles 3-4 (top, executes first)." }
+        }
+      }
+    },
+    "buildPriorities": {
+      "type": "array",
+      "description": "What to buy first when a Build executes: unit, building, module, base, worker or transport names.",
+      "items": { "type": "string" }
+    },
+    "researchPriorities": {
+      "type": "array",
+      "description": "Technology names to buy first when a Research executes.",
+      "items": { "type": "string" }
+    },
+    "aggression": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"], "description": "How readily the tactician attacks and commits cards." },
+    "holdAreas": {
+      "type": "array",
+      "description": "Areas we must keep this round.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["planet", "area"],
+        "properties": {
+          "planet": { "type": "string" },
+          "area": { "type": "integer", "description": "Area index as printed on the board (0-based)." }
+        }
+      }
+    },
+    "targetAreas": {
+      "type": "array",
+      "description": "Areas we want to take this round.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["planet", "area"],
+        "properties": {
+          "planet": { "type": "string" },
+          "area": { "type": "integer" }
+        }
+      }
+    },
+    "postures": {
+      "type": "array",
+      "description": "Per-planet disposition intent: CLAIM spreads onto valuable areas, FORTRESS concentrates at the base, FORWARD masses toward the enemy, BALANCED garrisons and claims.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["planet", "posture", "mustHold"],
+        "properties": {
+          "planet": { "type": "string" },
+          "posture": { "type": "string", "enum": ["CLAIM", "FORTRESS", "FORWARD", "BALANCED"] },
+          "mustHold": { "type": "array", "items": { "type": "integer" }, "description": "Area indices that must not be abandoned." }
+        }
+      }
+    },
+    "retreatPolicy": { "type": "string", "enum": ["NEVER", "WHEN_OUTNUMBERED", "ALWAYS_TO_BASE"] },
+    "contingencies": {
+      "type": "array",
+      "description": "Precomputed branches the brain applies without asking again: if the trigger fires, do the directive.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["trigger", "then"],
+        "properties": {
+          "trigger": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "planet", "player", "value"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["ORDER_REVEALED_ON_PLANET", "ENEMY_ORDER_PLACED_ON_PLANET", "BASE_LOST", "BATTLE_LOST", "BATTLE_WON", "CP_DELTA", "END_DRAWS_NEAR_COUNT", "STAGE_REACHED"] },
+              "planet": { "type": "string", "description": "Planet id for the planet-scoped kinds, else empty." },
+              "player": { "type": "string", "description": "Player id for ORDER_REVEALED_ON_PLANET to narrow to one opponent, else empty." },
+              "value": { "type": "integer", "description": "Threshold for CP_DELTA, END_DRAWS_NEAR_COUNT (cards) and STAGE_REACHED (1-3); else 0." }
+            }
+          },
+          "then": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["play", "target", "orderType", "planet", "note"],
+            "properties": {
+              "play": { "type": "string", "description": "A play to switch to, or empty." },
+              "target": { "type": "string", "description": "That play's target planet id, or empty." },
+              "orderType": { "type": "string", "description": "BUILD, MOBILIZE or RESEARCH for a concrete order, or empty." },
+              "planet": { "type": "string", "description": "That order's planet id, or empty." },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "notes": { "type": "string", "description": "The commander's log: the reasoning behind this round's plan in a few sentences." }
+  }
+}

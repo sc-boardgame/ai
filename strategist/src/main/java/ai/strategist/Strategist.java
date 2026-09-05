@@ -1,0 +1,22 @@
+package ai.strategist;
+
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * The strategist port (docs/architecture.md §5.6.1): one operation, {@code plan}, asynchronous so
+ * the scheduler of §5.10 can run it on the opponents' time and cancel it when its assumptions are
+ * invalidated. Adapters: {@link ClaudeStrategist} (the model), {@link RecordedStrategist}
+ * (journaled responses), {@link NullStrategist} (no plan, ever).
+ */
+public interface Strategist {
+
+    /**
+     * Computes a plan for the request. Never throws: a provider failure, refusal or malformed plan
+     * completes the future with {@link PlanResponse.NoPlan}. Cancelling the future asks the adapter
+     * to stop, on a best-effort basis.
+     */
+    CompletableFuture<PlanResponse> plan(PlanRequest request);
+
+    /** The adapter's name, for the journal. */
+    String name();
+}

@@ -29,10 +29,13 @@ Modules and the direction of dependencies:
 | Module | Contents | Depends on |
 |---|---|---|
 | `brain` | seat model, router, reflex policies, profiles, playbook-facing planner interface, threat map, evaluator, board helpers and text rendering, decision journal, wire codec | `rulesEngine` (included build), PCollections, Jackson |
-| `playbook` | named plays as data, play grounding, the play-driven order planner | `brain` |
+| `api` | the brain ↔ strategist contract: `SituationReport`, `Plan`, `RoundPlan`, the contingency trigger vocabulary, the plan JSON schema and its validator | Jackson only |
+| `playbook` | named plays as data, play grounding, the play-driven order planner, the plan-aware planner | `brain`, `api` |
 | `tactician` | the determinizer, rollouts on the embedded engine, the tactical bot | `brain`, `playbook` |
-| `sim` | the arena, random baseline, ladder, CLI | `brain`, `playbook`, `tactician` |
-| `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `/metrics`, `main`; the brain image's Dockerfile | `brain`, `playbook`, `tactician`, `sim` |
+| `strategist` | the `Strategist` port and adapters (Claude on the Anthropic SDK, recorded, null), the context builder with the rules digest, static prefix and knowledge base, the plan cache, scheduler and thinking clock, contingency and surprise evaluation, the strategist client, the Hard seat | `brain`, `playbook`, `api`, Anthropic Java SDK |
+| `strategist-app` | the strategist container: the §7.5 HTTP API, metrics, `main` | `strategist`, `api` |
+| `sim` | the arena, random baseline, ladder, CLI, the Hard factory, the offline tasks | `brain`, `playbook`, `tactician`, `strategist` |
+| `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `/metrics`, `main`, the Hard tier wiring; the brain image's Dockerfile | `brain`, `playbook`, `tactician`, `sim`, `strategist` |
 | `wire-contract` | tests only: the brain's codec against the server's, and an end-to-end game against the real server | `brain`, `brain-app`, `server` (included build) |
 
 `settings.gradle.kts` finds `rulesEngine` (and, for `wire-contract`, `server`) as sibling
@@ -277,7 +280,8 @@ from the stream and from command responses are de-duplicated by `seq`. `422` is 
 and answered with the first offered command (four in a row abort); `503` retries; `401`/`403` and
 `409` abort. The SSE reader reconnects from the last id it saw.
 
-`Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_TIER` (`easy` | `medium`),
+`Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_TIER` (`easy` | `medium` |
+`hard`, the last wired by `HardTier` from `SC_STRATEGIST_URL`, `SC_THINKING` and `SC_GAME_ID`, §15),
 `SC_PROFILE` (`random` or `DOCTRINE:TEMPERAMENT`), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
 connection, last event age and rejections; 200 while connected and fresh; `/metrics` on the same
@@ -295,22 +299,189 @@ scored candidates, the play instance, and wall time. `InMemoryJournal` keeps the
 tests); `JsonLinesJournal` writes one JSON object per line:
 `{"seat","seq","round","cluster","provider","command","candidates":[{"command","score"}],"playInstance"?,"wallNanos"}`.
 
-## 12. Tests
+## 12. The strategist contract (`ai.api`)
+
+No engine type crosses the brain ↔ strategist boundary (architecture §7.5): everything arrives
+rendered. The module depends on Jackson alone.
+
+- **`SituationReport`** — one situation: `gameId`, `seat`, `seq`, `callKind` (`draft` | `deep` |
+  `stance` | `reflection`), `priority` (`background` | `urgent`), `deadlineMs`, `faction`,
+  `broodWar`, `phase` (text), `board` (the `BoardText` rendering), `panels` (one line per player),
+  `hand` (id, name, printed text), `eventCardsHeld`, `beliefs` (text), `candidates` (command,
+  score, note), `profile` (doctrine, temperament, persona), `lastPlan`, `deviations` (kind
+  `ILLEGAL` | `DOMINATED` | `ABORTED`, intent, reason), `budget`, `delta` (what changed, for urgent
+  reports), `universe` (planets with id, name, area count and whether we may place there; play
+  names; player ids; round and cycle) and `assumptions`. `key()` is `seat#seq#callKind`, the
+  idempotency key of `POST /v1/situations`.
+- **`RoundPlan`** — the §5.6 schema: `plays[{play, target, source, priority}]`, `orders[{type,
+  planet, purpose, stackPreference}]`, `buildPriorities`, `researchPriorities`, `aggression`,
+  `holdAreas`, `targetAreas`, `postures[{planet, posture, mustHold}]`, `retreatPolicy`,
+  `contingencies[{trigger, then}]`, `notes`. `Trigger` is a `TriggerKind` plus planet, player
+  and value — `ORDER_REVEALED_ON_PLANET`, `ENEMY_ORDER_PLACED_ON_PLANET`, `BASE_LOST`,
+  `BATTLE_LOST`, `BATTLE_WON`, `CP_DELTA`, `END_DRAWS_NEAR_COUNT`, `STAGE_REACHED`; `Directive` is
+  a play and target and/or an order type and planet, plus a note. Every shape is closed (no free
+  maps, no optional keys) so the same JSON schema, `ai/api/plan-schema.json`, is handed to the
+  model for structured output; `PlanSchema` loads it and a test pins its properties and enum
+  vocabularies to the records.
+- **`Plan`** — the wire envelope: seat, `basedOnSeq`, call kind, `Assumptions` (seq, round,
+  doctrine, a hash of the planets — units and bases per area, not order stacks — and our
+  face-down orders), the `RoundPlan`, `Usage` (model, input, cache-read, cache-creation and output
+  tokens) and the provider request id. `Assumptions.holdFor(now, revealedByUs)` is the rule the
+  plan cache applies: same round, doctrine and planets hash, and every order the plan assumed
+  face-down is still ours this round.
+- **`PlanValidator`** — rejects, with reasons, a plan naming a planet, area, play or player not in
+  the report's universe, an order on a planet where we may not place (`PLAN-BG-040`), or a
+  malformed trigger or directive.
+- **`Json`** — the one Jackson configuration (records, `Optional`, lower-case call kinds and
+  priorities, unknown properties refused).
+
+## 13. The strategist library (`ai.strategist`)
+
+**The port and its adapters.** `Strategist.plan(PlanRequest) → CompletableFuture<PlanResponse>`;
+`PlanRequest` is the report plus the assembled `Prompt` (static prefix, slow tier, volatile tier);
+`PlanResponse` is `Planned(plan)` or `NoPlan(reason, usage)` — never an exception.
+`NullStrategist` never plans. `RecordedStrategist` replays `Recording`s keyed by
+`(gameId, seat, seq, callKind)` from JSON lines that `RecordingStrategist` writes around any other
+adapter. `ClaudeStrategist` sends the prompt through an injectable `ClaudeTransport` with the plan
+schema as `output_config.format`, the model and effort of `ModelPolicy` per call kind (deep:
+`claude-opus-5` at high effort with adaptive thinking, 45 s, 8 K output; draft and stance:
+`claude-sonnet-5` at low effort, 8 s; reflection: `claude-haiku-4-5`, no effort or thinking;
+`SC_MODEL_<KIND>` overrides the ids), and a cache breakpoint on the static prefix. A `refusal` or
+`max_tokens` stop reason, an API or connection error, a malformed plan or one the validator rejects
+all become `NoPlan` with the reason; tokens are metered either way. `SdkTransport` is the real
+transport on `com.anthropic:anthropic-java` 2.34.0 (`AnthropicOkHttpClient.fromEnv()` reads
+`ANTHROPIC_API_KEY`; the SDK's default retries cover 429/5xx). `TokenMeter` sums usage per game,
+seat and model; `BudgetedStrategist` answers `NoPlan` once a game's cap is spent.
+
+**Context (`ai.strategist.context`).** `RulesDigest.extract(rulesMarkdown, broodWar)` is a pure
+function from the engine's `docs/rules.md` — copied into the module's resources by the build
+(`copyRules`, from the sibling checkout) — to the planning sections (`RND`, `PLAN`, `EXEC`, `REGR`,
+`WIN`, `RES`, `BLD`, `UNIT`, `MOB`, `RCH`, `CBT`, the draw and outcome rules of `BTL`, `SPO`,
+`MOD`, plus `DEF`/`INST`/`LEAD`/`HERO` under Brood War), rule ids kept, blockquoted examples, tips,
+notes and implementation remarks stripped, Brood War replacements swapped in per ruleset.
+`StaticPrefix.forFaction(catalog, faction, broodWar)` renders, byte-stably and memoized, the
+persona preamble, the digest, the faction sheet (order tokens, hand limit, module spaces, starting
+forces, the Special Victory or the Aldaris exception, every unit with type, cost, targeting,
+support, pieces and the building that unlocks it, buildings, modules, base/worker/transport
+costs), the faction's Technology cards with outcome and text and the Combat deck's composition, the
+Event card reference (name, stage, copies, one line), the knowledge base, the playbook's play
+descriptions and the output rules with the schema — about 13.5 K tokens for the base game, 17 K
+under Brood War (`./gradlew :strategist:promptSample` writes a real one to
+`strategist/build/prompt-sample.txt`). `KnowledgeBase` is the Markdown under
+`strategist/src/main/resources/knowledge/`: `general.md` (orders and the stack, economy, army and
+battles, cards, tempo and victory) and one file per faction with a `Persona:` line, every item
+tagged with the rule ids it exploits. `ReportBuilder` is the brain-side half: from a `SeatInput`,
+`SeatMemory` and profile it renders the report (phase text from the top frame, the board, the
+panels, hand texts, readable Event cards, the belief digest — reachable enemy force per held
+planet, Event deck size, stage and End-Draws-Near count, conquest pace per player, orders revealed
+this round, each opponent's tokens, units and transports — the universe and the assumptions).
+`ContextBuilder` is the container-side half: the static prefix for the report's faction, the slow
+tier (doctrine and temperament, token budget, the last plan with its notes and the deviations) and
+the volatile tier (call and phase, delta, board, players, hand, Event cards, beliefs, legal
+options, plays, pre-evaluated candidates). A real Planning prompt's tail is under 1 K tokens.
+
+**Plans (`ai.strategist.plan`).** `PlanCache` versions every plan of a seat and answers the newest
+whose assumptions hold; `markUsed(version, seq)` records which decisions consumed it. `Scheduler`
+is the single-flight background planner: `submit(report)` is idempotent on the report's key, a
+newer situation of the same seat and kind cancels the older call, an urgent report cancels the
+seat's background calls, a call whose assumptions a newer situation no longer satisfies is
+cancelled, and per (seat, round) budgets allow one background deep plan, one background draft, one
+urgent re-plan and four stance/reflection calls (`Limits`); arriving plans are validated against
+their report and stored; `await(seat, seq, kind, timeout)` is the long-poll; `Stats` feed the
+metrics. `ThinkingClock` is the per-round and per-game blocking budget (normal: 60 s and 6 min;
+`fast`, `deliberate`). `Facts` is what triggers read (round, cycle, planets with enemy tokens,
+orders revealed, bases lost, battles lost and won, conquest deficit to the leader, End-Draws-Near
+count, stage) and `Contingencies.matching(plan, facts)` evaluates the vocabulary as a pure
+function; `covers(plan, planet, facts)` says whether a fired contingency answers a surprise there.
+
+**Client (`ai.strategist.client`).** `StrategistClient` (`submit`, `await`, `latest`) with
+`HttpStrategistClient` against the container's API and `InProcessStrategistClient` over a
+`Scheduler`. Failures read as "no plan"; nothing throws into a decision.
+
+## 14. The strategist container (`ai.strategist.app`)
+
+`StrategistServer` on `com.sun.net.httpserver` (handlers on virtual threads):
+
+| Endpoint | Semantics |
+|---|---|
+| `POST /v1/situations` | body `SituationReport`; `202 {"status":"accepted"}`, `202 {"status":"known"}` for a key already in flight or answered, `429` when the round budget is spent, `400` for a malformed report |
+| `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `204` when the call ended without one or at the timeout (capped at 120 s) |
+| `GET /v1/plans/latest?seat=` | the newest plan of the seat, `404` if none |
+| `GET /healthz` | `200 {"ok":true}` |
+| `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model; cache reads at a tenth, cache writes at a quarter over), `_token_cap` |
+
+`Main` reads `SC_STRATEGIST_MODE` (`claude` default | `recorded` | `null`), `ANTHROPIC_API_KEY`,
+`SC_MODEL_DEEP`/`_DRAFT`/`_STANCE`/`_REFLECTION`, `SC_TOKEN_CAP` (default 400 000; 0 = none),
+`SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
+builds the adapter chain (adapter → `BudgetedStrategist` → optional `RecordingStrategist`), a
+`ContextBuilder` over the full catalog and a `Scheduler`, and serves.
+
+```
+./gradlew :strategist-app:installDist
+SC_STRATEGIST_MODE=claude ANTHROPIC_API_KEY=... strategist-app/build/install/strategist-app/bin/strategist-app
+```
+
+## 15. The Hard tier (`ai.strategist.hard`, `ai.playbook.PlanAwareOrderPlanner`)
+
+`HardSeat` is a `Bot` around a reflex or tactical bot whose Planning placements go through a
+`PlanAwareOrderPlanner`. On each decision it takes a `Snapshot` of the view (own and enemy units,
+reachable force, enemy tokens and tokens above ours per planet, own bases, conquest points, own
+resource cards, End-Draws-Near count, stage) and derives the `Facts` by diffing it with the previous
+one (`FactsBuilder`: a base gone is `BASE_LOST`; our units gone from a planet where enemies remain
+is `BATTLE_LOST`, theirs gone is `BATTLE_WON`). At the first placement of a round it posts the
+draft and the deep report in the background and picks up whatever is already answered. On a
+strategic cluster (`PLANNING_PLACE_ORDER`, `PLANNING_DEFEND_ORDER`, `REGROUPING_PLAY_EVENT_CARD`,
+`RESEARCH` — never a mechanical one) it computes the `SurpriseScore` against the current plan:
+
+| Detector | Fires when | Weight |
+|---|---|---|
+| `ENEMY_ORDER_ON_HELD_PLANET` | an enemy token newly in the stack of a planet we hold or the plan names | 3.0 |
+| `PLANNED_PLACEMENT_COVERED` | an enemy token newly above one of ours | 2.0 |
+| `NEW_REACH` | enemy force can newly reach a planet we hold | 2.0 |
+| `LOSS_OUTSIDE_PLAN` | a base or a resource card lost since the last view | 2.0 |
+| `TEMPO_SHIFT` | an End-Draws-Near card resolved, a stage reached, an opponent up three points or more | 1.5 |
+
+A fired contingency that answers a detector's planet (or, for planet-less detectors, one of the
+matching family) subtracts it. `WaitMode.of(score)`: below 1.5 **act**, below 3 **re-evaluate
+locally**, below 6 **wait for a draft** (8 s), else **wait for a deep plan** (30 s); the wait is
+bounded by the thinking clock's remainder for the round, posts an `urgent` report whose `delta` is
+the detectors in words, long-polls, stores the plan and charges the clock. The current plan (the
+newest whose assumptions hold) and the directives of its fired contingencies become the planner's
+`Advice`; the decision's provider is suffixed `+plan.v<n>` and the version is marked used. Every
+strategic decision leaves a `Wait` record (seq, cluster, score, mode, contributions, time waited,
+plan version, directives, outcome) for the journal and the position tests.
+
+`PlanAwareOrderPlanner` wraps `PlaybookOrderPlanner`: contingency directives rank first (+1000),
+then the plan's plays in priority order (grounded through `PlayFinder`; the instance's next step,
++500 scaled by timing fit), then the plan's remaining orders (+200 scaled by stack-preference fit;
+orders already on the board this round are skipped). A play that is not feasible, a play name that
+does not exist, or an order the board does not offer is an `ILLEGAL` deviation; a boosted placement
+the reflex planner scores negative (a Build above our own Mobilize, `PLAN-BG-080`) keeps the
+reflex score and is a `DOMINATED` deviation. Deviations flow into the next report.
+
+`HardFactory` (sim) builds Hard seats — a `TacticalBot` under a `HardSeat` — bound in process to
+one `Scheduler` per game over a recorded or null strategist; `HardTier` (brain-app) builds the same
+over `HttpStrategistClient` for `SC_TIER=hard`.
+
+## 16. Tests
 
 | Where | What |
 |---|---|
 | `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§15) |
 | `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed; timing fit |
+| `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, unknown plays, bad area indices and malformed contingencies; the assumptions rule |
+| `strategist` | the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close); every trigger kind; the surprise detectors and contingency subtraction; the §5.11 worked example as a position test |
+| `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, 204 on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
 | `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; the aggregation rule |
-| `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays |
+| `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays; Hard without a strategist plays rejection-free; a recorded strategist replays the identical Hard game |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |
 
 `brain/src/testFixtures` provides `Games.playUntil(seed, broodWar, predicate)`, which drives a real
 game with reflex bots to a position (a Planning phase, an open battle, a command count) so tests
 work on genuine views.
 
-## 13. Behaviour in numbers
+## 17. Behaviour in numbers
 
 Two-player base game, reflex (default profile) against random, 60 consecutive seeds: 59 wins of 59
 finished games, zero rejections, about 10 conquest points on average at the end. Games last
@@ -321,7 +492,7 @@ Tactical (Medium budget: stance, battle and planning search) against reflex, 60 
 22 (63 %), zero rejections, about five seconds per game in process. The stance search alone breaks
 even with reflex; the battle search and the Planning-phase simulation are what lift it.
 
-## 14. Engine gaps the arena meets
+## 18. Engine gaps the arena meets
 
 Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
 
