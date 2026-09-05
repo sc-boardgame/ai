@@ -143,7 +143,7 @@ public final class Evaluator {
     }
 
     /** Fraction of the faction's Special Victory objective achieved, in {@code [0, 1]}. */
-    static double objectiveProgress(Board b, PlayerId seat) {
+    public static double objectiveProgress(Board b, PlayerId seat) {
         SpecialVictoryObjective objective = b.catalog().specialVictoryObjectives().get(b.faction(seat));
         if (objective == null) {
             return 0;

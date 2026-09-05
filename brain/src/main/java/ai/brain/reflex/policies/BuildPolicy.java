@@ -103,7 +103,7 @@ public final class BuildPolicy implements Policy {
         if (candidates.isEmpty()) {
             return pass(s);
         }
-        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+        return Optional.of(recomposed(s, s.choose(candidates, s.profile().temperature().tactical(), NAME)));
     }
 
     /** Prefer the base area, then areas with fewer own units and no enemies. */
@@ -148,7 +148,7 @@ public final class BuildPolicy implements Policy {
         if (candidates.isEmpty()) {
             return pass(s);
         }
-        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+        return Optional.of(recomposed(s, s.choose(candidates, s.profile().temperature().tactical(), NAME)));
     }
 
     private Optional<Decision> base(Situation s, Frame.BuildFrame frame) {
@@ -163,7 +163,7 @@ public final class BuildPolicy implements Policy {
         if (candidates.isEmpty()) {
             return pass(s);
         }
-        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+        return Optional.of(recomposed(s, s.choose(candidates, s.profile().temperature().tactical(), NAME)));
     }
 
     /** Value of {@code planet}'s areas we do not control yet — the reason to open a road there. */
@@ -184,5 +184,11 @@ public final class BuildPolicy implements Policy {
 
     private static Optional<Decision> pass(Situation s) {
         return s.offered(Command.PassBuildStep.class).stream().findFirst().map(p -> s.decide(p, NAME));
+    }
+
+    /** docs/architecture.md §6.1: the engine's canonical payment is replaced by the planner's composition. */
+    private static Decision recomposed(Situation s, Decision d) {
+        engine.command.Command c = ai.brain.reflex.PaymentPlanner.recompose(s.board(), d.command());
+        return c.equals(d.command()) ? d : new Decision(c, d.cluster(), d.provider(), d.candidates(), d.playInstance());
     }
 }

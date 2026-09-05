@@ -1,5 +1,5 @@
 {
-  "BASE":     { "BUILD": 0.45, "MOBILIZE": 0.30, "RESEARCH": 0.25, "STAR": 0.0 },
-  "UNITS":    { "BUILD": 0.40, "MOBILIZE": 0.50, "RESEARCH": 0.10, "STAR": 0.0 },
-  "ADJACENT": { "BUILD": 0.20, "MOBILIZE": 0.70, "RESEARCH": 0.10, "STAR": 0.0 }
+  "BASE":     { "BUILD": 0.53, "MOBILIZE": 0.19, "RESEARCH": 0.28, "STAR": 0.0 },
+  "UNITS":    { "BUILD": 0.26, "MOBILIZE": 0.69, "RESEARCH": 0.05, "STAR": 0.0 },
+  "ADJACENT": { "BUILD": 0.33, "MOBILIZE": 0.62, "RESEARCH": 0.05, "STAR": 0.0 }
 }

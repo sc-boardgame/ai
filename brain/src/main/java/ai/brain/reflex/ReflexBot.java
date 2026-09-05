@@ -36,7 +36,8 @@ public final class ReflexBot implements Bot {
 
     private final PlayerId seat;
     private final Catalog catalog;
-    private final PolicyProfile profile;
+    private volatile PolicyProfile profile;
+    private int switchedInRound = -1;
     private final long gameSeed;
     private final Map<Cluster, List<Policy>> chains;
     private final Policy fallback = new DefaultPolicy();
@@ -98,6 +99,22 @@ public final class ReflexBot implements Bot {
         return seat;
     }
 
+    /** At the round's first placement, applies the doctrine's exit condition; returns a journal tag or null. */
+    private String maybeSwitchDoctrine(DecisionContext context, Board board, SeatMemory memory) {
+        if (context.cluster() != Cluster.PLANNING_PLACE_ORDER || !memory.ownOrders().isEmpty()
+                || switchedInRound == memory.round()) {
+            return null;
+        }
+        switchedInRound = memory.round();
+        Optional<ai.brain.profile.Doctrine> next = ai.brain.profile.DoctrineSwitching.exit(board, memory.round(), profile.doctrine());
+        if (next.isEmpty()) {
+            return null;
+        }
+        profile = profile.withDoctrine(next.get());
+        return "{doctrine->" + next.get() + "}";
+    }
+
+    /** The profile in force — the doctrine may have switched mid-game (docs/architecture.md §5.8). */
     public PolicyProfile profile() {
         return profile;
     }
@@ -112,11 +129,15 @@ public final class ReflexBot implements Bot {
             return Decision.of(input.legal().get(0), Cluster.SINGLE_CANDIDATE, "reflex.single");
         }
         DecisionRng rng = DecisionRng.of(gameSeed, seat, input.seq());
-        Situation situation = new Situation(context, input, memory, new Board(input.view(), catalog), profile, rng);
+        Board board = new Board(input.view(), catalog);
+        String switched = maybeSwitchDoctrine(context, board, memory);
+        Situation situation = new Situation(context, input, memory, board, profile, rng);
         for (Policy policy : chains.getOrDefault(context.cluster(), List.of())) {
             Optional<Decision> decision = policy.decide(situation);
             if (decision.isPresent()) {
-                return decision.get();
+                Decision d = decision.get();
+                return switched == null ? d
+                        : new Decision(d.command(), d.cluster(), d.provider() + switched, d.candidates(), d.playInstance());
             }
         }
         return fallback.decide(situation).orElseThrow();

@@ -42,7 +42,7 @@ public final class ResearchPolicy implements Policy {
             candidates.add(new Candidate(c, 2 + cost + copies * 0.5));
         }
         if (!candidates.isEmpty()) {
-            return Optional.of(s.choose(candidates, s.profile().temperature().strategic(), NAME));
+            return Optional.of(recomposed(s, s.choose(candidates, s.profile().temperature().strategic(), NAME)));
         }
         List<Command.ChooseSpecialResearchCapability> special = s.offered(Command.ChooseSpecialResearchCapability.class);
         if (!special.isEmpty()) {
@@ -53,5 +53,11 @@ public final class ResearchPolicy implements Policy {
             return Optional.of(s.choose(choices, 0.0, NAME));
         }
         return s.offered(Command.PassResearchStep.class).stream().findFirst().map(p -> s.decide(p, NAME));
+    }
+
+    /** docs/architecture.md §6.1: the engine's canonical payment is replaced by the planner's composition. */
+    private static Decision recomposed(Situation s, Decision d) {
+        engine.command.Command c = ai.brain.reflex.PaymentPlanner.recompose(s.board(), d.command());
+        return c.equals(d.command()) ? d : new Decision(c, d.cluster(), d.provider(), d.candidates(), d.playInstance());
     }
 }

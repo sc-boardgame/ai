@@ -76,7 +76,7 @@ public final class SetupPolicy implements Policy {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
         for (Command.PlacePlanet c : s.offered(Command.PlacePlanet.class)) {
-            double score = b.planetValue(c.planet());
+            double score = bookValue(s, b, c.planet());
             if (c.attachment().isPresent()) {
                 PlanetId existing = c.attachment().get().existingPlanet();
                 if (b.hasEnemyBaseOn(existing)) {
@@ -96,6 +96,25 @@ public final class SetupPolicy implements Policy {
         return Optional.of(s.choose(candidates, s.profile().temperature().strategic(), NAME));
     }
 
+    /** Opening-book worth of a planet for the seat's faction. */
+    static double bookValue(Situation s, Board b, engine.state.PlanetId planet) {
+        ai.brain.profile.OpeningBook.Weights w = ai.brain.profile.OpeningBook.bundled().forFaction(b.faction(b.me()));
+        double v = 0;
+        for (int a = 0; a < b.areaCount(planet); a++) {
+            v += bookAreaValue(w, b, planet, a);
+        }
+        return v;
+    }
+
+    static double bookAreaValue(ai.brain.profile.OpeningBook.Weights w, Board b, engine.state.PlanetId planet, int area) {
+        double v = b.area(planet, area).conquestPoints() * w.conquest();
+        var res = b.resourceOf(planet, area);
+        if (res.isPresent()) {
+            v += res.get().capacity() * (res.get().type() == engine.catalog.ResourceType.GAS ? w.gas() : w.minerals());
+        }
+        return v;
+    }
+
     /**
      * {@code GAL-BG-030}/{@code 040}/{@code 080}: place the base on the just-placed planet only if
      * it is at least as good as the planet still in hand (declining forces the second planet).
@@ -108,19 +127,20 @@ public final class SetupPolicy implements Policy {
             return declines.isEmpty() ? Optional.empty() : Optional.of(s.decide(declines.get(0), NAME));
         }
         PlanetId here = places.get(0).planet();
-        int hereValue = b.planetValue(here);
-        int inHandValue = -1;
+        double hereValue = bookValue(s, b, here);
+        double inHandValue = -1;
         for (Planet p : b.state().planets().values()) {
             if (p.inPlayerHand().filter(b.me()::equals).isPresent()) {
-                inHandValue = Math.max(inHandValue, b.planetValue(p.id()));
+                inHandValue = Math.max(inHandValue, bookValue(s, b, p.id()));
             }
         }
         if (!declines.isEmpty() && inHandValue > hereValue) {
             return Optional.of(s.decide(declines.get(0), NAME));
         }
+        ai.brain.profile.OpeningBook.Weights w = ai.brain.profile.OpeningBook.bundled().forFaction(b.faction(b.me()));
         List<Candidate> candidates = new ArrayList<>();
         for (Command.PlaceBase c : places) {
-            double score = b.areaValue(c.planet(), c.areaIndex()) + b.area(c.planet(), c.areaIndex()).unitLimit() * 1.5;
+            double score = bookAreaValue(w, b, c.planet(), c.areaIndex()) + b.area(c.planet(), c.areaIndex()).unitLimit() * w.unitLimit();
             candidates.add(new Candidate(c, score));
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().strategic(), NAME));
@@ -177,10 +197,11 @@ public final class SetupPolicy implements Policy {
             for (int area : c.unitAreaIndexes()) {
                 perArea.merge(area, 1, Integer::sum);
             }
+            ai.brain.profile.OpeningBook.Weights w = ai.brain.profile.OpeningBook.bundled().forFaction(b.faction(b.me()));
             double score = 0;
             for (Map.Entry<Integer, Integer> e : perArea.entrySet()) {
                 if (home != null) {
-                    score += b.areaValue(home, e.getKey());
+                    score += bookAreaValue(w, b, home, e.getKey()) * w.spread();
                 }
                 if (e.getKey() == baseArea) {
                     score += Math.min(e.getValue(), 2) * 2.0;
