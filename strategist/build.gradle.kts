@@ -36,3 +36,11 @@ sourceSets {
         resources.srcDir(copyRules.map { it.destinationDir })
     }
 }
+
+// Writes the rendered prompt for a real Planning position to build/prompt-sample.txt and prints
+// the tier sizes — the way to eyeball what the model is actually given.
+tasks.register<JavaExec>("promptSample") {
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass = "ai.strategist.context.PromptSizeProbe"
+    args(layout.buildDirectory.file("prompt-sample.txt").get().asFile.path)
+}
