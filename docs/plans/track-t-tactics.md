@@ -27,6 +27,6 @@ record keeps the deviations and the measurements.
 | tactical (stance + battle) vs reflex, 60 seeds | 31–29 |
 | tactical (stance + battle + planning) vs reflex, 60 seeds | 38–22 (63 %) |
 | tactical with planning vs tactical without, 30 seeds | 21–8 |
-| commander (ISMCTS card placement) vs tactical, 16 seeds | 11–5, about 40 s per game |
+| commander (ISMCTS card placement) vs tactical, 16 seeds | 14–2, about 26 s per game |
 | tuning loop, 8 iterations × 16 games at a small tactical budget | no perturbation of `Weights.DEFAULT` was accepted (challenger win rates 38–50 %); the default vector stays bundled |
 | doctrine matrix | `../arena/doctrine-matrix.md` |

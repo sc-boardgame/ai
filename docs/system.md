@@ -213,10 +213,12 @@ resolution, and the most-visited root action chosen.
 | the four battle clusters | `BattleSearch` (`battleTopK` × `battleSamples`) | `tactician.battle` |
 | card placement at the Commander budget | `CardPlacementIsmcts` (`ismctsIterations`) | `tactician.ismcts` |
 | Planning placements | the planner's top `planningTopK` placements played to the next Planning phase over `planningSamples` determinizations (opponents' remaining placements by their reflex bots), scored at Regrouping | `tactician.planning` |
+| Build and Research purchases | the reflex heuristics' top `shoppingTopK` purchases, the reflex answer and the pass, played to the order's resolution over `shoppingSamples` determinizations; the winner is bought with a composed payment | `tactician.shopping` |
 
 Every other decision is the reflex layer's. Deterministic given the game seed. `Budget.MEDIUM`
-(6 stance samples, 5×4 battle, 3×2 planning) plays a two-player game in about five seconds in
-process; `Budget.HARD` raises every count; `Budget.COMMANDER` adds 60 ISMCTS iterations.
+(6 stance samples, 5×4 battle, 3×2 planning, 3×2 shopping) plays a two-player game in a few
+seconds in process; `Budget.HARD` raises every count; `Budget.COMMANDER` adds 60 ISMCTS iterations
+(about 26 s per game, and 14 wins of 16 against the Medium budget).
 
 ## 8. The arena (`ai.sim`)
 
