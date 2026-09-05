@@ -32,8 +32,8 @@ emits commands directly; the fast layers never wait for it. A per-seat *policy p
 (doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
 temperature, persona) is chosen or randomized per game and shapes every layer. Every layer is a
 complete player without the layers above it, which is also the difficulty ladder. Deployment v1 is
-a container in the game server's pod, configured through the game's Helm values and torn down
-with the game.
+one pod per AI seat with two containers — a JVM `brain` and, for LLM tiers, a `strategist` —
+rendered by the game server's Helm chart from the game's values and torn down with the game.
 
 ## Layout (planned)
 
