@@ -22,6 +22,7 @@ public record GameRecord(
         Outcome outcome,
         Set<PlayerId> winners,
         Optional<VictoryResolution> resolution,
+        Map<PlayerId, Integer> conquestPoints,
         int commands,
         int rounds,
         Optional<String> stallFrame,

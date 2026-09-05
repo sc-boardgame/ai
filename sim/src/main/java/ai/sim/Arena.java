@@ -86,8 +86,17 @@ public final class Arena {
         return play(config, seat -> factory);
     }
 
+    /** A look at the full state each time a Planning phase begins (round {@code round}). */
+    public interface RoundListener {
+        void onRound(int round, GameState state);
+    }
+
     /** Plays one game; {@code factories} chooses a factory per seat. */
     public GameRecord play(Config config, Function<PlayerId, BotFactory> factories) {
+        return play(config, factories, (round, state) -> { });
+    }
+
+    public GameRecord play(Config config, Function<PlayerId, BotFactory> factories, RoundListener listener) {
         long t0 = System.nanoTime();
         GameState state = GameState.newGame(TreePVector.from(config.seats()), config.ruleset(), config.seed());
         Map<PlayerId, Bot> bots = new LinkedHashMap<>();
@@ -154,13 +163,21 @@ public final class Arena {
                         if (engine.reduce(state, safe) instanceof ReduceResult.Reduced red) {
                             state = red.state();
                             memories.put(seat, memories.get(seat).afterCommand(safe));
-                            rounds += feedEvents(red.events(), memories);
+                            int begun = feedEvents(red.events(), memories);
+                            rounds += begun;
+                            if (begun > 0) {
+                                listener.onRound(rounds, state);
+                            }
                         }
                     }
                     case ReduceResult.Reduced reduced -> {
                         state = reduced.state();
                         memories.put(seat, memories.get(seat).afterCommand(decision.command()));
-                        rounds += feedEvents(reduced.events(), memories);
+                        int begun = feedEvents(reduced.events(), memories);
+                        rounds += begun;
+                        if (begun > 0) {
+                            listener.onRound(rounds, state);
+                        }
                     }
                 }
                 break; // one command per sweep, then re-read who may act
@@ -185,8 +202,12 @@ public final class Arena {
             winners = Set.copyOf(over.winners());
             resolution = Optional.of(over.resolution());
         }
+        Map<PlayerId, Integer> cp = new LinkedHashMap<>();
+        for (PlayerId seat : config.seats()) {
+            cp.put(seat, state.players().get(seat).conquestPoints());
+        }
         return new GameRecord(config.seed(), config.ruleset(), config.seats(), names, outcome, winners, resolution,
-                commands, rounds, stallFrame, rejections, System.nanoTime() - t0, journal.records());
+                cp, commands, rounds, stallFrame, rejections, System.nanoTime() - t0, journal.records());
     }
 
     private static boolean isOver(GameState state) {

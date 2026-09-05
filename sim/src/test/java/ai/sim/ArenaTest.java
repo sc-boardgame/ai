@@ -45,7 +45,7 @@ class ArenaTest {
     void reflexBeatsRandom() {
         Ladder.Result r = new Ladder(ARENA).run(ReflexFactory.standard(), RandomBot.FACTORY, 24, 2000, false, 2);
         assertEquals(0, r.rejections(), () -> describe(r));
-        assertTrue(r.winRateA() >= 0.75, r.summary());
+        assertTrue(r.winRateA() >= 0.9, r.summary());
     }
 
     @Test

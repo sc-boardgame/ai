@@ -65,11 +65,14 @@ public final class HeuristicOrderPlanner implements OrderPlanner {
             }
             case MOBILIZE -> {
                 if (ownUnits > 0) {
-                    score += unclaimedValue(b, planet) * 0.6;
+                    double unclaimed = unclaimedValue(b, planet);
+                    score += unclaimed * 0.6;
                     if (enemyUnits > 0 && ownUnits >= enemyUnits + attackMargin) {
                         score += 6;
                     } else if (enemyUnits > 0) {
                         score += 1;
+                    } else if (unclaimed == 0 && !canTransportInto(b, planet)) {
+                        score -= 3; // nothing to claim, nobody to fight, nothing to bring in
                     }
                 } else if (canTransportInto(b, planet)) {
                     score += 4 + (enemyBase ? -2 : b.planetValue(planet) * 0.4);

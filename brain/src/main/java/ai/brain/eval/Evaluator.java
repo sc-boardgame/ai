@@ -1,0 +1,199 @@
+package ai.brain.eval;
+
+import ai.brain.belief.ThreatMap;
+import ai.brain.board.Board;
+import engine.catalog.CardDef;
+import engine.catalog.SpecialVictoryObjective;
+import engine.query.RegroupingQuery;
+import engine.query.ResourcePaymentQuery;
+import engine.query.WinQuery;
+import engine.state.Base;
+import engine.state.CardId;
+import engine.state.PlanetId;
+import engine.state.Player;
+import engine.state.PlayerId;
+import engine.state.ResourceCardId;
+import engine.state.Unit;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The hand-written position score of docs/architecture.md §5.7, computed for one seat from a
+ * {@link Board} (a redacted view, or a determinized state wrapped as one). Terms are reported
+ * separately so tuning and tests can see what moved. Every rule the score exploits is read through
+ * the engine's own queries: control ({@code CORE-BG-030}, {@code REGR-BG-110}), the victory
+ * threshold ({@code WIN-BG-020}, {@code WIN-BG-110}), resource capacity ({@code RES-BG-050}),
+ * Special Victory objectives ({@code WIN-BG-040}).
+ */
+public final class Evaluator {
+
+    public record Score(double total, Map<String, Double> terms) {
+    }
+
+    private final Weights w;
+
+    public Evaluator(Weights w) {
+        this.w = w;
+    }
+
+    public Evaluator() {
+        this(Weights.DEFAULT);
+    }
+
+    public Score score(Board b, PlayerId seat) {
+        Map<String, Double> terms = new LinkedHashMap<>();
+        double own = ownTerms(b, seat, terms);
+        double best = 0;
+        for (Player p : b.state().players().values()) {
+            if (p.id().equals(seat) || p.eliminated()) {
+                continue;
+            }
+            best = Math.max(best, ownTerms(b, p.id(), new LinkedHashMap<>()));
+        }
+        int opponents = Math.max(1, b.state().players().size() - 1);
+        double paranoia = -w.paranoia() * best / opponents;
+        terms.put("paranoia", paranoia);
+        return new Score(own + paranoia, terms);
+    }
+
+    private double ownTerms(Board b, PlayerId seat, Map<String, Double> terms) {
+        Player p = b.player(seat);
+        if (p.eliminated()) {
+            terms.put("eliminated", -1000.0);
+            return -1000.0;
+        }
+        double total = 0;
+
+        int threshold = WinQuery.normalVictoryThreshold(b.state(), b.catalog(), seat);
+        double cp = w.conquestPoints() * p.conquestPoints() * (1 + 2.0 * p.conquestPoints() / threshold);
+        total += put(terms, "conquestPoints", cp);
+        int income = RegroupingQuery.conquestPointsControlled(b.state(), b.catalog(), seat);
+        total += put(terms, "conquestIncome", w.conquestIncome() * income);
+
+        int workers = p.workerPool().available() + p.workerPool().unavailable()
+                + p.workerPool().working().values().stream().mapToInt(Integer::intValue).sum();
+        int capacity = 0;
+        for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), seat)) {
+            capacity += ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0);
+        }
+        total += put(terms, "workers", w.workers() * Math.min(workers, capacity + 2));
+        total += put(terms, "resourceCapacity", w.resourceCapacity() * capacity);
+        total += put(terms, "bases", w.bases() * b.basesOf(seat).size());
+
+        double army = 0;
+        Set<PlanetId> planets = new HashSet<>();
+        for (Unit u : b.state().units().values()) {
+            if (engine.query.UnitQuery.controllerOf(u).equals(seat) && u.location() instanceof engine.state.UnitLocation.InArea in) {
+                army += b.strength(u.id());
+                planets.add(in.planet());
+            }
+        }
+        total += put(terms, "army", w.army() * army);
+
+        ThreatMap threats = ThreatMap.forPlayer(b, seat);
+        double garrison = 0;
+        double exposed = 0;
+        for (Base base : b.basesOf(seat)) {
+            double here = 0;
+            for (Unit u : b.unitsOf(seat, base.planet(), base.areaIndex())) {
+                here += b.strength(u.id());
+            }
+            double threat = threats.at(base.planet()).strength();
+            garrison += Math.min(here, threat + 2);
+            if (threat > here) {
+                exposed += 1;
+            }
+        }
+        for (PlanetId planet : planets) {
+            ThreatMap.Threat t = threats.at(planet);
+            for (int a = 0; a < b.areaCount(planet); a++) {
+                var units = b.unitsOf(seat, planet, a);
+                if (units.size() == 1 && t.units() >= 2 && b.areaValue(planet, a) > 0) {
+                    exposed += 0.5; // a lone unit facing two or more reachable enemies
+                }
+            }
+        }
+        total += put(terms, "garrison", w.garrison() * garrison);
+        total += put(terms, "exposed", -w.exposedArea() * exposed);
+
+        double development = p.buildingLevels().values().stream().mapToInt(Integer::intValue).sum()
+                + p.moduleCounts().values().stream().mapToInt(Integer::intValue).sum()
+                + p.playAreaTechnologies().size() * 0.5;
+        total += put(terms, "development", w.development() * development);
+        total += put(terms, "handQuality", w.handQuality() * handQuality(b, p));
+
+        total += put(terms, "objective", w.objective() * objectiveProgress(b, seat));
+        return total;
+    }
+
+    /** Best printed major value per card, summed — a cheap "how much can this hand hit". */
+    static double handQuality(Board b, Player p) {
+        double q = 0;
+        for (CardId id : p.hand()) {
+            CardDef def = b.catalog().cards().get(id);
+            if (def instanceof CardDef.CombatCard.Standard st) {
+                q += (st.majorAttack() + st.majorHealth()) / 4.0;
+            } else if (def != null) {
+                q += 1;
+            }
+        }
+        return q;
+    }
+
+    /** Fraction of the faction's Special Victory objective achieved, in {@code [0, 1]}. */
+    static double objectiveProgress(Board b, PlayerId seat) {
+        SpecialVictoryObjective objective = b.catalog().specialVictoryObjectives().get(b.faction(seat));
+        if (objective == null) {
+            return 0;
+        }
+        return switch (objective) {
+            case SpecialVictoryObjective.AreasControlledAtLeast o -> {
+                int n = 0;
+                for (PlanetId planet : b.placedPlanets()) {
+                    for (int a = 0; a < b.areaCount(planet); a++) {
+                        boolean kind = switch (o.areaKind()) {
+                            case RESOURCE -> b.resourceOf(planet, a).isPresent();
+                            case CONQUEST_POINT -> b.area(planet, a).conquestPoints() > 0;
+                        };
+                        if (kind && b.controls(seat, planet, a)) {
+                            n++;
+                        }
+                    }
+                }
+                yield Math.min(1.0, (double) n / o.count());
+            }
+            case SpecialVictoryObjective.BasesOnDistinctPlanetsAtLeast o ->
+                    Math.min(1.0, (double) b.basesOf(seat).stream().map(Base::planet).distinct().count() / o.count());
+            case SpecialVictoryObjective.FullyControlsDistinctPlanetsAtLeast o -> {
+                int n = 0;
+                for (PlanetId planet : b.placedPlanets()) {
+                    boolean all = true;
+                    for (int a = 0; a < b.areaCount(planet) && all; a++) {
+                        all = b.controls(seat, planet, a);
+                    }
+                    if (all) {
+                        n++;
+                    }
+                }
+                yield Math.min(1.0, (double) n / o.count());
+            }
+            case SpecialVictoryObjective.ControlsMoreAreasThanEveryOpponent o -> {
+                int mine = RegroupingQuery.controlledAreaCount(b.state(), b.catalog(), seat);
+                int bestOther = 0;
+                for (PlayerId other : b.state().players().keySet()) {
+                    if (!other.equals(seat)) {
+                        bestOther = Math.max(bestOther, RegroupingQuery.controlledAreaCount(b.state(), b.catalog(), other));
+                    }
+                }
+                yield mine > bestOther ? 1.0 : (bestOther == 0 ? 0 : Math.min(0.9, (double) mine / (bestOther + 1)));
+            }
+        };
+    }
+
+    private static double put(Map<String, Double> terms, String name, double value) {
+        terms.put(name, value);
+        return value;
+    }
+}

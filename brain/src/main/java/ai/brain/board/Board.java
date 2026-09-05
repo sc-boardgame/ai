@@ -141,11 +141,15 @@ public final class Board {
         return OrderPlacementQuery.hasFriendlyPresence(state(), player, planet);
     }
 
-    /** A cheap static worth of an area: conquest points weigh more than resource capacity. */
+    /**
+     * A cheap static worth of an area. Conquest points dominate: a controlled conquest area pays
+     * every Regrouping ({@code REGR-BG-110}) toward the only score that ends the game
+     * ({@code WIN-BG-020}), while a resource area only raises what a Build can spend.
+     */
     public int areaValue(PlanetId planet, int areaIndex) {
         AreaDef def = area(planet, areaIndex);
         int resources = resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
-        return def.conquestPoints() * 3 + resources;
+        return def.conquestPoints() * 8 + resources;
     }
 
     public int planetValue(PlanetId planet) {

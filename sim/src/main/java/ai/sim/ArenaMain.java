@@ -6,7 +6,7 @@ import ai.brain.profile.Temperament;
 import java.util.Map;
 
 /**
- * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games]} where
+ * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board]} where
  * {@code a}/{@code b} name a bot: {@code random}, {@code reflex}, {@code easy}, or
  * {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
  */
@@ -24,6 +24,8 @@ public final class ArenaMain {
         long seed = 1000;
         boolean showStalls = false;
         boolean perGame = false;
+        boolean journal = false;
+        boolean board = false;
         int positional = 0;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -32,6 +34,8 @@ public final class ArenaMain {
                 case "--seed" -> seed = Long.parseLong(args[++i]);
                 case "--stalls" -> showStalls = true;
                 case "--games" -> perGame = true;
+                case "--journal" -> journal = true;
+                case "--board" -> board = true;
                 default -> {
                     switch (positional++) {
                         case 0 -> games = Integer.parseInt(args[i]);
@@ -42,20 +46,42 @@ public final class ArenaMain {
                 }
             }
         }
+        if (board) {
+            Arena arena = new Arena();
+            Arena.Config config = Arena.Config.of(players, seed, broodWar);
+            Arena.BotFactory fa = factory(a);
+            Arena.BotFactory fb = factory(b);
+            GameRecord r = arena.play(config, seat -> seat.leader().equals("player1") ? fa : fb, (round, state) -> {
+                System.out.println("=== round " + round);
+                System.out.print(ai.brain.board.BoardText.render(
+                        new ai.brain.board.Board(arena.engine().viewFor(state, config.seats().get(0)), arena.catalog())));
+            });
+            System.out.println("=== end: " + r.outcome() + " winners=" + r.winners() + " cp=" + r.conquestPoints());
+            return;
+        }
         Ladder.Result result = new Ladder(new Arena()).run(factory(a), factory(b), games, seed, broodWar, players);
         System.out.println(result.summary());
         Map<String, Integer> stalls = new java.util.TreeMap<>();
         for (GameRecord r : result.records()) {
             if (perGame) {
-                System.out.println(String.format("seed=%d %s rounds=%d commands=%d winners=%s by=%s bots=%s",
+                StringBuilder seats = new StringBuilder();
+                r.seats().forEach(seat -> seats.append(seat.leader()).append('=').append(r.botNames().get(seat))
+                        .append('(').append(r.conquestPoints().get(seat)).append("cp) "));
+                System.out.println(String.format("seed=%d %s rounds=%d commands=%d winners=%s by=%s %s",
                         r.seed(), r.outcome(), r.rounds(), r.commands(),
                         r.winners().stream().map(engine.state.PlayerId::leader).sorted().toList(),
-                        r.resolution().map(v -> v.kind().name()).orElse("-"), r.botNames()));
+                        r.resolution().map(v -> v.kind().name()).orElse("-"), seats.toString().trim()));
             }
             r.stallFrame().ifPresent(f -> stalls.merge(f.replaceAll("\\[.*", ""), 1, Integer::sum));
             for (GameRecord.RejectionRecord rej : r.rejections()) {
                 System.out.println("REJECTED seed=" + r.seed() + " seat=" + rej.seat().leader() + " " + rej.command()
                         + " -> " + rej.rejection());
+            }
+            if (journal) {
+                for (ai.brain.journal.DecisionRecord d : r.journal()) {
+                    System.out.println(String.format("  #%d r%d %s %s %s -> %s", d.seq(), d.round(), d.seat().leader(),
+                            d.cluster(), d.provider(), d.command()));
+                }
             }
             if (showStalls) {
                 r.stallFrame().ifPresent(f -> System.out.println("STALL seed=" + r.seed() + " " + f));

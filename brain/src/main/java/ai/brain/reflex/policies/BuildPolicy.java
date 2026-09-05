@@ -44,22 +44,33 @@ public final class BuildPolicy implements Policy {
     private Optional<Decision> units(Situation s, Frame.BuildFrame frame) {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
-        int workersTarget = workerTarget(b);
+        int workersTarget = workerTarget(b, s.memory().round());
         int workersOwned = b.mine().workerPool().available() + b.mine().workerPool().unavailable()
                 + b.mine().workerPool().working().values().stream().mapToInt(Integer::intValue).sum();
+        boolean unitsAffordable = !s.offered(Command.BuildUnit.class).isEmpty();
         for (Command.BuildWorkers c : s.offered(Command.BuildWorkers.class)) {
-            if (workersOwned < workersTarget && frame.unitsBuilt() == 0) {
-                candidates.add(new Candidate(c, 6.0));
+            if (workersOwned < workersTarget) {
+                // Units first while the build limit allows; workers fill what is left.
+                candidates.add(new Candidate(c, unitsAffordable ? 2.5 : 6.0));
             }
         }
         PlanetId planet = frame.planet();
-        boolean hasTransport = !b.transportRoutesOf(b.me(), planet).isEmpty();
+        java.util.List<engine.state.RouteId> ownRoutes = b.transportRoutesOf(b.me(), planet);
         for (Command.BuildTransport c : s.offered(Command.BuildTransport.class)) {
-            if (hasTransport || b.unitsOf(b.me(), planet).size() < 2) {
+            if (ownRoutes.contains(c.route()) || b.unitsOf(b.me(), planet).size() < 2) {
                 continue;
             }
             PlanetId other = b.routePlanets(c.route()).stream().filter(p -> !p.equals(planet)).findFirst().orElse(planet);
-            double score = 3 + b.planetValue(other) * 0.3 - (b.hasEnemyBaseOn(other) ? 2 : 0);
+            // A road is worth building toward conquest points we do not hold, or an enemy we can reach;
+            // a second road from the same planet only when the first one leads somewhere worse.
+            double worth = HeuristicOrderPlannerBridge.unclaimedOrContestedValue(b, other);
+            if (worth < 8 && ownRoutes.isEmpty()) {
+                worth = Math.max(worth, b.planetValue(other) * 0.5);
+            }
+            if (worth < 4) {
+                continue;
+            }
+            double score = 2 + worth * 0.3 - (b.hasEnemyBaseOn(other) ? 1 : 0) - ownRoutes.size() * 2;
             candidates.add(new Candidate(c, score));
         }
         boolean haveAntiAir = false;
@@ -104,13 +115,16 @@ public final class BuildPolicy implements Policy {
         return score;
     }
 
-    /** {@code RES-BG-050}: more workers than our Resource cards can employ are dead weight. */
-    static int workerTarget(Board b) {
+    /**
+     * {@code RES-BG-050}: more workers than our Resource cards can employ are dead weight, and
+     * early rounds want units on the board more than a full worker pool.
+     */
+    static int workerTarget(Board b, int round) {
         int capacity = 0;
         for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), b.me())) {
             capacity += ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0);
         }
-        return Math.min(capacity + 1, 16);
+        return Math.min(Math.min(capacity, 16), 7 + 2 * Math.max(0, round));
     }
 
     private Optional<Decision> upgrades(Situation s) {
@@ -150,6 +164,22 @@ public final class BuildPolicy implements Policy {
             return pass(s);
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** Value of {@code planet}'s areas we do not control yet — the reason to open a road there. */
+    static final class HeuristicOrderPlannerBridge {
+        private HeuristicOrderPlannerBridge() {
+        }
+
+        static double unclaimedOrContestedValue(Board b, PlanetId planet) {
+            double v = 0;
+            for (int a = 0; a < b.areaCount(planet); a++) {
+                if (!b.controls(b.me(), planet, a)) {
+                    v += b.areaValue(planet, a);
+                }
+            }
+            return v;
+        }
     }
 
     private static Optional<Decision> pass(Situation s) {
