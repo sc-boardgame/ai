@@ -1,0 +1,171 @@
+package ai.tactician;
+
+import ai.brain.board.Board;
+import ai.brain.eval.Evaluator;
+import ai.brain.plan.OrderPlanner;
+import ai.brain.profile.PolicyProfile;
+import ai.brain.profile.Temperament;
+import ai.brain.reflex.ReflexBot;
+import ai.brain.reflex.policies.MobilizePolicy;
+import ai.brain.router.Cluster;
+import ai.brain.router.DecisionContext;
+import ai.brain.router.DecisionRouter;
+import ai.brain.seat.Bot;
+import ai.brain.seat.Candidate;
+import ai.brain.seat.Decision;
+import ai.brain.seat.DecisionRng;
+import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
+import ai.playbook.PlaybookOrderPlanner;
+import engine.Engine;
+import engine.EngineImpl;
+import engine.catalog.Catalog;
+import engine.state.Frame;
+import engine.state.GameState;
+import engine.state.OrderId;
+import engine.state.PlayerId;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * The Medium-tier player (docs/architecture.md §5.4, §5.8): a {@link ReflexBot} whose Move Units
+ * step is chosen by search. When a Mobilize order opens, the candidate stances — the reflex
+ * default, hold (claim only), stay, and an all-in attack on each enemy area of the planet — are
+ * each played out over {@code samples} determinizations until the order and any battle it starts
+ * have resolved, and the stance with the best mean (or, for a defensive temperament, the worst
+ * quarter) evaluator score is committed to for the rest of the order. Every other decision is the
+ * reflex layer's. Deterministic given the game seed.
+ */
+public final class TacticalBot implements Bot {
+
+    public record Budget(int samples, int stepCap) {
+        public static final Budget MEDIUM = new Budget(6, 160);
+        public static final Budget HARD = new Budget(16, 240);
+    }
+
+    private final PlayerId seat;
+    private final Catalog catalog;
+    private final PolicyProfile profile;
+    private final long gameSeed;
+    private final OrderPlanner planner;
+    private final Budget budget;
+    private final Engine engine;
+    private final Rollout rollout;
+    private final ReflexBot reflex;
+    private final Map<OrderId, MobilizePolicy.Stance> committed = new HashMap<>();
+    private final Map<MobilizePolicy.Stance, ReflexBot> byStance = new HashMap<>();
+
+    public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, Budget budget) {
+        this(seat, catalog, profile, gameSeed, new PlaybookOrderPlanner(), budget);
+    }
+
+    public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, OrderPlanner planner, Budget budget) {
+        this.seat = seat;
+        this.catalog = catalog;
+        this.profile = profile;
+        this.gameSeed = gameSeed;
+        this.planner = planner;
+        this.budget = budget;
+        this.engine = new EngineImpl(catalog);
+        this.rollout = new Rollout(engine, catalog, new Evaluator());
+        this.reflex = new ReflexBot(seat, catalog, profile, gameSeed, planner);
+    }
+
+    @Override
+    public PlayerId seat() {
+        return seat;
+    }
+
+    @Override
+    public Decision decide(SeatInput input, SeatMemory memory) {
+        DecisionContext context = DecisionRouter.classify(input.view(), input.legal());
+        if (context.cluster() != Cluster.MOBILIZE_MOVE_UNITS) {
+            return reflex.decide(input, memory);
+        }
+        Frame.MobilizeFrame frame = context.frame(Frame.MobilizeFrame.class).orElseThrow();
+        MobilizePolicy.Stance stance = committed.get(frame.order());
+        if (stance == null) {
+            if (!frame.movedThisOrder().isEmpty()) {
+                stance = MobilizePolicy.Stance.DEFAULT; // joined mid-order (a restart): play it out by reflex
+            } else {
+                stance = choose(input, memory, frame);
+            }
+            committed.put(frame.order(), stance);
+        }
+        Decision d = withStance(stance).decide(input, memory);
+        return new Decision(d.command(), d.cluster(), "tactician.mobilize[" + stance + "]", d.candidates(), d.playInstance());
+    }
+
+    private ReflexBot withStance(MobilizePolicy.Stance stance) {
+        return byStance.computeIfAbsent(stance, s -> new ReflexBot(seat, catalog, profile, gameSeed, planner, s));
+    }
+
+    /** Flat Monte Carlo over determinizations for each candidate stance. */
+    private MobilizePolicy.Stance choose(SeatInput input, SeatMemory memory, Frame.MobilizeFrame frame) {
+        Board board = new Board(input.view(), catalog);
+        List<MobilizePolicy.Stance> candidates = new ArrayList<>(List.of(
+                MobilizePolicy.Stance.DEFAULT, MobilizePolicy.Stance.HOLD, MobilizePolicy.Stance.STAY));
+        for (int a = 0; a < board.areaCount(frame.planet()); a++) {
+            if (!board.enemyUnitsIn(frame.planet(), a).isEmpty()) {
+                candidates.add(MobilizePolicy.Stance.attack(a));
+            }
+        }
+        DecisionRng rng = DecisionRng.of(gameSeed, seat, input.seq());
+        Map<MobilizePolicy.Stance, double[]> scores = new HashMap<>();
+        for (int i = 0; i < budget.samples(); i++) {
+            long sampleSeed = gameSeed ^ (input.seq() * 31 + i) * 0x9E3779B97F4A7C15L;
+            GameState sample = Determinizer.sample(input.view(), catalog, memory, sampleSeed);
+            for (MobilizePolicy.Stance stance : candidates) {
+                Map<PlayerId, Bot> bots = new HashMap<>();
+                Map<PlayerId, SeatMemory> memories = new HashMap<>();
+                for (PlayerId p : sample.players().keySet()) {
+                    bots.put(p, p.equals(seat) ? withStance(stance)
+                            : new ReflexBot(p, catalog, PolicyProfile.DEFAULT, sampleSeed, planner));
+                    memories.put(p, p.equals(seat) ? memory : SeatMemory.fresh(p));
+                }
+                Rollout.Result r = rollout.play(sample, seat, bots, memories,
+                        Rollout.Horizon.orderResolved(frame.order()), budget.stepCap());
+                double[] acc = scores.computeIfAbsent(stance, s -> new double[budget.samples()]);
+                acc[i] = r.completed() ? r.score() : Double.NaN;
+            }
+        }
+        List<Candidate> ranked = new ArrayList<>();
+        MobilizePolicy.Stance best = MobilizePolicy.Stance.DEFAULT;
+        double bestValue = Double.NEGATIVE_INFINITY;
+        for (MobilizePolicy.Stance stance : candidates) {
+            double value = aggregate(scores.get(stance), profile.temperament());
+            if (Double.isNaN(value)) {
+                continue;
+            }
+            if (value > bestValue + 1e-9 || (Math.abs(value - bestValue) <= 1e-9 && stance == MobilizePolicy.Stance.DEFAULT)) {
+                bestValue = value;
+                best = stance;
+            }
+        }
+        lastRanking = ranked;
+        return best;
+    }
+
+    private List<Candidate> lastRanking = List.of();
+
+    /** Mean for most temperaments; the lower quartile for a defensive one (docs/architecture.md §5.8). */
+    static double aggregate(double[] samples, Temperament temperament) {
+        double[] valid = Arrays.stream(samples).filter(d -> !Double.isNaN(d)).sorted().toArray();
+        if (valid.length == 0) {
+            return Double.NaN;
+        }
+        if (temperament == Temperament.DEFENSIVE) {
+            return valid[Math.min(valid.length - 1, valid.length / 4)];
+        }
+        return Arrays.stream(valid).average().orElse(Double.NaN);
+    }
+
+    /** The stance committed to for {@code order}, if the bot has decided one. */
+    public Optional<MobilizePolicy.Stance> stanceFor(OrderId order) {
+        return Optional.ofNullable(committed.get(order));
+    }
+}

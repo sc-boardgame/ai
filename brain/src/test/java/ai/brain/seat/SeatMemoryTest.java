@@ -38,9 +38,12 @@ class SeatMemoryTest {
         assertEquals(1, afterReveal.ownOrdersOn(CHAR).size());
         assertEquals(OrderType.BUILD, afterReveal.ownOrdersOn(CHAR).get(0).type());
 
-        // The matching redacted event is a no-op, not a second removal.
+        // The matching redacted event only records the public reveal, never a second removal.
         SeatMemory afterEvent = afterReveal.afterEvent(new RedactedEvent.OrderRevealed(ME, OrderType.MOBILIZE, CHAR, false));
-        assertEquals(afterReveal, afterEvent);
+        assertEquals(afterReveal.ownOrders(), afterEvent.ownOrders());
+        assertEquals(afterReveal.revealed(), afterEvent.revealed());
+        assertEquals(1, afterEvent.revealedBy(ME).size());
+        assertEquals(OrderType.MOBILIZE, afterEvent.lastRevealed().orElseThrow().type());
     }
 
     @Test
@@ -51,6 +54,7 @@ class SeatMemoryTest {
                 .afterCommand(new Command.PlaceOrder(ME, OrderType.BUILD, CHAR, false))
                 .afterEvent(new RedactedEvent.OrderRevealed(other, OrderType.BUILD, CHAR, false));
         assertEquals(1, m.ownOrders().size());
+        assertEquals(1, m.revealedBy(other).size());
         SeatMemory next = m.afterEvent(new RedactedEvent.PlanningPhaseBegan(other, TreePVector.empty(), TreePVector.empty()));
         assertEquals(0, next.ownOrders().size());
         assertEquals(1, next.round());

@@ -17,10 +17,30 @@ import org.pcollections.TreePVector;
  * Brood War scenario rule). Immutable; {@link #afterCommand} and {@link #afterEvent} return the
  * next memory.
  */
-public record SeatMemory(PlayerId seat, int round, PVector<PlacedOrder> ownOrders, Optional<PlacedOrder> revealed) {
+public record SeatMemory(
+        PlayerId seat, int round, PVector<PlacedOrder> ownOrders, Optional<PlacedOrder> revealed,
+        PVector<RevealedOrder> revealedThisRound) {
+
+    /** A public reveal this round ({@code EXEC-BG-030}): whose token, which type, where. */
+    public record RevealedOrder(PlayerId owner, OrderType type, PlanetId planet, boolean special) {
+    }
 
     public static SeatMemory fresh(PlayerId seat) {
-        return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty());
+        return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty(), TreePVector.empty());
+    }
+
+    private SeatMemory with(PVector<PlacedOrder> orders, Optional<PlacedOrder> revealedNow) {
+        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound);
+    }
+
+    /** Orders {@code owner} has revealed this round, in order — what is no longer in his supply. */
+    public List<RevealedOrder> revealedBy(PlayerId owner) {
+        return revealedThisRound.stream().filter(r -> r.owner().equals(owner)).toList();
+    }
+
+    /** The most recent reveal by anyone this round, if any. */
+    public Optional<RevealedOrder> lastRevealed() {
+        return revealedThisRound.isEmpty() ? Optional.empty() : Optional.of(revealedThisRound.get(revealedThisRound.size() - 1));
     }
 
     /** {@link #afterCommand(Command)} plus the play instance the decision named, if any. */
@@ -36,15 +56,15 @@ public record SeatMemory(PlayerId seat, int round, PVector<PlacedOrder> ownOrder
     public SeatMemory afterCommand(Command command) {
         if (command instanceof Command.PlaceOrder place && place.player().equals(seat)) {
             int cycle = ownOrders.size() + 1;
-            return new SeatMemory(seat, round, ownOrders.plus(
+            return with(ownOrders.plus(
                     new PlacedOrder(place.type(), place.planet(), place.special(), cycle, Optional.empty())), revealed);
         }
         if (command instanceof Command.UsePreemptiveAction pre && pre.player().equals(seat)) {
-            return new SeatMemory(seat, round, ownOrders.plus(
+            return with(ownOrders.plus(
                     new PlacedOrder(pre.type(), pre.planet(), pre.special(), 0, Optional.empty())), revealed);
         }
         if (command instanceof Command.UseUnexpectedAction un && un.player().equals(seat)) {
-            return new SeatMemory(seat, round, ownOrders.plus(
+            return with(ownOrders.plus(
                     new PlacedOrder(un.type(), un.planet(), un.special(), ownOrders.size() + 1, Optional.empty())), revealed);
         }
         if (command instanceof Command.RevealOrder reveal && reveal.player().equals(seat)) {
@@ -54,7 +74,7 @@ public record SeatMemory(PlayerId seat, int round, PVector<PlacedOrder> ownOrder
                 return this;
             }
             PlacedOrder top = ours.get(ours.size() - 1);
-            return new SeatMemory(seat, round, ownOrders.minus(top), Optional.of(top));
+            return with(ownOrders.minus(top), Optional.of(top));
         }
         return this;
     }
@@ -63,13 +83,18 @@ public record SeatMemory(PlayerId seat, int round, PVector<PlacedOrder> ownOrder
     public SeatMemory afterEvent(RedactedEvent event) {
         return switch (event) {
             case RedactedEvent.PlanningPhaseBegan ignored ->
-                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty());
-            case RedactedEvent.OrderRevealed r when r.owner().equals(seat) -> {
+                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty());
+            case RedactedEvent.OrderRevealed r -> {
+                PVector<RevealedOrder> reveals = revealedThisRound.plus(
+                        new RevealedOrder(r.owner(), r.type(), r.planet(), r.special()));
+                if (!r.owner().equals(seat)) {
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals);
+                }
                 if (revealed.isPresent() && revealed.get().planet().equals(r.planet()) && revealed.get().type() == r.type()) {
-                    yield this; // already recorded from our own RevealOrder command
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals); // recorded from our own RevealOrder
                 }
                 yield new SeatMemory(seat, round, remove(r.type(), r.planet()),
-                        Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())));
+                        Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())), reveals);
             }
             default -> this;
         };
@@ -80,7 +105,7 @@ public record SeatMemory(PlayerId seat, int round, PVector<PlacedOrder> ownOrder
         for (int i = ownOrders.size() - 1; i >= 0; i--) {
             PlacedOrder o = ownOrders.get(i);
             if (o.planet().equals(planet) && o.type() == type && o.playInstance().isEmpty()) {
-                return new SeatMemory(seat, round, ownOrders.with(i,
+                return with(ownOrders.with(i,
                         new PlacedOrder(o.type(), o.planet(), o.special(), o.cycle(), Optional.of(playInstance))), revealed);
             }
         }

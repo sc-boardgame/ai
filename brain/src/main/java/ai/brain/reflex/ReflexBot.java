@@ -46,6 +46,12 @@ public final class ReflexBot implements Bot {
     }
 
     public ReflexBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, OrderPlanner planner) {
+        this(seat, catalog, profile, gameSeed, planner, MobilizePolicy.Stance.DEFAULT);
+    }
+
+    /** A reflex bot whose Move Units step follows {@code stance} — the tactician's rollout player. */
+    public ReflexBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, OrderPlanner planner,
+                     MobilizePolicy.Stance stance) {
         this.seat = seat;
         this.catalog = catalog;
         this.profile = profile;
@@ -54,7 +60,7 @@ public final class ReflexBot implements Bot {
         Policy planning = new PlanningPolicy(planner);
         Policy execution = new ExecutionPolicy();
         Policy build = new BuildPolicy();
-        Policy mobilize = new MobilizePolicy();
+        Policy mobilize = new MobilizePolicy(stance);
         Policy research = new ResearchPolicy();
         Policy battle = new BattlePolicy();
         Policy regrouping = new RegroupingPolicy();

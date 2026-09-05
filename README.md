@@ -5,7 +5,7 @@ AI players for the digital *StarCraft: The Board Game* — the seat-side counter
 [`ui-console`](../ui-console)/[`ui-browser`](../ui-browser) (human clients) and
 [`manager`](../manager) (lobby and provisioning).
 
-**Status: milestone A1 (the reflex bot) is built, with the first pieces of A2.** What exists:
+**Status: milestone A1 (the reflex bot) is built, with the first pieces of A2 and A3.** What exists:
 
 - [`docs/architecture.md`](docs/architecture.md) — the design: what kind of decision problem the
   game is, how board-game AIs are normally built, why a layered hybrid (rule-based reflex →
@@ -46,6 +46,7 @@ rendered by the game server's Helm chart from the game's values and torn down wi
 ```
 brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
 playbook/       named plays as data, play grounding, the play-driven order planner
+tactician/      the determinizer, rollouts on the embedded engine, the tactical (Medium) bot
 sim/            the arena: bot vs bot in process, random baseline, ladder, CLI
 brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, main
 wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
@@ -53,8 +54,8 @@ tools/          the A0 spikes
 docs/           architecture, system description, implementation plan, milestone records
 ```
 
-Not built yet (see the plan): the tactician (determinized search), the strategist (LLM layer and its
-container), deployment (images, chart values, manager seat kinds).
+Not built yet (see the plan): the battle search and evaluator tuning, the strategist (LLM layer and
+its container), deployment (images, chart values, manager seat kinds).
 
 ## Build and run
 

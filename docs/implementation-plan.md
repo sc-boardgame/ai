@@ -195,4 +195,7 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A2.1 Evaluator — first version done (default weights, not yet tuned); not yet driving reflex choices.
 - A2.2 Belief model part 1 — threat map done; tempo facts and order priors not started.
 - A2.3 Profiles — doctrines, temperaments, temperatures and per-game sampling done; mid-game switching not started.
-- A2.4–A2.6, A3–A7 — not started.
+- A2.4–A2.6 — not started.
+- A3.1 Determinizer — done, with the round-trip property (redacting a sample yields the view) tested at every phase.
+- A3.3 Battle search — the rollout engine and the flat Monte Carlo over stances exist (`TacticalBot`, applied to Move Units); the card-placement ISMCTS is not started, and the tactical bot only breaks even with the reflex bot.
+- A3.2, A3.4, A4–A7 — not started.

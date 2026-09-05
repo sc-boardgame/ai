@@ -7,8 +7,8 @@ import java.util.Map;
 
 /**
  * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board]} where
- * {@code a}/{@code b} name a bot: {@code random}, {@code reflex}, {@code easy}, or
- * {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
+ * {@code a}/{@code b} name a bot: {@code random}, {@code reflex}, {@code easy}, {@code tactical},
+ * {@code tactical:<samples>}, or {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
  */
 public final class ArenaMain {
 
@@ -99,6 +99,13 @@ public final class ArenaMain {
         }
         if (spec.equals("reflex")) {
             return ReflexFactory.standard();
+        }
+        if (spec.equals("tactical")) {
+            return TacticalFactory.standard();
+        }
+        if (spec.startsWith("tactical:")) {
+            int samples = Integer.parseInt(spec.substring("tactical:".length()));
+            return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, new ai.tactician.TacticalBot.Budget(samples, 200));
         }
         if (spec.startsWith("reflex:")) {
             String[] parts = spec.split(":");

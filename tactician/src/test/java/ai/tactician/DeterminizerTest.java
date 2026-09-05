@@ -1,0 +1,94 @@
+package ai.tactician;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import ai.brain.fixtures.Games;
+import engine.command.Command;
+import engine.state.Frame;
+import engine.state.GameState;
+import engine.state.PlayerId;
+import engine.view.PlayerView;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * docs/implementation-plan.md A3.1: a sample is a full state that the engine accepts, and
+ * redacting it for the viewer gives the view back — nothing the seat can see was changed, and
+ * nothing it cannot see is missing.
+ */
+class DeterminizerTest {
+
+    private static void check(Games.Position pos, PlayerId viewer, long seed) {
+        PlayerView view = Games.ENGINE.viewFor(pos.state(), viewer);
+        GameState sample = Determinizer.sample(view, Games.CATALOG, pos.memories().get(viewer), seed);
+        PlayerView again = Games.ENGINE.viewFor(sample, viewer);
+        assertEquals(view.orderStacks(), again.orderStacks());
+        assertEquals(view.handSizes(), again.handSizes());
+        assertEquals(view.combatCardDrawPileSizes(), again.combatCardDrawPileSizes());
+        assertEquals(view.drawnEventCardCounts(), again.drawnEventCardCounts());
+        assertEquals(view.eventDeckSize(), again.eventDeckSize());
+        assertEquals(view.state(), again.state());
+        // The sample offers the viewer exactly what the true state offers.
+        List<Command> offered = Games.ENGINE.legalCommands(pos.state(), viewer);
+        List<Command> fromSample = Games.ENGINE.legalCommands(sample, viewer);
+        assertEquals(offered, fromSample);
+        // And every seat can act on it without the engine throwing.
+        for (PlayerId p : List.of(Games.P1, Games.P2)) {
+            Games.ENGINE.legalCommands(sample, p);
+        }
+    }
+
+    @Test
+    void planningPositionsRoundTrip() {
+        for (long seed : new long[] {1, 2, 3}) {
+            Games.Position pos = Games.playUntil(seed, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
+            check(pos, Games.P1, seed);
+            check(pos, Games.P2, seed);
+        }
+    }
+
+    @Test
+    void midPlanningWithFaceDownOrdersRoundTrips() {
+        Games.Position pos = Games.playUntil(5, false, s -> s.flow().stack().get(0) instanceof Frame.PlanningFrame f
+                && !s.orders().isEmpty() && s.orders().size() >= 3);
+        assertTrue(pos.state().orders().size() >= 3);
+        check(pos, Games.P1, 7);
+        check(pos, Games.P2, 8);
+    }
+
+    @Test
+    void executionAndBuildPositionsRoundTrip() {
+        Games.Position exec = Games.playUntil(5, false, s -> s.flow().stack().get(0) instanceof Frame.ExecutionFrame f
+                && f.revealed().isPresent());
+        check(exec, Games.P1, 9);
+        check(exec, Games.P2, 10);
+        Games.Position build = Games.playUntil(5, false, s -> Games.topIs(s, Frame.BuildFrame.class));
+        check(build, Games.P1, 11);
+        check(build, Games.P2, 12);
+    }
+
+    @Test
+    void battlePositionsRoundTrip() {
+        Games.Position battle = Games.playUntil(3, false, s -> s.flow().stack().get(0) instanceof Frame.BattleFrame f
+                && f.step() == engine.state.BattleStep.PLACE_COMBAT_CARDS, 6000);
+        if (Games.topIs(battle.state(), Frame.BattleFrame.class)) {
+            check(battle, Games.P1, 13);
+            check(battle, Games.P2, 14);
+        }
+    }
+
+    @Test
+    void regroupingPositionsRoundTrip() {
+        Games.Position regroup = Games.playUntil(5, false, s -> Games.topIs(s, Frame.RegroupingFrame.class));
+        check(regroup, Games.P1, 15);
+        check(regroup, Games.P2, 16);
+    }
+
+    @Test
+    void broodWarSetupRoundTrips() {
+        Games.Position pos = Games.playUntil(2, true, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        check(pos, Games.P1, 17);
+        check(pos, Games.P2, 18);
+    }
+}

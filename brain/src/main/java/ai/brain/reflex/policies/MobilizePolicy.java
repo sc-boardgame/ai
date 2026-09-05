@@ -28,6 +28,36 @@ public final class MobilizePolicy implements Policy {
 
     public static final String NAME = "reflex.mobilize";
 
+    /**
+     * How the step is played (the tactician's macro-actions, docs/architecture.md §5.4):
+     * {@code attackArea} forces the target regardless of the margin, {@code attackAllowed} false
+     * forbids any attack, {@code claim} false leaves empty areas alone.
+     */
+    public record Stance(Optional<Integer> attackArea, boolean attackAllowed, boolean claim) {
+        public static final Stance DEFAULT = new Stance(Optional.empty(), true, true);
+        public static final Stance HOLD = new Stance(Optional.empty(), false, true);
+        public static final Stance STAY = new Stance(Optional.empty(), false, false);
+
+        public static Stance attack(int area) {
+            return new Stance(Optional.of(area), true, true);
+        }
+
+        @Override
+        public String toString() {
+            return attackArea.map(a -> "ATTACK(" + a + ")").orElse(attackAllowed ? (claim ? "DEFAULT" : "ATTACK_ONLY") : (claim ? "HOLD" : "STAY"));
+        }
+    }
+
+    private final Stance stance;
+
+    public MobilizePolicy() {
+        this(Stance.DEFAULT);
+    }
+
+    public MobilizePolicy(Stance stance) {
+        this.stance = stance;
+    }
+
     @Override
     public Optional<Decision> decide(Situation s) {
         if (s.cluster() == ai.brain.router.Cluster.DEFEND_MOVE_UNITS) {
@@ -59,12 +89,18 @@ public final class MobilizePolicy implements Policy {
         double targetScore = Double.NEGATIVE_INFINITY;
         int force = movable.size();
         for (int a = 0; a < b.areaCount(planet); a++) {
+            if (!stance.attackAllowed()) {
+                break;
+            }
             int enemies = b.enemyUnitsIn(planet, a).size();
             if (enemies == 0) {
                 continue;
             }
+            if (stance.attackArea().isPresent() && stance.attackArea().get() != a) {
+                continue;
+            }
             int already = b.unitsOf(b.me(), planet, a).size();
-            if (already + force < enemies + s.profile().temperament().attackMargin()) {
+            if (stance.attackArea().isEmpty() && already + force < enemies + s.profile().temperament().attackMargin()) {
                 continue;
             }
             double score = b.areaValue(planet, a) + (b.baseIn(planet, a).isPresent() ? 4 : 0) - enemies;
@@ -90,7 +126,7 @@ public final class MobilizePolicy implements Policy {
         // 2. Claim: an empty area of value we do not yet hold, one unit each.
         int claim = -1;
         double claimScore = 0;
-        for (int a = 0; a < b.areaCount(planet); a++) {
+        for (int a = 0; stance.claim() && a < b.areaCount(planet); a++) {
             if (!b.isEmpty(planet, a)) {
                 continue;
             }

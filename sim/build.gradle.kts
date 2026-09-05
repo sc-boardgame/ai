@@ -10,6 +10,7 @@ application {
 dependencies {
     implementation(project(":brain"))
     implementation(project(":playbook"))
+    implementation(project(":tactician"))
     implementation("sc-boardgame:engine")
     implementation("org.pcollections:pcollections:4.0.2")
     testImplementation(testFixtures(project(":brain")))

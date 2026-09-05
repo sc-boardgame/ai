@@ -30,8 +30,9 @@ Modules and the direction of dependencies:
 |---|---|---|
 | `brain` | seat model, router, reflex policies, profiles, playbook-facing planner interface, threat map, evaluator, board helpers and text rendering, decision journal, wire codec | `rulesEngine` (included build), PCollections, Jackson |
 | `playbook` | named plays as data, play grounding, the play-driven order planner | `brain` |
-| `sim` | the arena, random baseline, ladder, CLI | `brain`, `playbook` |
-| `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `main` | `brain`, `playbook`, `sim` |
+| `tactician` | the determinizer, rollouts on the embedded engine, the tactical bot | `brain`, `playbook` |
+| `sim` | the arena, random baseline, ladder, CLI | `brain`, `playbook`, `tactician` |
+| `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `main` | `brain`, `playbook`, `tactician`, `sim` |
 | `wire-contract` | tests only: the brain's codec against the server's, and an end-to-end game against the real server | `brain`, `brain-app`, `server` (included build) |
 
 `settings.gradle.kts` finds `rulesEngine` (and, for `wire-contract`, `server`) as sibling
@@ -134,6 +135,39 @@ traced to the play it serves and the next placement knows which plays are half d
   garrison, exposure, development, hand quality, Special Victory progress, and a paranoia term
   subtracting the best opponent's score. `Weights.DEFAULT` is the untuned vector.
 
+## 7a. The tactician (`ai.tactician`)
+
+**`Determinizer.sample(view, catalog, memory, seed)`** turns a redacted view into one full
+`GameState` the engine can run, filling every hidden field consistently with what the view shows:
+
+| Hidden field | How it is filled |
+|---|---|
+| opponents' hands, every draw pile | from the faction's card pool (base-game or Brood War availability) minus the cards visible elsewhere (technology deck, discard, play area, own hand, cards face-up in the battle), shuffled; exactly `handSizes`/`combatCardDrawPileSizes` cards each |
+| face-down orders | our own from `SeatMemory`; each opponent's drawn from his printed token supply minus what he revealed this round, with a prior by planet context (base: Build-heavy; units only: Mobilize-heavy; adjacent only: Mobilize); the revealed order (public on the Execution frame, its planet on the Build/Mobilize/Research/Battle frame or from memory) keeps its exact id, and indices follow the engine's `placedCount` semantics |
+| the Event deck and others' drawn cards | the unseen event cards stacked by stage and shuffled within a stage; `drawnEventCardCounts` cards go to their holders first (`Revealed` once Step 8 has begun, `DrawnUnread` before), then `eventDeckSize` cards form the deck |
+| opponents' face-down battle cards | a standard from the opponent's sampled cards for every skirmish the view blanked once that side has placed (`BTL-BG-070`: the attacker first) |
+| pending Leadership commitments | a card of that faction and stage the player could still choose |
+| `rng` | `Rng.seeded(fresh seed)` |
+
+Redacting the sample for the viewer gives the original view back, and the engine offers the viewer
+exactly the same commands from the sample as from the true state — both are tested at Planning,
+Execution, Build, Battle and Regrouping positions and under Brood War.
+
+**`Rollout.play(start, me, bots, memories, horizon, stepCap)`** plays a sampled state forward with
+a bot per seat until a `Horizon` (`orderResolved(order)`: the frames resolving that order have
+popped; `roundEnd()`: the next Planning phase began), then returns the evaluator's score for `me`.
+A refused command falls back to the first offered one; an engine exception or a stall marks the
+playout incomplete so the caller discards it.
+
+**`TacticalBot`** is the Medium tier: a `ReflexBot` whose Move Units step is chosen by search. When
+a Mobilize order opens, the candidate stances — the reflex default, `HOLD` (claim only), `STAY`
+(move nothing) and an all-in `ATTACK(area)` for every enemy area on the planet — are each played out
+over `Budget.samples` determinizations to the order's resolution (battle included), and the stance
+with the best mean score (the lower quartile for a defensive temperament) is committed to for the
+rest of the order; its decisions carry the provider `tactician.mobilize[<stance>]`. Every other
+decision is the reflex layer's. Deterministic given the game seed. `Budget.MEDIUM` is 6 samples and
+a 160-step cap, which keeps a two-player game under a second in process.
+
 ## 8. The arena (`ai.sim`)
 
 `Arena.play(config, factories)` builds a game with `GameState.newGame`, then loops: for each seat,
@@ -149,12 +183,12 @@ full decision journal.
 `Ladder.run(a, b, games, firstSeed, broodWar, players)` plays consecutive seeds with the two
 factories alternating seat one and aggregates wins, stalls, engine errors, rejections and averages.
 `RandomBot` is the baseline; `ReflexFactory` builds `ReflexBot`s with the playbook planner and a
-fixed or per-game sampled profile.
+fixed or per-game sampled profile; `TacticalFactory` builds `TacticalBot`s.
 
 ```
 ./gradlew :sim:installDist
 sim/build/install/sim/bin/sim [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board]
-   a, b ∈ random | reflex | easy | reflex:<DOCTRINE>[:<TEMPERAMENT>]
+   a, b ∈ random | reflex | easy | tactical | tactical:<samples> | reflex:<DOCTRINE>[:<TEMPERAMENT>]
 ```
 
 `--games` prints one line per game, `--journal` every decision, `--stalls` the stall frames, and
@@ -206,6 +240,7 @@ tests); `JsonLinesJournal` writes one JSON object per line:
 |---|---|
 | `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed; timing fit |
+| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; the aggregation rule |
 | `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |
 
@@ -219,6 +254,12 @@ Two-player base game, reflex (default profile) against random, 60 consecutive se
 finished games, zero rejections, about 10 conquest points on average at the end. Games last
 3–5 rounds because a two-player Event deck reaches its second "The End Draws Near" card or Stage III
 quickly. A game takes about 0.4 s in process.
+
+Tactical (6 samples) against reflex, 30 seeds: 14 wins to 16, zero rejections, about 0.9 s per game.
+The search almost always confirms the reflex default stance and occasionally holds instead of
+attacking; with only the Move Units stance searched and an untuned evaluator it does not yet beat
+the reflex bot. The battle search (card placement) and the evaluator tuning loop are the next
+milestones' work.
 
 ## 14. Engine gaps the arena meets
 
