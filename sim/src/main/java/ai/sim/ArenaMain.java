@@ -110,7 +110,9 @@ public final class ArenaMain {
             String[] parts = spec.substring("tactical:".length()).split(":");
             int samples = Integer.parseInt(parts[0]);
             int battleSamples = parts.length > 1 ? Integer.parseInt(parts[1]) : 4;
-            return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, new ai.tactician.TacticalBot.Budget(samples, 200, 5, battleSamples));
+            int planningSamples = parts.length > 2 ? Integer.parseInt(parts[2]) : 2;
+            return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT,
+                    new ai.tactician.TacticalBot.Budget(samples, 200, 5, battleSamples, 3, planningSamples));
         }
         if (spec.startsWith("reflex:")) {
             String[] parts = spec.split(":");

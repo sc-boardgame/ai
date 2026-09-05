@@ -3,6 +3,10 @@ package ai.tactician;
 import ai.brain.board.Board;
 import ai.brain.eval.Evaluator;
 import ai.brain.plan.OrderPlanner;
+import ai.brain.plan.RankedPlacement;
+import ai.brain.reflex.Situation;
+import engine.command.Command;
+import java.util.Comparator;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.profile.Temperament;
 import ai.brain.reflex.ReflexBot;
@@ -46,13 +50,17 @@ public final class TacticalBot implements Bot {
      * candidates × {@code battleSamples} determinizations per battle decision, and the playout
      * step cap. {@code battleSamples} 0 leaves battles to the reflex heuristics.
      */
-    public record Budget(int samples, int stepCap, int battleTopK, int battleSamples) {
-        public static final Budget MEDIUM = new Budget(6, 160, 5, 4);
-        public static final Budget HARD = new Budget(16, 240, 8, 12);
-        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0);
+    public record Budget(int samples, int stepCap, int battleTopK, int battleSamples, int planningTopK, int planningSamples) {
+        public static final Budget MEDIUM = new Budget(6, 160, 5, 4, 3, 2);
+        public static final Budget HARD = new Budget(16, 240, 8, 12, 4, 6);
+        public static final Budget REFLEX_BATTLES = new Budget(6, 160, 0, 0, 0, 0);
 
         public Budget(int samples, int stepCap) {
-            this(samples, stepCap, 5, 4);
+            this(samples, stepCap, 5, 4, 3, 2);
+        }
+
+        public Budget(int samples, int stepCap, int battleTopK, int battleSamples) {
+            this(samples, stepCap, battleTopK, battleSamples, 3, 2);
         }
     }
 
@@ -68,6 +76,7 @@ public final class TacticalBot implements Bot {
     private final Map<OrderId, MobilizePolicy.Stance> committed = new HashMap<>();
     private final Map<MobilizePolicy.Stance, ReflexBot> byStance = new HashMap<>();
     private final BattleSearch battles;
+    private final Search search;
 
     public TacticalBot(PlayerId seat, Catalog catalog, PolicyProfile profile, long gameSeed, Budget budget) {
         this(seat, catalog, profile, gameSeed, new PlaybookOrderPlanner(), budget);
@@ -83,7 +92,7 @@ public final class TacticalBot implements Bot {
         this.engine = new EngineImpl(catalog);
         this.rollout = new Rollout(engine, catalog, new Evaluator());
         this.reflex = new ReflexBot(seat, catalog, profile, gameSeed, planner);
-        Search search = new Search(engine, catalog, rollout, seat, profile, gameSeed, planner, reflex);
+        this.search = new Search(engine, catalog, rollout, seat, profile, gameSeed, planner, reflex);
         this.battles = budget.battleSamples() > 0
                 ? new BattleSearch(catalog, search, budget.battleTopK(), budget.battleSamples(), budget.stepCap()) : null;
     }
@@ -100,6 +109,9 @@ public final class TacticalBot implements Bot {
             Decision reflexAnswer = reflex.decide(input, memory);
             return battles.decide(context.cluster(), input, memory, reflexAnswer).orElse(reflexAnswer);
         }
+        if (context.cluster() == Cluster.PLANNING_PLACE_ORDER && budget.planningSamples() > 0) {
+            return planPlacement(context, input, memory);
+        }
         if (context.cluster() != Cluster.MOBILIZE_MOVE_UNITS) {
             return reflex.decide(input, memory);
         }
@@ -115,6 +127,40 @@ public final class TacticalBot implements Bot {
         }
         Decision d = withStance(stance).decide(input, memory);
         return new Decision(d.command(), d.cluster(), "tactician.mobilize[" + stance + "]", d.candidates(), d.playInstance());
+    }
+
+    /**
+     * The Planning-phase simulation of docs/architecture.md §6.6: the planner's top placements are
+     * each played to the next Planning phase over determinizations — opponents' remaining
+     * placements come from their reflex bots on the sampled state — and scored at Regrouping.
+     */
+    private Decision planPlacement(DecisionContext context, SeatInput input, SeatMemory memory) {
+        List<Command.PlaceOrder> offered = input.legal().stream()
+                .filter(Command.PlaceOrder.class::isInstance).map(Command.PlaceOrder.class::cast).toList();
+        Situation situation = new Situation(context, input, memory, new Board(input.view(), catalog), profile,
+                DecisionRng.of(gameSeed, seat, input.seq()));
+        List<RankedPlacement> ranked = new ArrayList<>(planner.rank(situation, offered));
+        ranked.sort(Comparator.comparingDouble((RankedPlacement r) -> -r.score()));
+        if (ranked.size() < 2) {
+            return reflex.decide(input, memory);
+        }
+        List<RankedPlacement> top = ranked.subList(0, Math.min(budget.planningTopK(), ranked.size()));
+        List<Command> candidates = top.stream().map(r -> (Command) r.command()).toList();
+        List<Candidate> scored = search.evaluate(input, memory, candidates, Rollout.Horizon.roundEnd(),
+                budget.planningSamples(), Math.max(budget.stepCap(), 220));
+        Candidate best = null;
+        for (Candidate c : scored) {
+            if (!Double.isNaN(c.score()) && (best == null || c.score() > best.score() + 1e-9)) {
+                best = c;
+            }
+        }
+        if (best == null) {
+            return reflex.decide(input, memory);
+        }
+        Command chosen = best.command();
+        Optional<String> instance = top.stream().filter(r -> r.command().equals(chosen)).findFirst()
+                .flatMap(RankedPlacement::playInstance);
+        return new Decision(chosen, Cluster.PLANNING_PLACE_ORDER, "tactician.planning", scored, instance);
     }
 
     private static boolean isBattleChoice(Cluster cluster) {
