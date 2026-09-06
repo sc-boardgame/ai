@@ -9,6 +9,7 @@ import engine.catalog.ResourceCardDef;
 import engine.catalog.UnitDef;
 import engine.query.OrderPlacementQuery;
 import engine.query.RegroupingQuery;
+import engine.query.SpecialOrderQuery;
 import engine.query.UnitDefQuery;
 import engine.query.UnitQuery;
 import engine.state.Base;
@@ -141,15 +142,48 @@ public final class Board {
         return OrderPlacementQuery.hasFriendlyPresence(state(), player, planet);
     }
 
+    // --- Brood War's Special Order Pool (SPO-BW-035 / SPO-BW-037) --------------------------------
+
+    /**
+     * {@code RuleId.SPO_BW_037}: whether {@code player} controls a strategic (gold hexagon) area of
+     * {@code planet}. Every order he executes there is treated as special, and a gold token
+     * executed there never enters his Special Order Pool.
+     */
+    public boolean controlsStrategicAreaOn(PlayerId player, PlanetId planet) {
+        return SpecialOrderQuery.controlsStrategicAreaOn(state(), catalog, player, planet);
+    }
+
+    /**
+     * {@code RuleId.SPO_BW_035}: how many special orders we may still execute before our Special
+     * Order Pool is full — R&D modules plus controlled strategic areas, less the tokens already in
+     * the pool. Zero means every gold token we reveal this round can only be traded for an Event
+     * card ({@code EXEC-BG-050}), so placing one is a wasted order.
+     */
+    public int specialOrderPoolRoom() {
+        return SpecialOrderQuery.poolCapacity(state(), catalog, me()) - SpecialOrderQuery.poolSize(state(), me());
+    }
+
+    /**
+     * What controlling a strategic area is worth: {@code SPO-BW-037} promotes every order its
+     * holder executes on that planet to a special one and exempts it from the Special Order Pool,
+     * and {@code SPO-BW-035} counts it as a permanent pool slot galaxy-wide. Below a conquest
+     * point, which pays toward the score that actually ends the game.
+     */
+    public static final int STRATEGIC_AREA_VALUE = 6;
+
     /**
      * A cheap static worth of an area. Conquest points dominate: a controlled conquest area pays
      * every Regrouping ({@code REGR-BG-110}) toward the only score that ends the game
-     * ({@code WIN-BG-020}), while a resource area only raises what a Build can spend.
+     * ({@code WIN-BG-020}), while a resource area only raises what a Build can spend. Brood War's
+     * three strategic areas print neither — {@code bw_planets.csv} gives Erebus Station 1, Gehenna
+     * Station 0 and Hydrax 3 no conquest point and no resource — so without
+     * {@link #STRATEGIC_AREA_VALUE} they score zero and the bot would never move a unit onto one.
      */
     public int areaValue(PlanetId planet, int areaIndex) {
         AreaDef def = area(planet, areaIndex);
         int resources = resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
-        return def.conquestPoints() * 8 + resources;
+        int strategic = broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0;
+        return def.conquestPoints() * 8 + resources + strategic;
     }
 
     public int planetValue(PlanetId planet) {

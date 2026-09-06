@@ -87,9 +87,9 @@ sets one temperature per decision family.
 |---|---|
 | `SetupPolicy` | faction (uniform), Leadership card (strength; the Special Victory card under a Special-Victory doctrine), planet placement (planet worth, away from enemy bases), base placement (place now only if the planet in hand is not better; best area by worth and unit limit), z-axis route (reach from home, no road for enemies), starting forces (cover valuable areas, keep the base garrisoned, transport toward the best neighbour), installation area |
 | `PlanningPolicy` | delegates `PlaceOrder` to the `OrderPlanner` (§6) and labels the decision with the play instance |
-| `ExecutionPolicy` | which own top-of-stack order to reveal (type known from memory), execute vs. Event-card option (a Build with no workers takes the card) |
+| `ExecutionPolicy` | which own top-of-stack order to reveal (type known from memory; a gold token the Special Order Pool has no room for is revealed last, since it can only be traded for a card), execute vs. Event-card option (a Build with no workers takes the card) |
 | `BuildPolicy` | units first by strength and targeting coverage into safe areas, workers up to what the Resource cards can employ, a transport toward areas worth taking, a building before a module, the base where the most units stand; every loop is bounded by the engine or by a target each purchase moves toward |
-| `MobilizePolicy` | attack the enemy area the temperament's margin allows (up to the limit + 2), otherwise claim empty valuable areas one unit at a time, keep a garrison, pass; recomputed from the view each call so `movedThisOrder` makes it converge |
+| `MobilizePolicy` | attack the enemy area the temperament's margin allows (up to the limit + 2), otherwise claim the empty areas one unit at a time — most valuable first, skipping any none of the movable units may enter — keep a garrison, pass; recomputed from the view each call so `movedThisOrder` makes it converge |
 | `ResearchPolicy` | always draw the Combat cards; buy the priciest affordable technology with the most copies; special capability: the extra Event card |
 | `BattlePolicy` | guard token if offered; pair where we can target and they cannot; support the weakest skirmish it can help; best matching standard card to the skirmish with the most at stake, deck play when the hand is weak, reinforcement only where its icon applies; casualty choices lose the cheapest own unit and take the strongest enemy; retreat to base, then own units, then room |
 | `RegroupingPolicy` | Event card by printed-effect worth and resolution fit (units onto base planets, depletion onto opponents); discard composed as the weakest cards down to the hand limit |
@@ -116,6 +116,22 @@ An `OrderPlanner` ranks the offered `PlaceOrder`s for one placement and returns
   highest-priority feasible plays under the doctrine. A step's score is scaled by how well the
   current cycle fits its timing (`EARLY` in cycles 1–2, `LATE` in 3–4).
 
+The Planning-phase search (§7a) takes the planner's ranking one placement per (type, planet), the
+variant the planner ranked higher: the ordinary and the gold token for the same order are the same
+placement as far as a rollout is concerned, whether the gold flag is worth spending is a rules
+question the budget below has already answered, and collapsing the pair keeps a near-duplicate out
+of the few top-K slots.
+
+`SpecialOrderBudget` (brain) is what both planners know about gold (special) order tokens. Under
+the base game the engine gates the placement itself on the R&D modules built, so an offered gold
+token is always usable and the flag is a small plus. Under Brood War any number may be *placed* but
+one may be *executed* only while the Special Order Pool has room — R&D modules plus the strategic
+areas controlled, less the tokens already in the pool and the gold tokens already placed this round
+that will claim a slot. A gold token beyond that budget scores as a wasted order: revealing it can
+do nothing but draw an Event card. On a planet where a strategic area is already held the gold flag
+buys nothing either, because every token executed there is treated as special anyway. Nobody owns
+an R&D module in the opening round, so without this budget every gold token placed then is dead.
+
 A `Play` is data: a name, the order pattern (`OrderSpec`: type, target or source planet, timing,
 which later order it must stay below), and the rule ids it relies on. The base-game playbook:
 `EXPAND_FOUND_BASE` (Build early, Mobilize late on the same planet), `FOUND_BASE`, `CLAIM_AREAS`,
@@ -128,8 +144,11 @@ traced to the play it serves and the next placement knows which plays are half d
 - **`Board`** wraps a view plus the catalog: units by area and controller, bases, transports and
   routes, adjacency, control, order legality, area and planet worth. Rule predicates delegate to
   the engine's own `engine.query` classes. Area worth weights conquest points far above resource
-  capacity. **`BoardText`** renders the board as text (per planet: areas, units by owner, bases,
-  the order stack; per player: conquest points, workers, hand size, bases, transports).
+  capacity, and gives Brood War's strategic areas — which print neither — a worth of their own, so
+  the bot will move onto one and open its Special Order Pool. It also answers the pool's own
+  questions: its remaining room, and whether a strategic area is held on a given planet.
+  **`BoardText`** renders the board as text (per planet: areas, units by owner, bases, the order
+  stack; per player: conquest points, workers, hand size, bases, transports).
 - **`ThreatMap.forPlayer`** — for each planet, the enemy force (strength and count) that can reach
   it this round: units on the planet plus units on adjacent planets whose owner has a transport on
   a connecting route.
@@ -215,7 +234,7 @@ resolution, and the most-visited root action chosen.
 | Move Units stance (reflex default, `HOLD`, `STAY`, all-in `ATTACK(area)`), committed per order | stance rollouts over `Budget.samples` determinizations to the order's resolution | `tactician.mobilize[<stance>]` |
 | the four battle clusters | `BattleSearch` (`battleTopK` × `battleSamples`) | `tactician.battle` |
 | card placement at the Commander budget | `CardPlacementIsmcts` (`ismctsIterations`) | `tactician.ismcts` |
-| Planning placements | the planner's top `planningTopK` placements played to the next Planning phase over `planningSamples` determinizations (opponents' remaining placements by their reflex bots), scored at Regrouping | `tactician.planning` |
+| Planning placements | the planner's top `planningTopK` placements — one per (type, planet), the variant the planner ranked higher — played to the next Planning phase over `planningSamples` determinizations (opponents' remaining placements by their reflex bots), scored at Regrouping | `tactician.planning` |
 | Build and Research purchases | the reflex heuristics' top `shoppingTopK` purchases, the reflex answer and the pass, played to the order's resolution over `shoppingSamples` determinizations; the winner is bought with a composed payment | `tactician.shopping` |
 
 Every other decision is the reflex layer's. Deterministic given the game seed. `Budget.MEDIUM`
@@ -479,13 +498,13 @@ over `HttpStrategistClient` for `SC_TIER=hard`.
 
 | Where | What |
 |---|---|
-| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
+| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; area worth (a strategic area is worth more than nothing under Brood War, nothing but the printed value under the base game); the Special Order Pool budget (base game, an opening Brood War round, one R&D module spent by one gold token, a held strategic area) and the ordinary token outranking a dead gold one; reveal order sinking an unexecutable gold token; the arrival property — a Mobilize onto an empty planet never passes while it can still land a unit; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
 | `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
-| `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed; timing fit |
+| `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed, as ordinary tokens while the Special Order Pool has no room; timing fit |
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, unknown plays, bad area indices and malformed contingencies; the assumptions rule |
 | `strategist` | the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close); every trigger kind; the surprise detectors and contingency subtraction; the §5.11 worked example as a position test |
 | `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, 204 on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
-| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; the aggregation rule |
+| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
 | `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays; Hard without a strategist plays rejection-free; a recorded strategist replays the identical Hard game |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |
 
@@ -510,10 +529,13 @@ Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
 
 - Base game: a stall at `RegroupingFrame[step=PLAY_EVENT_CARDS]` with nothing pending, in a few
   percent of seeds (architecture Appendix B-2).
-- Brood War: every game stalls at the Stage III Leadership choice (`pendingLeadershipChoice
-  stage=III`, no `ChooseLeadershipCard` offered) — Stage III cards are a later engine milestone
-  (Appendix B-3). Brood War games therefore never finish yet; they still run rejection-free until
-  that point.
+- Brood War, over 40 two-player reflex seeds: 16 stall at the Stage III Leadership choice
+  (`pendingLeadershipChoice stage=III`, no `ChooseLeadershipCard` offered) — Stage III cards are a
+  later engine milestone (Appendix B-3); 9 stall in Setup at
+  `SetupFrame[step=PLACE_STARTING_FORCES]` with nothing pending; 1 stalls at
+  `BattleFrame[step=RESOLVE_RETREATS, awaiting=DEFENDER]`. In every case no seat is offered a
+  command. The other 14 seeds play to a finish; the stalling ones run rejection-free up to the
+  stall.
 - `TakeEventCardOption` with an empty Event deck throws `IndexOutOfBoundsException` inside
   `ExecutionDecider.decideTakeEventCardOption` (four-player games reach it).
 

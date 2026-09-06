@@ -61,6 +61,12 @@ public final class Games {
         return GameState.newGame(TreePVector.from(List.of(P1, P2)), new Ruleset(broodWar, HashTreePSet.empty()), seed);
     }
 
+    /** Called with every decision a bot makes while a game is driven, so a test can assert on it. */
+    @FunctionalInterface
+    public interface DecisionObserver {
+        void observe(GameState state, PlayerId seat, SeatInput input, SeatMemory memory, Decision decision);
+    }
+
     /** Plays with default reflex bots until {@code stop} holds on the full state (checked before each command). */
     public static Position playUntil(long seed, boolean broodWar, Predicate<GameState> stop) {
         return playUntil(seed, broodWar, stop, Integer.MAX_VALUE);
@@ -68,6 +74,13 @@ public final class Games {
 
     /** As above, but also stops once {@code maxCommands} commands have been applied. */
     public static Position playUntil(long seed, boolean broodWar, Predicate<GameState> stop, int maxCommands) {
+        return playUntil(seed, broodWar, stop, maxCommands, (state, seat, input, memory, decision) -> {
+        });
+    }
+
+    /** As above, showing {@code observer} every decision as it is made. */
+    public static Position playUntil(long seed, boolean broodWar, Predicate<GameState> stop, int maxCommands,
+                                     DecisionObserver observer) {
         GameState state = newGame(seed, broodWar);
         Map<PlayerId, Bot> bots = new HashMap<>();
         Map<PlayerId, SeatMemory> memories = new HashMap<>();
@@ -86,7 +99,9 @@ public final class Games {
                 if (legal.isEmpty()) {
                     continue;
                 }
-                Decision d = bots.get(p).decide(new SeatInput(ENGINE.viewFor(state, p), legal, commands), memories.get(p));
+                SeatInput input = new SeatInput(ENGINE.viewFor(state, p), legal, commands);
+                Decision d = bots.get(p).decide(input, memories.get(p));
+                observer.observe(state, p, input, memories.get(p), d);
                 ReduceResult r = ENGINE.reduce(state, d.command());
                 if (!(r instanceof ReduceResult.Reduced red)) {
                     throw new IllegalStateException("refused " + d.command() + ": " + r);

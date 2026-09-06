@@ -4,6 +4,7 @@ import ai.brain.board.Board;
 import ai.brain.plan.HeuristicOrderPlanner;
 import ai.brain.plan.OrderPlanner;
 import ai.brain.plan.RankedPlacement;
+import ai.brain.plan.SpecialOrderBudget;
 import ai.brain.profile.Doctrine;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.PlacedOrder;
@@ -64,7 +65,11 @@ public final class PlaybookOrderPlanner implements OrderPlanner {
             weight *= timingFit(next.timing(), cycle);
             for (Command.PlaceOrder c : offered) {
                 if (c.type() == next.type() && c.planet().equals(next.planet())) {
-                    double score = weight * 10 + (c.special() ? 0.5 : 0);
+                    // A usable gold token is only a tiebreak between the two variants of the same
+                    // step; one the Special Order Pool has no room for is a real cost (SPO-BW-035),
+                    // because the play's step would be traded for an Event card instead of run.
+                    double gold = SpecialOrderBudget.placementAdjustment(b, memory, c);
+                    double score = weight * 10 + (gold > 0 ? 0.5 : gold);
                     if (score > best.getOrDefault(c, Double.NEGATIVE_INFINITY)) {
                         best.put(c, score);
                         bestInstance.put(c, instance.id());

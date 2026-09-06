@@ -1,6 +1,7 @@
 package ai.brain.reflex.policies;
 
 import ai.brain.board.Board;
+import ai.brain.plan.SpecialOrderBudget;
 import ai.brain.reflex.Policy;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
@@ -38,7 +39,14 @@ public final class ExecutionPolicy implements Policy {
             List<PlacedOrder> ours = s.memory().ownOrdersOn(c.planet());
             // The top-most of our tokens on that planet is the one that will be revealed.
             OrderType type = ours.isEmpty() ? OrderType.BUILD : ours.get(ours.size() - 1).type();
-            candidates.add(new Candidate(c, revealValue(b, c.planet(), type)));
+            boolean special = !ours.isEmpty() && ours.get(ours.size() - 1).special();
+            double value = revealValue(b, c.planet(), type);
+            if (special && !SpecialOrderBudget.executable(b, c.planet())) {
+                // SPO-BW-035: the pool has no room, so this token can only buy an Event card.
+                // Reveal the orders that still do something first.
+                value = Math.min(value, 0.5);
+            }
+            candidates.add(new Candidate(c, value));
         }
         if (candidates.isEmpty()) {
             return Optional.empty();
