@@ -106,9 +106,8 @@ public final class HeuristicOrderPlanner implements OrderPlanner {
                 score -= (c.type() == OrderType.BUILD && base) ? 1.5 : 4;
             }
         }
-        if (c.special()) {
-            score += 1;
-        }
+        // SPO-BW-035: a gold token the Special Order Pool has no room for cannot be executed at all.
+        score += SpecialOrderBudget.placementAdjustment(b, memory, c);
         return score;
     }
 

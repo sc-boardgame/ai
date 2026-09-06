@@ -97,6 +97,46 @@ class PlaybookTest {
         assertEquals(Optional.of(expansion.id()), top.playInstance());
     }
 
+    /**
+     * Issue ui-browser#69: under Brood War the planner reached for the gold Build and the gold
+     * Mobilize of an expansion in the opening round, where {@code SPO-BW-035}'s Special Order Pool
+     * has no room for either. Both tokens could only be traded for an Event card, so the units
+     * never arrived and no base was founded. Both steps must come out as ordinary tokens.
+     */
+    @Test
+    void broodWarExpansionUsesOrdinaryTokensWhileThePoolHasNoRoom() {
+        Games.Position pos = Games.playUntil(11, true, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        PlayerId actor = pos.whoMayAct();
+        Situation s = situation(pos, actor, pos.memories().get(actor));
+        assertEquals(0, s.board().specialOrderPoolRoom());
+        PlayInstance expansion = PlayFinder.find(s.board(), s.memory(), Temperament.BALANCED).stream()
+                .filter(p -> p.play() == Playbook.EXPAND_FOUND_BASE)
+                .max(Comparator.comparingDouble(PlayInstance::worth)).orElseThrow();
+        PlanetId target = expansion.target();
+        PlaybookOrderPlanner planner = new PlaybookOrderPlanner();
+        List<Command.PlaceOrder> offered = s.offered(Command.PlaceOrder.class);
+        assertTrue(offered.stream().anyMatch(c -> c.special() && c.planet().equals(target)),
+                "SPO-BW-025 offers the gold token even with no pool room — the planner must decline it");
+
+        // Cycle 1: the play's Build on the target, as the ordinary token.
+        RankedPlacement build = best(planner.rank(s, offered), OrderType.BUILD, target);
+        assertFalse(build.command().special(), "the expansion's Build must not spend a gold token");
+
+        // Cycle 2: with that Build placed, the play's Mobilize — also ordinary.
+        SeatMemory withBuild = s.memory().afterCommand(build.command())
+                .withPlayInstance(target, OrderType.BUILD, expansion.id());
+        Situation later = new Situation(s.context(), s.input(), withBuild, s.board(), s.profile(), s.rng());
+        RankedPlacement mobilize = best(planner.rank(later, offered), OrderType.MOBILIZE, target);
+        assertFalse(mobilize.command().special(), "the expansion's Mobilize must not spend a gold token");
+    }
+
+    /** The highest-scored placement of {@code type} on {@code planet}, gold or ordinary. */
+    private static RankedPlacement best(List<RankedPlacement> ranked, OrderType type, PlanetId planet) {
+        return ranked.stream()
+                .filter(r -> r.command().type() == type && r.command().planet().equals(planet))
+                .max(Comparator.comparingDouble(RankedPlacement::score)).orElseThrow();
+    }
+
     @Test
     void timingFitPrefersEarlyThenLate() {
         assertTrue(PlaybookOrderPlanner.timingFit(Play.Timing.EARLY, 1) > PlaybookOrderPlanner.timingFit(Play.Timing.EARLY, 4));
