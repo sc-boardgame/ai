@@ -134,18 +134,24 @@ strategist:
   # SC_TOKEN_CAP: tokens this seat may spend before it silently falls back to the scripted
   # layers for the rest of the game. `0` removes the cap.
   tokenCap: 2000000
-  # SC_MODEL_<KIND> overrides, by the strategist's own call kinds. Anything not named here keeps
-  # the adapter's default, so `{ deep: claude-opus-5 }` changes the deep call and nothing else.
+  # SC_MODEL_<KIND> and SC_EFFORT_<KIND> overrides, by the strategist's own call kinds. Anything
+  # not named here keeps the adapter's default, so `{ deep: claude-opus-5 }` changes the deep call
+  # and nothing else — the draft, the battle stance and the reflection memo stay on the cheaper
+  # models the ladder puts them on.
   models: {}
     # deep: claude-opus-5
     # draft: claude-sonnet-5
     # stance: claude-sonnet-5
     # reflection: claude-sonnet-5
+  # `none` | `low` | `medium` | `high` — the API's output_config.effort. `none` sends none at all.
+  # An effort the strategist does not know makes the container exit at start with the name in the
+  # message, rather than quietly keeping `high` and putting the difference on the bill.
+  effort: {}
+    # deep: high
   llm:
-    # The Secret holding the provider key, in this namespace. Either the per-seat one the manager
-    # mints from a key its owner typed into the web UI, or a shared one an administrator created
-    # out of band. Required when `mode: claude`; the chart refuses to render a hard seat without
-    # it rather than leaving a pod in CreateContainerConfigError.
+    # The Secret holding the provider key, in this namespace: the per-seat one the manager mints
+    # from the key its owner typed into the web UI. Required when `mode: claude`; the chart refuses
+    # to render a hard seat without it rather than leaving a pod in CreateContainerConfigError.
     existingSecret: ""
     apiKeyKey: ANTHROPIC_API_KEY
   resources:

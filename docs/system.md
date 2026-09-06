@@ -346,7 +346,10 @@ adapter. `ClaudeStrategist` sends the prompt through an injectable `ClaudeTransp
 schema as `output_config.format`, the model and effort of `ModelPolicy` per call kind (deep:
 `claude-opus-5` at high effort with adaptive thinking, 45 s, 8 K output; draft and stance:
 `claude-sonnet-5` at low effort, 8 s; reflection: `claude-haiku-4-5`, no effort or thinking;
-`SC_MODEL_<KIND>` overrides the ids), and a cache breakpoint on the static prefix. A `refusal` or
+`SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>` override the ids and the efforts, and an effort the enum
+does not know is raised by name at start rather than silently left at the default — a seat asked to
+think less and told nothing would keep spending, and the bill is the only place it would show), and
+a cache breakpoint on the static prefix. A `refusal` or
 `max_tokens` stop reason, an API or connection error, a malformed plan or one the validator rejects
 all become `NoPlan` with the reason; tokens are metered either way. `SdkTransport` is the real
 transport on `com.anthropic:anthropic-java` 2.34.0 (`AnthropicOkHttpClient.fromEnv()` reads
@@ -411,7 +414,8 @@ function; `covers(plan, planet, facts)` says whether a fired contingency answers
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model; cache reads at a tenth, cache writes at a quarter over), `_token_cap` |
 
 `Main` reads `SC_STRATEGIST_MODE` (`claude` default | `recorded` | `null`), `ANTHROPIC_API_KEY`,
-`SC_MODEL_DEEP`/`_DRAFT`/`_STANCE`/`_REFLECTION`, `SC_TOKEN_CAP` (default 400 000; 0 = none),
+`SC_MODEL_DEEP`/`_DRAFT`/`_STANCE`/`_REFLECTION` and the matching `SC_EFFORT_*`, `SC_TOKEN_CAP`
+(default 400 000; 0 = none),
 `SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
 builds the adapter chain (adapter → `BudgetedStrategist` → optional `RecordingStrategist`), a
 `ContextBuilder` over the full catalog and a `Scheduler`, and serves.
@@ -514,7 +518,8 @@ directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain
 `ai.app.Main` on `eclipse-temurin:24-jre` as UID 10001 with `-XX:+UseSerialGC
 -XX:MaxRAMPercentage=50` (a ~384 Mi heap under the chart's 768 Mi limit), `SC_HEALTH_PORT=8080`,
 `SC_JOURNAL=/journal/decisions.jsonl`; `ai-strategist` runs `ai.strategist.app.Main` on 8090
-(`SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_TOKEN_CAP`, `SC_MODEL_*`, `ANTHROPIC_API_KEY`).
+(`SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_TOKEN_CAP`, `SC_MODEL_*`, `SC_EFFORT_*`,
+`ANTHROPIC_API_KEY`).
 
 **Pipelines.** `.github/workflows/ci.yml` verifies on GitHub — the wire-manifest gate, then
 compile and the whole suite against the `.engine-ref`/`.server-ref` checkouts — and
@@ -531,7 +536,7 @@ appVersion — the images that chart deploys.
 `game-<shortId>-bot-<player>`): values `seat{gameId, player, tier, profile, seed, pacing,
 thinking}`, `game.url`, `tokens{existingSecret, seatTokensKey}`, `image{registry, brainRepository,
 strategistRepository, tag, …}`, `brain{healthPort, journalPath, resources, javaOpts}`,
-`strategist{mode, port, tokenCap, models, llm{existingSecret, apiKeyKey}, resources}`, `service`,
+`strategist{mode, port, tokenCap, models, effort, llm{existingSecret, apiKeyKey}, resources}`, `service`,
 `probes.readiness`, `networkPolicy`. It renders a `Deployment` (1 replica, `Recreate`, its own
 `app.kubernetes.io/name: sc-ai-bot` so the game's Service cannot select it), a `ServiceAccount`
 with no API token, a metrics `Service` and an egress-only `NetworkPolicy`.
@@ -550,17 +555,21 @@ seat; ingress is untouched so `/metrics` stays scrapeable.
 
 **Manager.** `game_seat` records who plays a seat and what they run: `controller` (`HUMAN|AI`),
 `tier`, `profile` (the brain's own `SC_PROFILE` text), `bot_version` (the `sc-ai-bot` chart
-version) and `llm_key_source` (`OWNER|SHARED`, never a key). An AI seat is never claimed — a CHECK,
+version) and, for a `hard` seat, `bot_model`, `bot_effort` and `bot_token_cap` — never a key, and
+no column that could hold one. An AI seat is never claimed — a CHECK,
 and `claim` only picks human rows — so claim, invite and reveal answer 409 for one.
-`POST /api/sessions` takes `seats[{controller, tier?, profile?, version?, llmApiKey?}]`, and
+`POST /api/sessions` takes `seats[{controller, tier?, profile?, version?, llmApiKey?, model?,
+effort?, tokenCap?}]`, and
 `PUT`/`DELETE /api/sessions/:id/seats/:i/bot` fill or free a seat on a game that is already
 running: one `sc-ai-bot` Application is created or deleted beside the game server, which is
 neither re-rendered nor restarted. `GET /api/bot-versions` lists the published chart versions, and
 an absent `version` resolves to the newest at create time — "the latest AI, by default", with no
-values file to edit. An owner-supplied key goes straight into `game-<shortId>-bot-<player>-llm`
-and is never stored, echoed or logged; `BOT_LLM_SECRET` names a shared fallback. Configuration:
-`BOT_CHART_NAME`, `BOT_CHART_REPO_URL`, `BOT_LLM_SECRET`, `BOT_LLM_SECRET_KEY`, `BOT_LLM_MODEL`,
-`BOT_LLM_TOKEN_CAP`.
+values file to edit. A `hard` seat carries its own planner
+settings — the owner's API key, and optionally the deep call's model, effort and token budget —
+chosen in a submenu beside the difficulty. **The key is the owner's and there is no other**: the
+manager writes it into `game-<shortId>-bot-<player>-llm` and it is never stored, echoed or logged.
+Configuration is therefore just `BOT_CHART_NAME` and `BOT_CHART_REPO_URL`; a deployment-wide
+credential is refused by the manager chart's own schema.
 
 **Metrics** (`ai.app.Metrics`, `GET /metrics` on the health port, Prometheus text format): a
 `Journal` decorator counting every decision — `bot_decisions_total{seat,cluster,provider}`,

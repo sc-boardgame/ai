@@ -127,6 +127,12 @@
           "propertyNames": { "enum": ["deep", "draft", "stance", "reflection"] },
           "description": "SC_MODEL_<KIND> overrides, by the strategist's own call kinds."
         },
+        "effort": {
+          "type": "object",
+          "additionalProperties": { "enum": ["none", "low", "medium", "high"] },
+          "propertyNames": { "enum": ["deep", "draft", "stance", "reflection"] },
+          "description": "SC_EFFORT_<KIND> overrides — the API's output_config.effort. Checked here as well as in the container, because the container's check costs a CrashLoopBackOff to read."
+        },
         "llm": {
           "type": "object",
           "required": ["apiKeyKey"],

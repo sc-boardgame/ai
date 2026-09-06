@@ -48,23 +48,52 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
     /** The same policy with one kind's model id replaced. */
     public ModelPolicy withModel(CallKind kind, String model) {
         Call c = forKind(kind);
+        return with(kind, new Call(model, c.effort(), c.adaptiveThinking(), c.timeout(), c.maxTokens()));
+    }
+
+    /** The same policy with one kind's effort replaced. */
+    public ModelPolicy withEffort(CallKind kind, Effort effort) {
+        Call c = forKind(kind);
+        return with(kind, new Call(c.model(), effort, c.adaptiveThinking(), c.timeout(), c.maxTokens()));
+    }
+
+    private ModelPolicy with(CallKind kind, Call call) {
         Map<CallKind, Call> next = new java.util.EnumMap<>(calls);
-        next.put(kind, new Call(model, c.effort(), c.adaptiveThinking(), c.timeout(), c.maxTokens()));
+        next.put(kind, call);
         return new ModelPolicy(next);
     }
 
     /**
-     * The default policy with {@code SC_MODEL_DEEP}, {@code SC_MODEL_DRAFT}, {@code SC_MODEL_STANCE}
-     * and {@code SC_MODEL_REFLECTION} applied where set.
+     * The default policy with {@code SC_MODEL_<KIND>} and {@code SC_EFFORT_<KIND>} applied where
+     * set — {@code SC_MODEL_DEEP=claude-sonnet-5 SC_EFFORT_DEEP=low}, for instance.
+     *
+     * <p>An effort this enum does not know is a configuration mistake and is raised as one, rather
+     * than silently leaving the default: a seat asked to think less and told nothing would keep
+     * spending at {@code HIGH}, and the bill is the only place that would show it. An unknown
+     * MODEL cannot be caught here — only the provider knows which ids exist — so it is left to the
+     * first call, which fails with the provider's own message.
      */
     public static ModelPolicy fromEnv(Map<String, String> env) {
         ModelPolicy p = DEFAULT;
         for (CallKind kind : CallKind.values()) {
-            String value = env.get("SC_MODEL_" + kind.name());
-            if (value != null && !value.isBlank()) {
-                p = p.withModel(kind, value.trim());
+            String model = env.get("SC_MODEL_" + kind.name());
+            if (model != null && !model.isBlank()) {
+                p = p.withModel(kind, model.trim());
+            }
+            String effort = env.get("SC_EFFORT_" + kind.name());
+            if (effort != null && !effort.isBlank()) {
+                p = p.withEffort(kind, effortNamed(effort.trim(), kind));
             }
         }
         return p;
+    }
+
+    private static Effort effortNamed(String value, CallKind kind) {
+        try {
+            return Effort.valueOf(value.toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "SC_EFFORT_" + kind.name() + "=" + value + " is not one of " + java.util.Arrays.toString(Effort.values()), e);
+        }
     }
 }

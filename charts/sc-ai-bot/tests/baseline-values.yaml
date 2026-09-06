@@ -70,6 +70,7 @@ strategist:
   port: 8090
   tokenCap: 2000000
   models: {}
+  effort: {}
   llm:
     existingSecret: ""
     apiKeyKey: ANTHROPIC_API_KEY

@@ -1,0 +1,19 @@
+# An effort the strategist's own enum does not know. The schema must reject it.
+#
+# The container checks this too, and raises it by name — but a container's check costs a
+# CrashLoopBackOff to read, and by then the seat has been "starting" for a minute. The failure it
+# prevents is quiet either way: a seat asked to think less, told nothing, and still spending at
+# `high`, where the bill is the only place it shows.
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player2
+  tier: hard
+game:
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+tokens:
+  existingSecret: game-9f3c1a2b-tokens
+strategist:
+  llm:
+    existingSecret: game-9f3c1a2b-bot-player2-llm
+  effort:
+    deep: maximum

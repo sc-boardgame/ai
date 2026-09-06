@@ -33,12 +33,16 @@ tokens:
 strategist:
   llm:
     # Minted by the manager from the key its owner typed in, for this seat only, and deleted with
-    # the seat. A deployment using a shared administrator-created Secret names that one instead.
+    # the seat. It is the ONLY way a key reaches a bot: there is no shared, operator-configured
+    # Secret any more, so a hard seat without a key is refused rather than run on somebody else's.
     existingSecret: game-9f3c1a2b-bot-player2-llm
-    # Sent even though the chart defaults it: the MANAGER is the authority on the key's name,
-    # because it writes the per-seat Secret itself and an operator naming a shared one sets
-    # BOT_LLM_SECRET_KEY there rather than editing this chart.
+    # Sent even though the chart defaults it: the manager writes that Secret itself, so it is the
+    # authority on the key's name and the two cannot drift.
     apiKeyKey: ANTHROPIC_API_KEY
+  # Only the deep call, and only because this seat's owner chose one. A seat left on the
+  # strategist's own ladder sends neither key, so the adapter's defaults apply.
   models:
-    deep: claude-opus-5
-  tokenCap: 2000000
+    deep: claude-sonnet-5
+  effort:
+    deep: medium
+  tokenCap: 500000

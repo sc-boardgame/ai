@@ -181,6 +181,10 @@ spec:
             - name: SC_MODEL_{{ $kind | upper }}
               value: {{ $model | quote }}
             {{- end }}
+            {{- range $kind, $effort := .Values.strategist.effort }}
+            - name: SC_EFFORT_{{ $kind | upper }}
+              value: {{ $effort | quote }}
+            {{- end }}
             {{- if eq .Values.strategist.mode "claude" }}
             - name: ANTHROPIC_API_KEY
               # Never a value, always a reference: the key belongs to the Secret the manager wrote

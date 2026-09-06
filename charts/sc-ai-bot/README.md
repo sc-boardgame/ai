@@ -35,6 +35,8 @@ thing to bury inside another release for three concrete reasons:
 | `game.url` | the game server's in-cluster Service → `SC_BASE` |
 | `tokens.existingSecret` | the game's token Secret; the packed `seatTokens` key → `SCBG_SEAT_TOKENS` |
 | `strategist.llm.existingSecret` | the Secret holding `ANTHROPIC_API_KEY`, for a `hard` seat |
+| `strategist.models` / `.effort` | `SC_MODEL_<KIND>` / `SC_EFFORT_<KIND>`, per call kind |
+| `strategist.tokenCap` | `SC_TOKEN_CAP` — what this seat may spend on planning, whole game |
 | `image.tag` | empty ⇒ `.Chart.AppVersion`. **The manager never sets it.** |
 
 Everything else has a working default. `values.schema.json` rejects the mistakes that would
@@ -56,8 +58,22 @@ degradation: the strategist answers "no plan" and the seat falls back to its tac
 
 `strategist.llm.apiKey` is refused by the schema. Chart values travel into the Argo CD
 `Application`'s `spec`, come back out of `helm get values`, and appear in anything that echoes
-either; only a Secret **name** belongs here. The manager writes an owner's key straight into
-`game-<shortId>-bot-<player>-llm` and passes that name.
+either; only a Secret **name** belongs here. The manager writes the seat owner's key straight into
+`game-<shortId>-bot-<player>-llm` and passes that name — there is no shared, operator-provided
+credential anywhere in the system.
+
+### `models` and `effort` are per call kind, and usually name only `deep`
+
+The strategist makes four kinds of call and the ladder puts each on a different model: the round
+plan on Opus at high effort, the quick draft and the battle stance on Sonnet at low, the
+end-of-round memo on Haiku with no effort at all. A seat that names `{ deep: … }` changes the plan
+it acts on and leaves the rest where they are, which is what the manager emits and what somebody
+choosing a cheaper planner in a UI actually means.
+
+A kind that is not named sends no override, so the seat follows the ladder — and keeps following it
+when the ladder moves. An effort the strategist's own enum does not know is rejected here *and* in
+the container; the container's check costs a CrashLoopBackOff to read, which is why the schema has
+one too.
 
 ### Why the seat token is one packed key
 

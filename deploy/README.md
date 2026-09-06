@@ -27,7 +27,7 @@ takes the Deployment with it. Deleting the game deletes all of them.
 | Image | Built from | Main class | Port | Environment |
 |---|---|---|---|---|
 | `registry.example.com/sc-boardgame/ai-brain` | [`brain-app/Dockerfile`](../brain-app/Dockerfile) | `ai.app.Main` | 8080 (`/healthz`, `/metrics`) | `SC_BASE`, `SC_SEAT`, `SC_GAME_ID`, `SCBG_SEAT_TOKENS` (or `SC_TOKEN`), `SC_TIER`, `SC_PROFILE`, `SC_SEED`, `SC_PACING`, `SC_THINKING`, `SC_JOURNAL`, `SC_HEALTH_PORT`, `SC_STRATEGIST_URL`, `JAVA_OPTS` |
-| `registry.example.com/sc-boardgame/ai-strategist` | [`strategist-app/Dockerfile`](../strategist-app/Dockerfile) | `ai.strategist.app.Main` | 8090 (`/v1/*`, `/healthz`, `/metrics`) | `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_SEAT`, `SC_GAME_ID`, `SC_TOKEN_CAP`, `SC_MODEL_DEEP` … `SC_MODEL_REFLECTION`, `ANTHROPIC_API_KEY` |
+| `registry.example.com/sc-boardgame/ai-strategist` | [`strategist-app/Dockerfile`](../strategist-app/Dockerfile) | `ai.strategist.app.Main` | 8090 (`/v1/*`, `/healthz`, `/metrics`) | `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_SEAT`, `SC_GAME_ID`, `SC_TOKEN_CAP`, `SC_MODEL_<KIND>`, `SC_EFFORT_<KIND>`, `ANTHROPIC_API_KEY` |
 
 Both are multi-stage builds of the Gradle `installDist` output onto `eclipse-temurin:24-jre`,
 running as UID 10001 with a root-owned, world-readable install tree (so OpenShift's arbitrary UID
@@ -87,31 +87,37 @@ Two things are worth repeating here because they decide what an operator has to 
 
 * **Only the `hard` tier runs the strategist**, so only a `hard` seat needs a provider key.
   `commander` is a deeper search at the same cost as `medium`.
-* **The key is never a chart value.** The chart names a Secret; the manager either mints
-  `game-<shortId>-bot-<player>-llm` from a key the owner typed into the web UI, or points at the
-  shared one an administrator created.
+* **The key is never a chart value, and never yours.** The chart names a Secret; the manager mints
+  `game-<shortId>-bot-<player>-llm` from the key the seat's owner typed into the web UI. There is
+  no shared, operator-provided credential — deliberately, so that one key never ends up behind
+  every bot in the fleet.
 
 ## From the web UI
 
-The owner of a game fills a seat with a bot and chooses three things: the **difficulty**, the **AI
-version** (an `ai` release tag; the newest published by default) and, for a `hard` seat, optionally
-their **own LLM key**. That is the whole interface — everything else is a chart default.
+The owner of a game fills a seat with a bot and chooses the **difficulty** and the **AI version**
+(an `ai` release tag; the newest published by default). A `hard` seat opens a planner submenu:
+their **own API key** — required, there is no other — plus the **model** and the **effort** for the
+round plan, and a **token budget** for the whole game. Everything else is a chart default.
 
-The manager writes the seat row, then creates the seat's Secret (if a key was typed) and its
-`Application`. It refuses before writing anything if the registry publishes no `sc-ai-bot` chart,
-or if a `hard` seat has neither a typed key nor a shared one; if the platform call fails afterwards
-the row goes back to `HUMAN` and the failure is audited, because a seat the database calls AI while
-nothing plays it is a game that waits forever.
+Model and effort reach the container as `SC_MODEL_DEEP` and `SC_EFFORT_DEEP`, and touch the round
+plan alone; the draft, the battle stance and the reflection memo stay on the cheaper models the
+ladder puts them on. Left alone, neither is sent at all, so the seat follows the ladder as it moves.
+The budget is `SC_TOKEN_CAP`: spending it out drops the seat back to its tactical layers for the
+rest of the game rather than stopping it.
+
+The manager writes the seat row, then creates the seat's Secret and its `Application`. It refuses
+before writing anything if the registry publishes no `sc-ai-bot` chart (503) or if the request
+describes a bot that cannot exist — a `hard` seat with no key, or planner settings on a tier with
+no planner (422). If the platform call fails afterwards the row goes back to `HUMAN` and the
+failure is audited, because a seat the database calls AI while nothing plays it is a game that
+waits forever.
 
 ## Cluster prerequisites
 
 1. **The images and the chart in Harbor** — a tag, per *Releasing* above.
-2. **A shared LLM Secret, optionally**, in the games namespace. Without it every `hard` seat must
-   bring its own key, which is a supported way to run:
-   ```sh
-   oc -n sc-games create secret generic ai-player-llm --from-literal=ANTHROPIC_API_KEY='<key>'
-   ```
-   Then set `BOT_LLM_SECRET=ai-player-llm` on the manager.
+2. **No LLM Secret to create.** Every `hard` seat brings its own key, and the manager mints and
+   deletes that seat's Secret itself. There is nothing for an operator to provision, and nothing
+   to rotate.
 3. **The manager's RBAC**: it already creates and deletes `Application`s and Secrets in these two
    namespaces, which is exactly what a bot needs. Nothing new.
 4. **The quota** — below.
@@ -160,6 +166,6 @@ memory. Recheck all three after the first real games with bots, from the metrics
   container (`oc cp`); it dies with the pod.
 - A bot that keeps restarting in a game's first minute is waiting for the game server; one that
   restarts later is exiting on rejections (four in a row) or on OOM — the log says which.
-- A `hard` pod stuck in `CreateContainerConfigError` is a missing or misnamed LLM Secret. The
-  chart refuses to render without one named, so this means the Secret was deleted after the fact,
-  or `BOT_LLM_SECRET` names one that was never created.
+- A `hard` pod stuck in `CreateContainerConfigError` is a missing LLM Secret. The chart refuses to
+  render without one named, so it means the Secret was deleted after the fact — re-fill the seat,
+  and its owner will have to supply the key again, because nothing kept a copy.

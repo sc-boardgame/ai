@@ -269,9 +269,11 @@ spec:
               # `int64` before quoting: a plain YAML integer this large renders as `2e+06`
               # through Helm's float64 pipeline, and `Long.parseLong("2e+06")` is a container
               # that exits at start.
-              value: "2000000"
+              value: "500000"
             - name: SC_MODEL_DEEP
-              value: "claude-opus-5"
+              value: "claude-sonnet-5"
+            - name: SC_EFFORT_DEEP
+              value: "medium"
             - name: ANTHROPIC_API_KEY
               # Never a value, always a reference: the key belongs to the Secret the manager wrote
               # it into, and nothing puts it in a manifest, a values file or a log line.
