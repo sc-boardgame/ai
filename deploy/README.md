@@ -94,8 +94,9 @@ Two things are worth repeating here because they decide what an operator has to 
 
 ## From the web UI
 
-The owner of a game fills a seat with a bot and chooses the **difficulty** and the **AI version**
-(an `ai` release tag; the newest published by default). A `hard` seat opens a planner submenu:
+Nothing at game creation asks who will play which seat — that is not knowable then. Later, on the
+game page, the owner hands a still-free seat to a bot and chooses the **difficulty** and the **AI
+version** (an `ai` release tag; the newest published by default). A `hard` seat opens a planner submenu:
 their **own API key** — required, there is no other — plus the **model** and the **effort** for the
 round plan, and a **token budget** for the whole game. Everything else is a chart default.
 

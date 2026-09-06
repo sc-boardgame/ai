@@ -558,11 +558,10 @@ seat; ingress is untouched so `/metrics` stays scrapeable.
 version) and, for a `hard` seat, `bot_model`, `bot_effort` and `bot_token_cap` — never a key, and
 no column that could hold one. An AI seat is never claimed — a CHECK,
 and `claim` only picks human rows — so claim, invite and reveal answer 409 for one.
-`POST /api/sessions` takes `seats[{controller, tier?, profile?, version?, llmApiKey?, model?,
-effort?, tokenCap?}]`, and
-`PUT`/`DELETE /api/sessions/:id/seats/:i/bot` fill or free a seat on a game that is already
-running: one `sc-ai-bot` Application is created or deleted beside the game server, which is
-neither re-rendered nor restarted. `GET /api/bot-versions` lists the published chart versions, and
+A game is created with every seat human and free — who turns up is
+not knowable then — and `PUT`/`DELETE /api/sessions/:id/seats/:i/bot` fill or free one afterwards,
+on a game that may already be running: one `sc-ai-bot` Application is created or deleted beside the
+game server, which is neither re-rendered nor restarted. `GET /api/bot-versions` lists the published chart versions, and
 an absent `version` resolves to the newest at create time — "the latest AI, by default", with no
 values file to edit. A `hard` seat carries its own planner
 settings — the owner's API key, and optionally the deep call's model, effort and token budget —
