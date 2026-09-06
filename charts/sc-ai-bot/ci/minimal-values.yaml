@@ -1,0 +1,16 @@
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# A TEST FIXTURE. Nothing installs this file — see ci/README.md.
+#
+# The four values with no sensible default, and nothing else. Rendering this proves every other
+# value in the chart really does default to something that works — the claim the manager relies
+# on when it omits image tags, resources, probes and policies from every Application it builds.
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player3
+
+game:
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+
+tokens:
+  existingSecret: game-9f3c1a2b-tokens

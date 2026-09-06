@@ -1,0 +1,40 @@
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# A TEST FIXTURE. Nothing installs this file — see ci/README.md.
+#
+# The manager does not use values files at all: it builds these values inline in TypeScript as
+# `spec.sources[0].helm.valuesObject` on a per-seat Argo CD Application. This file MIRRORS that
+# output — `buildBotValues` in
+# manager/server/lib/provisioner/argocd/botApplication.ts — for the hardest case: a `hard` seat
+# whose owner typed an LLM key into the web UI, so the Secret named here is one the manager
+# minted for this seat alone.
+#
+# The key itself is NOT here and can never be: `values.schema.json` refuses
+# `strategist.llm.apiKey` outright, because a chart value ends up in the Application spec, in
+# `helm get values`, and in anything that echoes either.
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player2
+  tier: hard
+  # A pinned doctrine, in exactly the form the brain's SC_PROFILE reads.
+  profile: TURTLE:DEFENSIVE
+  # The GAME's seed, as a string all the way down, so a bot's choices replay with the game they
+  # were made in.
+  seed: "4242"
+
+game:
+  # The game server's in-cluster Service — never its public Route.
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+
+tokens:
+  # The same Secret the game server reads. Created by the manager before either release exists.
+  existingSecret: game-9f3c1a2b-tokens
+
+strategist:
+  llm:
+    # Minted by the manager from the key its owner typed in, for this seat only, and deleted with
+    # the seat. A deployment using a shared administrator-created Secret names that one instead.
+    existingSecret: game-9f3c1a2b-bot-player2-llm
+  models:
+    deep: claude-opus-5
+  tokenCap: 2000000

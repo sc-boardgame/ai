@@ -1,0 +1,261 @@
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+# sc-ai-bot — one release per AI SEAT.
+#
+# Not one release per game: a seat is the unit that is added, removed and versioned on its own.
+# The owner of a running game can hand seat 3 to a bot without touching seat 2's pod or the game
+# server, and two seats of one game may run two different `ai` releases.
+#
+# Defaults target the COPJO single-node OpenShift cluster (api.example.com): Harbor at
+# registry.example.com, `restricted-v2` SCC (arbitrary UID), OpenShift's CoreDNS. Everything
+# cluster-specific is a value, so the same chart renders on vanilla Kubernetes.
+#
+# THE MANAGER SETS THESE PROGRAMMATICALLY. It builds `spec.sources[0].helm.valuesObject` on an
+# Argo CD Application from its own seat rows — see manager/docs/implementation/contracts.md §7.
+# values.schema.json is what turns a mistake there into a render-time error with a message
+# instead of a pod that comes up and plays nothing.
+#
+# Anything the manager does not set must have a working default here. Only `seat.gameId`,
+# `seat.player`, `game.url` and `tokens.existingSecret` have no sensible default.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+
+nameOverride: ""
+fullnameOverride: ""
+
+# ── The seat this release plays ─────────────────────────────────────────────────────────────
+seat:
+  # The game's full uuid. Becomes the `sc-boardgame.io/game-id` label — the one selector that
+  # finds every object of one game, bots included — and the brain's SC_GAME_ID.
+  gameId: ""
+
+  # The engine PlayerId of the seat, e.g. `player2`. Load-bearing twice over: it is the seat the
+  # brain plays, and the key it looks its own bearer token up under inside the packed
+  # `seatTokens` blob. A player id that is not in that blob is a container that exits at start.
+  player: ""
+
+  # The difficulty ladder of ai/docs/architecture.md §5.9, and the brain's SC_TIER:
+  #   easy       reflex policies only, hot temperatures
+  #   medium     the tactician at its MEDIUM budget (the default)
+  #   commander  the tactician with ISMCTS card placement
+  #   hard       the tactician under an LLM strategist
+  # `hard` and `commander` are NOT interchangeable: only `hard` runs the strategist sidecar, and
+  # that is decided here rather than by a separate flag, so a hard seat cannot be rendered
+  # without its planner.
+  tier: medium
+
+  # The brain's SC_PROFILE: `random` — sampled per game and unknowable to opponents — or a pinned
+  # `DOCTRINE:TEMPERAMENT`, e.g. `TURTLE:DEFENSIVE`. Stored in exactly the form the brain reads,
+  # so nothing translates it twice.
+  profile: random
+
+  # int64 as a **string**, quoted for the same reason the game server's seed is: an unquoted
+  # integer near the int64 limit does not survive a YAML -> JSON -> YAML round trip through Argo
+  # CD's valuesObject as an exact integer. Empty = the brain derives one from the seat, which is
+  # deterministic but shared by every game — pass the game's seed to make a bot's choices replay
+  # with the game they were made in.
+  seed: ""
+
+  # SC_PACING — how long the brain waits before submitting. `brisk` (the default) keeps a bot
+  # game watchable; `off` is as fast as the engine allows and is what the arena uses.
+  pacing: brisk
+
+  # SC_THINKING, the §5.11 thinking clock — `fast` | `normal` | `deliberate`. Read only by the
+  # hard tier. Empty leaves the brain's own default.
+  thinking: ""
+
+# ── The game server this seat plays at ──────────────────────────────────────────────────────
+game:
+  # SC_BASE. **The in-cluster Service URL**, e.g.
+  # `http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070` — deliberately not the game's public
+  # Route: a bot needs no TLS, no CORS and no router hop, and the public hostname is not
+  # necessarily resolvable from inside the cluster (it points at whatever fronts it).
+  url: ""
+
+# ── Tokens ───────────────────────────────────────────────────────────────────────────────────
+# The SAME per-game Secret the game server reads, by name. The manager creates it before either
+# workload exists and deletes it after both are gone; the brain takes its own entry out of the
+# packed `player1=…,player2=…` blob. Nothing here mints a token, and no seat token is ever a
+# value in this chart.
+tokens:
+  existingSecret: ""
+  seatTokensKey: seatTokens
+
+# ── Images ───────────────────────────────────────────────────────────────────────────────────
+# Both images come out of one `ai` build, so they share a tag. Empty `tag` = `.Chart.AppVersion`,
+# which CI stamps with the images built alongside this chart — the reason the manager selects a
+# CHART version and never an image tag, and the reason a chart and its images cannot disagree.
+# A digest wins over the tag when set.
+image:
+  registry: registry.example.com
+  brainRepository: sc-boardgame/ai-brain
+  strategistRepository: sc-boardgame/ai-strategist
+  tag: ""
+  brainDigest: ""
+  strategistDigest: ""
+  pullPolicy: IfNotPresent
+
+# Pull secret for Harbor. Created out of band in the games namespace and referenced by name — no
+# secret material in a values file, and Argo CD renders with `helm template`, which cannot look
+# up an existing one.
+imagePullSecrets:
+  - name: harbor-pull
+
+# ── The brain container ──────────────────────────────────────────────────────────────────────
+brain:
+  # /healthz and /metrics. `0` disables the endpoint entirely, which also disables the readiness
+  # probe and the Service — a bot nobody can scrape, but still a bot that plays.
+  healthPort: 8080
+  # The JSON-lines decision journal, on an emptyDir that dies with the pod. Empty = no journal.
+  journalPath: /journal/decisions.jsonl
+  journalSizeLimit: 256Mi
+  # REQUESTS ARE A RESERVATION. A seat is idle between its turns and bursts into the tactician's
+  # rollouts when one is due, so the request is sized for the idle case and the limit for the
+  # burst. Keep this in step with manager/deploy/platform/namespace.yaml's ResourceQuota — that
+  # quota is sized as (seats x these numbers) and is the guard rail that fires first.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: "2"
+      memory: 768Mi
+  # The image already sets -XX:+UseSerialGC -XX:MaxRAMPercentage=50 (a ~384Mi heap against the
+  # 768Mi limit) and -XX:+ExitOnOutOfMemoryError. Override only with a reason — trimming the
+  # limit silently shrinks the heap, because the heap is derived from it.
+  javaOpts: ""
+
+# ── The strategist sidecar ───────────────────────────────────────────────────────────────────
+# Rendered if and only if `seat.tier` is `hard`. There is no `enabled` flag on purpose: a hard
+# seat without a planner is a quietly downgraded bot, and the tier is the whole statement.
+strategist:
+  # SC_STRATEGIST_MODE: `claude` calls the provider; `recorded` replays a recording; `null`
+  # answers "no plan" and needs no credential — the offline mode for a smoke test.
+  mode: claude
+  port: 8090
+  # SC_TOKEN_CAP: tokens this seat may spend before it silently falls back to the scripted
+  # layers for the rest of the game. `0` removes the cap.
+  tokenCap: 2000000
+  # SC_MODEL_<KIND> overrides, by the strategist's own call kinds. Anything not named here keeps
+  # the adapter's default, so `{ deep: claude-opus-5 }` changes the deep call and nothing else.
+  models: {}
+    # deep: claude-opus-5
+    # draft: claude-sonnet-5
+    # stance: claude-sonnet-5
+    # reflection: claude-sonnet-5
+  llm:
+    # The Secret holding the provider key, in this namespace. Either the per-seat one the manager
+    # mints from a key its owner typed into the web UI, or a shared one an administrator created
+    # out of band. Required when `mode: claude`; the chart refuses to render a hard seat without
+    # it rather than leaving a pod in CreateContainerConfigError.
+    existingSecret: ""
+    apiKeyKey: ANTHROPIC_API_KEY
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  javaOpts: ""
+
+# ── Service (metrics) ────────────────────────────────────────────────────────────────────────
+# ClusterIP only. Nothing routes traffic TO a bot: it dials the game server, never the other way
+# round. The Service exists so Prometheus can find `/metrics`.
+service:
+  enabled: true
+  type: ClusterIP
+  annotations: {}
+  labels: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # A bot never calls the Kubernetes API. Not mounting a token is the difference between a bug in
+  # the brain reading game state and one holding a namespace credential.
+  automountServiceAccountToken: false
+
+# ── Pod / container security ────────────────────────────────────────────────────────────────
+# Deliberately no runAsUser: the images declare USER 10001, but OpenShift's restricted-v2 SCC
+# assigns a UID from the namespace range and rejects a pinned one. The install tree is copied
+# root-owned and world-readable, so an arbitrary assigned UID can read and execute it.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# The JVM writes hsperfdata and temp files; a read-only root filesystem otherwise turns that into
+# a startup failure. One emptyDir per container, mounted at /tmp.
+writableVolumes:
+  enabled: true
+  tmp:
+    sizeLimit: 64Mi
+
+# ── Probes ───────────────────────────────────────────────────────────────────────────────────
+# Readiness only, and that is deliberate. `/healthz` answers 503 after 90 seconds without an
+# event, which a slow HUMAN turn also produces — as a liveness probe that would restart a
+# perfectly healthy bot in the middle of somebody else's thinking. Readiness reflects the same
+# fact without killing anything, and a brain that starts before its game server exits by itself
+# and is restarted with back-off.
+probes:
+  readiness:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    failureThreshold: 3
+    timeoutSeconds: 3
+
+# `SeatClient.close()` finishes the command in flight and closes the stream, so a SIGTERM'd bot
+# leaves no half-submitted command behind.
+terminationGracePeriodSeconds: 30
+
+# ── NetworkPolicy ────────────────────────────────────────────────────────────────────────────
+# Egress only, and tight: a bot needs its own game server and DNS, nothing else. `policyTypes`
+# names Egress alone, so ingress is untouched and `/metrics` stays scrapeable.
+#
+# On a `claude` strategist seat a second rule opens 443 to everything outside the private ranges.
+# Kubernetes policies select PODS, not containers, so the brain shares that allowance — it holds
+# no credential to use it with, and an easy/medium pod has no route out at all.
+networkPolicy:
+  enabled: true
+  # The game server pods of THIS game — matched by the labels its own chart sets.
+  gameSelector:
+    matchLabels:
+      sc-boardgame.io/component: game-server
+  gamePort: 7070
+  dnsNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: openshift-dns
+  # 53 is the Service port; 5353 is the pod port OpenShift's CoreDNS actually listens on, and a
+  # policy that names only 53 blocks every lookup on this cluster.
+  dnsPorts:
+    - 53
+    - 5353
+  # The CIDRs a `claude` seat may reach on 443, minus the cluster's own. Everything private is
+  # excepted so an open egress rule cannot become a path to another namespace.
+  llmEgressCidr: 0.0.0.0/0
+  llmEgressExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+
+podAnnotations: {}
+podLabels: {}
+commonLabels: {}
+commonAnnotations: {}
+
+nodeSelector: {}
+affinity: {}
+tolerations: []
+priorityClassName: ""

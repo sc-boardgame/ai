@@ -1,0 +1,154 @@
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+# The values the golden renders are built on. **Not the chart's own values.yaml** — that file is
+# deliberately not read here (see tests/render.sh).
+#
+# WHY THIS FILE EXISTS
+# The `ci/` fixtures are overlays, and helm merges the chart's values.yaml underneath one. That
+# would make every golden render a function of the chart's defaults, so an ordinary edit to those
+# defaults — a different registry, a resource request — would turn the golden diff red and demand
+# a regeneration that reviewed nothing. A check that fails when a value legitimately changes
+# trains people to patch the golden instead of reading it.
+#
+# So the goldens move only when a TEMPLATE, the schema or a `ci/` fixture moves. That the chart's
+# real defaults still work is a separate check, and a better-aimed one: CI lints and renders
+# values.yaml with ci/minimal-values.yaml, which fails when a default is broken or missing rather
+# than merely different.
+#
+# Keep it boring and generic. Deployment hostnames do not belong here — or in ci/ — precisely
+# because they are the thing that keeps changing.
+#
+# You must touch this file when a template starts reading a value that did not exist before. That
+# is a template change, not a values edit.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+
+nameOverride: ""
+fullnameOverride: ""
+
+seat:
+  gameId: ""
+  player: ""
+  tier: medium
+  profile: random
+  seed: ""
+  pacing: brisk
+  thinking: ""
+
+game:
+  url: ""
+
+tokens:
+  existingSecret: ""
+  seatTokensKey: seatTokens
+
+image:
+  registry: registry.example.com
+  brainRepository: sc-boardgame/ai-brain
+  strategistRepository: sc-boardgame/ai-strategist
+  tag: ""
+  brainDigest: ""
+  strategistDigest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - name: registry-pull
+
+brain:
+  healthPort: 8080
+  journalPath: /journal/decisions.jsonl
+  journalSizeLimit: 256Mi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: "2"
+      memory: 768Mi
+  javaOpts: ""
+
+strategist:
+  mode: claude
+  port: 8090
+  tokenCap: 2000000
+  models: {}
+  llm:
+    existingSecret: ""
+    apiKeyKey: ANTHROPIC_API_KEY
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  javaOpts: ""
+
+service:
+  enabled: true
+  type: ClusterIP
+  annotations: {}
+  labels: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+writableVolumes:
+  enabled: true
+  tmp:
+    sizeLimit: 64Mi
+
+probes:
+  readiness:
+    enabled: true
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    failureThreshold: 3
+    timeoutSeconds: 3
+
+terminationGracePeriodSeconds: 30
+
+networkPolicy:
+  enabled: true
+  gameSelector:
+    matchLabels:
+      sc-boardgame.io/component: game-server
+  gamePort: 7070
+  dnsNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: kube-system
+  dnsPorts:
+    - 53
+  llmEgressCidr: 0.0.0.0/0
+  llmEgressExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+
+podAnnotations: {}
+podLabels: {}
+commonLabels: {}
+commonAnnotations: {}
+
+nodeSelector: {}
+affinity: {}
+tolerations: []
+priorityClassName: ""

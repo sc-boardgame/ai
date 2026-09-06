@@ -1,0 +1,34 @@
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+# A TEST FIXTURE. Nothing installs this file — see ci/README.md.
+#
+# A `hard` seat that runs WITHOUT a provider credential: `strategist.mode: "null"` answers "no
+# plan" and the seat degrades to its tactical layers, which is the whole point of the tier being a
+# stack rather than a switch. No Service and no NetworkPolicy either, so a change that quietly
+# makes this chart OpenShift-only — or a credential mandatory — fails here rather than the next
+# time somebody smoke-tests a bot on a laptop cluster.
+# ═════════════════════════════════════════════════════════════════════════════════════════════
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player4
+  tier: hard
+  pacing: "off"
+  thinking: fast
+
+game:
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+
+tokens:
+  existingSecret: game-9f3c1a2b-tokens
+
+strategist:
+  mode: "null"
+
+brain:
+  # No journal: an emptyDir the operator will never read is a volume for nothing.
+  journalPath: ""
+
+service:
+  enabled: false
+
+networkPolicy:
+  enabled: false

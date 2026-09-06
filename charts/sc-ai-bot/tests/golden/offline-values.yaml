@@ -1,0 +1,199 @@
+---
+# Source: sc-ai-bot/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: game-9f3c1a2b-bot-player2-sc-ai-bot
+  labels:
+    helm.sh/chart: sc-ai-bot-0.1.0
+    app.kubernetes.io/name: sc-ai-bot
+    app.kubernetes.io/instance: game-9f3c1a2b-bot-player2
+    app.kubernetes.io/version: "0.0.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: sc-boardgame
+    sc-boardgame.io/component: ai-player
+    sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
+    sc-boardgame.io/seat: "player4"
+    sc-boardgame.io/tier: "hard"
+# A bot never calls the Kubernetes API, so its pods get no token to lose.
+automountServiceAccountToken: false
+---
+# Source: sc-ai-bot/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: game-9f3c1a2b-bot-player2-sc-ai-bot
+  labels:
+    helm.sh/chart: sc-ai-bot-0.1.0
+    app.kubernetes.io/name: sc-ai-bot
+    app.kubernetes.io/instance: game-9f3c1a2b-bot-player2
+    app.kubernetes.io/version: "0.0.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: sc-boardgame
+    sc-boardgame.io/component: ai-player
+    sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
+    sc-boardgame.io/seat: "player4"
+    sc-boardgame.io/tier: "hard"
+spec:
+  # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
+  # would submit commands the first did not expect and each would see the other's as its own.
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    # Recreate, for the same reason: a rolling update deliberately runs two pods at once.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sc-ai-bot
+      app.kubernetes.io/instance: game-9f3c1a2b-bot-player2
+  template:
+    metadata:
+      labels:
+        helm.sh/chart: sc-ai-bot-0.1.0
+        app.kubernetes.io/name: sc-ai-bot
+        app.kubernetes.io/instance: game-9f3c1a2b-bot-player2
+        app.kubernetes.io/version: "0.0.0"
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: sc-boardgame
+        sc-boardgame.io/component: ai-player
+        sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
+        sc-boardgame.io/seat: "player4"
+        sc-boardgame.io/tier: "hard"
+        # Selected by the second NetworkPolicy, which is what opens 443 for the provider call.
+        sc-boardgame.io/strategist: "true"
+    spec:
+      imagePullSecrets:
+        - name: registry-pull
+      serviceAccountName: game-9f3c1a2b-bot-player2-sc-ai-bot
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: brain
+          image: registry.example.com/sc-boardgame/ai-brain:0.0.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # ── the seat this container plays ───────────────────────────────────────────────
+            - name: SC_BASE
+              # The game's in-cluster Service. No Route, no TLS, no CORS.
+              value: "http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070"
+            - name: SC_SEAT
+              value: "player4"
+            - name: SC_GAME_ID
+              value: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
+            - name: SC_TIER
+              value: "hard"
+            - name: SC_PROFILE
+              value: "random"
+            - name: SC_PACING
+              value: "off"
+            - name: SC_THINKING
+              value: "fast"
+
+            # ── the seat's bearer token (minted by the manager, never by this container) ────
+            - name: SCBG_SEAT_TOKENS
+              # The whole packed blob, out of the game's own Secret; the brain takes its own
+              # entry. One key rather than one per seat because that is the shape the game server
+              # already reads, and two shapes of the same fact drift.
+              valueFrom:
+                secretKeyRef:
+                  name: game-9f3c1a2b-tokens
+                  key: seatTokens
+
+            - name: SC_HEALTH_PORT
+              value: "8080"
+            - name: SC_JOURNAL
+              value: ""
+            - name: SC_STRATEGIST_URL
+              # localhost: the sidecar shares this pod's network namespace, so the plan never
+              # leaves the pod and needs no Service, no policy and no authentication.
+              value: "http://localhost:8090"
+          readinessProbe:
+            # 200 while the event stream is connected and fresh. Deliberately NOT also a liveness
+            # probe: /healthz goes 503 after 90s of silence, which a slow human turn produces too,
+            # and restarting a healthy bot mid-game would only cost a re-bootstrap.
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: "2"
+              memory: 768Mi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          volumeMounts:
+            # readOnlyRootFilesystem is on; the JVM still writes hsperfdata and temp files.
+            - name: brain-tmp
+              mountPath: /tmp
+        - name: strategist
+          image: registry.example.com/sc-boardgame/ai-strategist:0.0.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            readOnlyRootFilesystem: true
+          ports:
+            - name: strategist
+              containerPort: 8090
+              protocol: TCP
+          env:
+            - name: SC_STRATEGIST_PORT
+              value: "8090"
+            - name: SC_STRATEGIST_MODE
+              value: "null"
+            - name: SC_SEAT
+              value: "player4"
+            - name: SC_GAME_ID
+              value: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
+            - name: SC_TOKEN_CAP
+              # Tokens this seat may spend before it falls back to the scripted layers for the
+              # rest of the game — the one hard limit on what an AI seat can cost.
+              # `int64` before quoting: a plain YAML integer this large renders as `2e+06`
+              # through Helm's float64 pipeline, and `Long.parseLong("2e+06")` is a container
+              # that exits at start.
+              value: "2000000"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: strategist
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 192Mi
+          volumeMounts:
+            - name: strategist-tmp
+              mountPath: /tmp
+      volumes:
+        - name: brain-tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: strategist-tmp
+          emptyDir:
+            sizeLimit: 64Mi

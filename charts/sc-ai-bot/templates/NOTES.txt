@@ -1,0 +1,25 @@
+{{ .Values.seat.player }} of game {{ .Values.seat.gameId }} is now played by an AI ({{ .Values.seat.tier }}).
+
+  Deployment  {{ include "sc-ai-bot.fullname" . }}
+  Brain       {{ include "sc-ai-bot.brainImage" . }}
+{{- if eq (include "sc-ai-bot.usesStrategist" .) "true" }}
+  Strategist  {{ include "sc-ai-bot.strategistImage" . }} (mode {{ .Values.strategist.mode }}, cap {{ .Values.strategist.tokenCap }} tokens)
+{{- end }}
+  Plays at    {{ .Values.game.url }}
+  Seat token  from secret/{{ .Values.tokens.existingSecret }} key {{ .Values.tokens.seatTokensKey }}
+
+Watch it play:
+
+  kubectl -n {{ .Release.Namespace }} logs -f deploy/{{ include "sc-ai-bot.fullname" . }} -c brain
+
+Every bot of this game, and every bot at all:
+
+  kubectl -n {{ .Release.Namespace }} get deploy -l sc-boardgame.io/game-id={{ .Values.seat.gameId }}
+  kubectl -n {{ .Release.Namespace }} get deploy -l sc-boardgame.io/component=ai-player
+{{- if .Values.service.enabled }}
+
+Metrics: bot_decisions_total, bot_decision_seconds, bot_rejections_total (must be 0),
+bot_stream_connected, bot_last_event_age_seconds, bot_stalled.
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "sc-ai-bot.fullname" . }} {{ .Values.brain.healthPort }}:{{ .Values.brain.healthPort }}
+{{- end }}

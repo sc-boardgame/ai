@@ -1,0 +1,245 @@
+{{- $strategist := eq (include "sc-ai-bot.usesStrategist" .) "true" -}}
+{{- $seat := include "sc-ai-bot.requiredSeat" . -}}
+{{- $tokenSecret := required "tokens.existingSecret is required — the bot reads the SAME per-game Secret the game server does; a pod started without it sits in CreateContainerConfigError" .Values.tokens.existingSecret -}}
+{{- if and $strategist (eq .Values.strategist.mode "claude") -}}
+{{- /* Bound to a variable rather than emitted: `required` RETURNS the value, and a bare call
+       prints it into the manifest ahead of `apiVersion`. */}}
+{{- $_ := required "strategist.llm.existingSecret is required for a hard seat in claude mode — either the per-seat Secret the manager mints from the owner's key or a shared one; set strategist.mode=null for a seat that must run without a provider" .Values.strategist.llm.existingSecret -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sc-ai-bot.fullname" . }}
+  labels:
+    {{- include "sc-ai-bot.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
+  # would submit commands the first did not expect and each would see the other's as its own.
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    # Recreate, for the same reason: a rolling update deliberately runs two pods at once.
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sc-ai-bot.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- /* Assembled into one dict so the key is omitted entirely when nothing sets it — an
+             empty `annotations:` renders as null and the API server rejects it. */}}
+      {{- $podAnnotations := merge (dict) .Values.podAnnotations .Values.commonAnnotations }}
+      {{- with $podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "sc-ai-bot.labels" . | nindent 8 }}
+        {{- if $strategist }}
+        # Selected by the second NetworkPolicy, which is what opens 443 for the provider call.
+        sc-boardgame.io/strategist: "true"
+        {{- end }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "sc-ai-bot.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: brain
+          image: {{ include "sc-ai-bot.brainImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- if gt (int .Values.brain.healthPort) 0 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.brain.healthPort }}
+              protocol: TCP
+          {{- end }}
+          env:
+            # ── the seat this container plays ───────────────────────────────────────────────
+            - name: SC_BASE
+              # The game's in-cluster Service. No Route, no TLS, no CORS.
+              value: {{ required "game.url is required — the in-cluster Service URL of the game server this seat plays at" .Values.game.url | quote }}
+            - name: SC_SEAT
+              value: {{ $seat | quote }}
+            - name: SC_GAME_ID
+              value: {{ required "seat.gameId is required — it ties this pod to its game" .Values.seat.gameId | quote }}
+            - name: SC_TIER
+              value: {{ .Values.seat.tier | quote }}
+            - name: SC_PROFILE
+              value: {{ .Values.seat.profile | quote }}
+            {{- with .Values.seat.seed }}
+            - name: SC_SEED
+              # Quoted through toString for the same reason the game's seed is: an int64 near the
+              # limit does not survive a YAML -> JSON -> YAML round trip as an exact number.
+              value: {{ . | toString | quote }}
+            {{- end }}
+            - name: SC_PACING
+              value: {{ .Values.seat.pacing | quote }}
+            {{- with .Values.seat.thinking }}
+            - name: SC_THINKING
+              value: {{ . | quote }}
+            {{- end }}
+
+            # ── the seat's bearer token (minted by the manager, never by this container) ────
+            - name: SCBG_SEAT_TOKENS
+              # The whole packed blob, out of the game's own Secret; the brain takes its own
+              # entry. One key rather than one per seat because that is the shape the game server
+              # already reads, and two shapes of the same fact drift.
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $tokenSecret }}
+                  key: {{ .Values.tokens.seatTokensKey }}
+
+            - name: SC_HEALTH_PORT
+              value: {{ .Values.brain.healthPort | quote }}
+            - name: SC_JOURNAL
+              value: {{ .Values.brain.journalPath | quote }}
+            {{- if $strategist }}
+            - name: SC_STRATEGIST_URL
+              # localhost: the sidecar shares this pod's network namespace, so the plan never
+              # leaves the pod and needs no Service, no policy and no authentication.
+              value: {{ printf "http://localhost:%v" .Values.strategist.port | quote }}
+            {{- end }}
+            {{- with .Values.brain.javaOpts }}
+            - name: JAVA_OPTS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if and .Values.probes.readiness.enabled (gt (int .Values.brain.healthPort) 0) }}
+          readinessProbe:
+            # 200 while the event stream is connected and fresh. Deliberately NOT also a liveness
+            # probe: /healthz goes 503 after 90s of silence, which a slow human turn produces too,
+            # and restarting a healthy bot mid-game would only cost a re-bootstrap.
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.brain.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.writableVolumes.enabled }}
+            # readOnlyRootFilesystem is on; the JVM still writes hsperfdata and temp files.
+            - name: brain-tmp
+              mountPath: /tmp
+            {{- end }}
+            {{- with .Values.brain.journalPath }}
+            - name: journal
+              mountPath: {{ dir . }}
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- if $strategist }}
+        - name: strategist
+          image: {{ include "sc-ai-bot.strategistImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: strategist
+              containerPort: {{ .Values.strategist.port }}
+              protocol: TCP
+          env:
+            - name: SC_STRATEGIST_PORT
+              value: {{ .Values.strategist.port | quote }}
+            - name: SC_STRATEGIST_MODE
+              value: {{ .Values.strategist.mode | quote }}
+            - name: SC_SEAT
+              value: {{ $seat | quote }}
+            - name: SC_GAME_ID
+              value: {{ .Values.seat.gameId | quote }}
+            - name: SC_TOKEN_CAP
+              # Tokens this seat may spend before it falls back to the scripted layers for the
+              # rest of the game — the one hard limit on what an AI seat can cost.
+              # `int64` before quoting: a plain YAML integer this large renders as `2e+06`
+              # through Helm's float64 pipeline, and `Long.parseLong("2e+06")` is a container
+              # that exits at start.
+              value: {{ int64 .Values.strategist.tokenCap | quote }}
+            {{- range $kind, $model := .Values.strategist.models }}
+            - name: SC_MODEL_{{ $kind | upper }}
+              value: {{ $model | quote }}
+            {{- end }}
+            {{- if eq .Values.strategist.mode "claude" }}
+            - name: ANTHROPIC_API_KEY
+              # Never a value, always a reference: the key belongs to the Secret the manager wrote
+              # it into, and nothing puts it in a manifest, a values file or a log line.
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.strategist.llm.existingSecret }}
+                  key: {{ .Values.strategist.llm.apiKeyKey }}
+            {{- end }}
+            {{- with .Values.strategist.javaOpts }}
+            - name: JAVA_OPTS
+              value: {{ . | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: strategist
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+            timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
+          resources:
+            {{- toYaml .Values.strategist.resources | nindent 12 }}
+          {{- if .Values.writableVolumes.enabled }}
+          volumeMounts:
+            - name: strategist-tmp
+              mountPath: /tmp
+          {{- end }}
+        {{- end }}
+      volumes:
+        {{- if .Values.writableVolumes.enabled }}
+        - name: brain-tmp
+          emptyDir:
+            sizeLimit: {{ .Values.writableVolumes.tmp.sizeLimit }}
+        {{- if $strategist }}
+        - name: strategist-tmp
+          emptyDir:
+            sizeLimit: {{ .Values.writableVolumes.tmp.sizeLimit }}
+        {{- end }}
+        {{- end }}
+        {{- with .Values.brain.journalPath }}
+        # The decision journal dies with the pod, on purpose: it is a debugging artefact, not a
+        # record anything else reads, and a PVC per seat would outlive the game it explains.
+        - name: journal
+          emptyDir:
+            sizeLimit: {{ $.Values.brain.journalSizeLimit }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

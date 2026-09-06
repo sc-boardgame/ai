@@ -1,0 +1,17 @@
+# A provider key pasted into the values. The schema must reject it outright.
+#
+# This is not fussiness: chart values travel INTO the Argo CD Application's `spec`, which is a
+# world-readable object in the gitops namespace, come back out of `helm get values`, and appear in
+# any log line that echoes either. The key belongs in a Secret and only the Secret's NAME belongs
+# here — `strategist.llm.existingSecret`.
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player2
+  tier: hard
+game:
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+tokens:
+  existingSecret: game-9f3c1a2b-tokens
+strategist:
+  llm:
+    apiKey: sk-ant-not-a-real-key

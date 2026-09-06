@@ -1,0 +1,13 @@
+# The seed as a YAML NUMBER rather than a string. The schema must reject it.
+#
+# An int64 near the top of the range does not survive YAML -> JSON -> YAML through Argo CD's
+# valuesObject as an exact integer, and a truncated seed is a bot whose choices no longer replay
+# with the game they were made in. Rejecting the type is the only place that failure is visible.
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player2
+  seed: 9223372036854775807
+game:
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+tokens:
+  existingSecret: game-9f3c1a2b-tokens

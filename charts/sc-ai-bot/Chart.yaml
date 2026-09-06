@@ -1,0 +1,43 @@
+apiVersion: v2
+name: sc-ai-bot
+description: >-
+  One AI player of a StarCraft board game: a brain container that plays a single seat over the
+  game server's HTTP/SSE API, plus an LLM strategist sidecar on the hard and commander tiers.
+  Instantiated once per AI seat by the manager, which passes the seat, the game's Service URL and
+  the game's token Secret as values on an Argo CD Application.
+type: application
+
+# `version` is the CHART version — bump it whenever anything under this directory changes.
+# CI overrides it with the git tag on a release build (`helm package --version`), which is why
+# the manager's "AI version" selector offers git tags: a tag and a chart version are the same
+# thing seen from two sides.
+version: 0.1.0
+
+# `appVersion` is the DEFAULT IMAGE TAG when `image.tag` is unset — see _helpers.tpl's image
+# helper. CI overrides it with `--app-version <tag>-<sha8>` when packaging, so a published chart
+# already names the images it was built alongside and the manager never passes an image tag.
+# The placeholder here is what an unpackaged `helm install` from a working copy would use.
+appVersion: "0.0.0"
+
+home: https://github.com/sc-boardgame/ai
+sources:
+  - https://github.com/sc-boardgame/ai
+  - https://github.com/sc-boardgame/rulesEngine
+
+keywords:
+  - starcraft
+  - boardgame
+  - ai
+  - bot
+
+maintainers:
+  - name: sc-boardgame
+
+annotations:
+  # Rendered by `helm template` on OpenShift 4.x (SNO, api.example.com), and on vanilla
+  # Kubernetes — this chart creates no OpenShift-only object.
+  platform: openshift-4/kubernetes-1.25+
+  # The brain reads SC_BASE / SC_SEAT / SCBG_SEAT_TOKENS / SC_TIER / SC_PROFILE / SC_SEED and the
+  # strategist reads SC_STRATEGIST_MODE / SC_TOKEN_CAP / SC_MODEL_* / ANTHROPIC_API_KEY. An image
+  # built before those existed ignores them and plays nothing, which still goes Ready.
+  minimumAiFeatures: env-seat,packed-seat-tokens,strategist-http

@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "sc-ai-bot values",
+  "description": "One AI seat. The manager builds these values inline as valuesObject on an Argo CD Application; this schema is what turns a mistake there into a render-time error with a message instead of a pod that comes up and plays nothing.",
+  "type": "object",
+  "required": ["seat", "game", "tokens", "image", "brain", "strategist"],
+  "additionalProperties": true,
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+
+    "seat": {
+      "type": "object",
+      "required": ["gameId", "player", "tier", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The game's uuid — the sc-boardgame.io/game-id label and SC_GAME_ID."
+        },
+        "player": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{1,32}$",
+          "description": "The engine PlayerId, e.g. player2. Also the key the seat's token is stored under."
+        },
+        "tier": {
+          "enum": ["easy", "medium", "hard", "commander"],
+          "description": "SC_TIER. Only `hard` runs the strategist sidecar — see the usesStrategist helper."
+        },
+        "profile": {
+          "type": "string",
+          "pattern": "^(random|[A-Z][A-Z_]*:[A-Z][A-Z_]*)$",
+          "description": "SC_PROFILE: `random`, or a pinned DOCTRINE:TEMPERAMENT the brain's valueOf accepts."
+        },
+        "seed": {
+          "type": "string",
+          "pattern": "^(|-?[0-9]{1,19})$",
+          "description": "int64 as a string, or empty. A number here would lose precision through Argo CD's valuesObject."
+        },
+        "pacing": { "enum": ["off", "brisk", "normal"] },
+        "thinking": { "enum": ["", "fast", "normal", "deliberate"] }
+      }
+    },
+
+    "game": {
+      "type": "object",
+      "required": ["url"],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^\\s]+$",
+          "description": "SC_BASE — the game server's in-cluster Service URL, no trailing slash."
+        }
+      }
+    },
+
+    "tokens": {
+      "type": "object",
+      "required": ["existingSecret", "seatTokensKey"],
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The per-game token Secret the game server also reads. Created by the manager BEFORE this release."
+        },
+        "seatTokensKey": { "type": "string", "minLength": 1 }
+      }
+    },
+
+    "image": {
+      "type": "object",
+      "required": ["brainRepository", "strategistRepository"],
+      "additionalProperties": false,
+      "properties": {
+        "registry": { "type": "string" },
+        "brainRepository": { "type": "string", "minLength": 1 },
+        "strategistRepository": { "type": "string", "minLength": 1 },
+        "tag": {
+          "type": "string",
+          "description": "Empty = .Chart.AppVersion, which CI stamps with the images built alongside this chart. The manager deliberately never sets it."
+        },
+        "brainDigest": { "type": "string", "pattern": "^(|sha256:[a-f0-9]{64})$" },
+        "strategistDigest": { "type": "string", "pattern": "^(|sha256:[a-f0-9]{64})$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "minLength": 1 } }
+      }
+    },
+
+    "brain": {
+      "type": "object",
+      "required": ["healthPort", "resources"],
+      "additionalProperties": false,
+      "properties": {
+        "healthPort": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "journalPath": { "type": "string" },
+        "journalSizeLimit": { "type": "string" },
+        "resources": { "type": "object" },
+        "javaOpts": { "type": "string" }
+      }
+    },
+
+    "strategist": {
+      "type": "object",
+      "required": ["mode", "port", "tokenCap", "llm"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": ["claude", "recorded", "null"],
+          "description": "SC_STRATEGIST_MODE. `null` needs no credential — the offline mode for a smoke test."
+        },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "tokenCap": { "type": "integer", "minimum": 0 },
+        "models": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "propertyNames": { "enum": ["deep", "draft", "stance", "reflection"] },
+          "description": "SC_MODEL_<KIND> overrides, by the strategist's own call kinds."
+        },
+        "llm": {
+          "type": "object",
+          "required": ["apiKeyKey"],
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string",
+              "description": "The Secret holding the provider key. Required for a hard seat in claude mode — the template says so with a message."
+            },
+            "apiKeyKey": { "type": "string", "minLength": 1 },
+            "apiKey": {
+              "not": {},
+              "description": "REFUSED. A provider key is never a chart value: it would land in the Argo CD Application spec, in `helm get values`, and in every log line that echoes either. The manager writes it straight into a Secret and passes only that Secret's name."
+            }
+          }
+        },
+        "resources": { "type": "object" },
+        "javaOpts": { "type": "string" }
+      }
+    },
+
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "annotations": { "type": "object" },
+        "labels": { "type": "object" }
+      }
+    },
+
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" },
+        "automountServiceAccountToken": { "type": "boolean" }
+      }
+    },
+
+    "podSecurityContext": {
+      "type": "object",
+      "properties": {
+        "runAsUser": {
+          "not": {},
+          "description": "REFUSED. OpenShift's restricted-v2 SCC assigns a UID from the namespace range and rejects a pinned one; the install tree is world-readable so any assigned UID can run it."
+        }
+      }
+    },
+    "securityContext": { "type": "object" },
+    "writableVolumes": { "type": "object" },
+
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readiness": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "initialDelaySeconds": { "type": "integer", "minimum": 0 },
+            "periodSeconds": { "type": "integer", "minimum": 1 },
+            "failureThreshold": { "type": "integer", "minimum": 1 },
+            "timeoutSeconds": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "liveness": {
+          "not": {},
+          "description": "REFUSED. /healthz answers 503 after 90s without an event, which a slow HUMAN turn also produces — as a liveness probe that restarts a healthy bot in the middle of somebody else's thinking."
+        }
+      }
+    },
+
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
+
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "gameSelector": {
+          "type": "object",
+          "required": ["matchLabels"],
+          "properties": { "matchLabels": { "type": "object" } }
+        },
+        "gamePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "dnsNamespaceSelector": { "type": "object" },
+        "dnsPorts": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 } },
+        "llmEgressCidr": { "type": "string", "minLength": 1 },
+        "llmEgressExcept": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+
+    "extraEnv": { "type": "array" },
+    "extraVolumes": { "type": "array" },
+    "extraVolumeMounts": { "type": "array" },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "commonLabels": { "type": "object" },
+    "commonAnnotations": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "affinity": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "priorityClassName": { "type": "string" }
+  }
+}
