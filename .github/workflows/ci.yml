@@ -1,8 +1,35 @@
 name: CI
 
-# Runs `./gradlew build` (compile + every module's JUnit suite) on every pull request and on every
-# push to `main`, against the engine and server revisions pinned in `.engine-ref` / `.server-ref`,
-# checked out beside this repository the way settings.gradle.kts expects.
+# Compiles every module against the engine and runs the whole JUnit suite, on every pull request
+# and on every push to `main`. **Verify only** — this workflow builds nothing that leaves the
+# runner. Images and the Helm chart are published by `.gitea/workflows/build-publish.yml`, on the
+# cluster's own runner, because Harbor is not reachable from GitHub-hosted machines. That split is
+# the same one `server` and `manager` use; read this file and `push-to-gitea.yml` together.
+#
+# ── Three checkouts, not one ──────────────────────────────────────────────────────────────────
+# This project does not build alone. `settings.gradle.kts` walks UP from the project root for an
+# ancestor containing a sibling `rulesEngine/`, composite-builds it, and — when a sibling
+# `server/` is there too — adds the `wire-contract` module that plays a whole game over HTTP/SSE
+# against the real server. So the workspace is laid out the way a developer's machine is:
+#
+#   $GITHUB_WORKSPACE/
+#     ai/            <- this repo
+#     rulesEngine/   <- the engine, at .engine-ref
+#     server/        <- the game server, at .server-ref (wire-contract only; never a runtime dep)
+#
+# ── Required GitHub configuration (Settings -> Secrets and variables -> Actions) ──────────────
+#   Secret    SIBLING_REPO_TOKEN   a token that can READ sc-boardgame/rulesEngine and
+#                                  sc-boardgame/server. The default GITHUB_TOKEN is scoped to THIS
+#                                  repository only and cannot read a second private repo.
+#   Variable  RULES_ENGINE_REPO    optional; defaults to sc-boardgame/rulesEngine
+#   Variable  RULES_ENGINE_REF     optional; overrides .engine-ref for a one-off build
+#   Variable  SERVER_REPO          optional; defaults to sc-boardgame/server
+#   Variable  SERVER_REF           optional; overrides .server-ref for a one-off build
+
+# ── Exactly one run per commit ────────────────────────────────────────────────────────────────
+# `pull_request` covers the branches, `push` covers `main`, and the two do not overlap. Watching
+# every branch on `push` as well looks like more coverage and is not: a branch with an open PR
+# fires both for the same commit and every commit is built twice.
 on:
   pull_request:
   push:
@@ -18,41 +45,71 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: build (compile + tests, all modules)
+  verify:
+    name: verify (build + tests, all modules)
     runs-on: ubuntu-latest
+    # Gitea Actions also executes .github/workflows/, and there the build runs from
+    # .gitea/workflows/build-publish.yml instead. Guard so it does not run twice on the runner
+    # that also publishes.
+    if: ${{ github.server_url == 'https://github.com' }}
     steps:
       - name: Checkout ai
         uses: actions/checkout@v4
         with:
           path: ai
 
-      - name: Resolve sibling refs
+      - name: Check the sibling-repo token is configured
+        env:
+          SIBLING_REPO_TOKEN: ${{ secrets.SIBLING_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "${SIBLING_REPO_TOKEN}" ] || {
+            echo "::error::SIBLING_REPO_TOKEN is not set. This repo cannot compile without a" \
+                 "checkout of the private sc-boardgame/rulesEngine beside it, and the default" \
+                 "GITHUB_TOKEN cannot read another repository. Add a read-scoped token as the" \
+                 "SIBLING_REPO_TOKEN secret."
+            exit 1
+          }
+
+      - name: Resolve the sibling revisions
         id: refs
         run: |
-          echo "engine=$(grep -v '^#' ai/.engine-ref | grep -v '^$' | head -1)" >> "$GITHUB_OUTPUT"
-          echo "server=$(grep -v '^#' ai/.server-ref | grep -v '^$' | head -1)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          ENGINE="${{ vars.RULES_ENGINE_REF }}"
+          [ -n "$ENGINE" ] || ENGINE="$(grep -vE '^\s*(#|$)' ai/.engine-ref | head -n1 | tr -d '[:space:]')"
+          [ -n "$ENGINE" ] || { echo "::error::ai/.engine-ref names no revision"; exit 1; }
+          SERVER="${{ vars.SERVER_REF }}"
+          [ -n "$SERVER" ] || SERVER="$(grep -vE '^\s*(#|$)' ai/.server-ref | head -n1 | tr -d '[:space:]')"
+          [ -n "$SERVER" ] || { echo "::error::ai/.server-ref names no revision"; exit 1; }
+          echo "ENGINE=$ENGINE" >> "$GITHUB_OUTPUT"
+          echo "SERVER=$SERVER" >> "$GITHUB_OUTPUT"
+          {
+            echo "engine ref: \`$ENGINE\`"
+            echo "server ref: \`$SERVER\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Checkout rulesEngine
+      - name: Checkout rulesEngine (sibling dependency)
         uses: actions/checkout@v4
         with:
-          repository: sc-boardgame/rulesEngine
-          ref: ${{ steps.refs.outputs.engine }}
+          repository: ${{ vars.RULES_ENGINE_REPO || 'sc-boardgame/rulesEngine' }}
+          ref: ${{ steps.refs.outputs.ENGINE }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
           path: rulesEngine
 
-      - name: Checkout server
+      - name: Checkout server (wire-contract tests only)
         uses: actions/checkout@v4
         with:
-          repository: sc-boardgame/server
-          ref: ${{ steps.refs.outputs.server }}
+          repository: ${{ vars.SERVER_REPO || 'sc-boardgame/server' }}
+          ref: ${{ steps.refs.outputs.SERVER }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
           path: server
 
       - name: Set up the JDK
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
           # build.gradle.kts pins the toolchain to 24 and gradle.properties forbids Gradle from
           # downloading a JDK itself; this step is what puts it on the machine.
+          distribution: temurin
           java-version: '24'
 
       - name: Set up Gradle
@@ -66,6 +123,31 @@ jobs:
         # hundreds — the build step below runs it again as part of the full suite.
         run: ./gradlew :brain:test --tests 'ai.brain.wire.WireManifestGateTest' --no-daemon
 
-      - name: Build
+      - name: Build and test
         working-directory: ai
         run: ./gradlew build --no-daemon
+
+      - name: Show what failed
+        if: failure()
+        working-directory: ai
+        run: |
+          set -uo pipefail
+          python3 - <<'PY_EOF'
+          import glob, xml.etree.ElementTree as ET
+          for path in sorted(glob.glob("*/build/test-results/test/TEST-*.xml")):
+              for case in ET.parse(path).getroot().iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print(f"::group::{case.get('classname')}.{case.get('name')}")
+                      print(bad.get("message") or "(no message)")
+                      print((bad.text or "").strip()[:4000])
+                      print("::endgroup::")
+          PY_EOF
+
+      - name: Upload the test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: ai/*/build/reports/tests/test
+          if-no-files-found: ignore
+

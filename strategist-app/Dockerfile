@@ -1,13 +1,12 @@
 # ---- build stage -------------------------------------------------------------
 # The strategist container (docs/architecture.md §7.2, §7.5; deploy/README.md).
 #
-# WRITTEN AGAINST THE CONTRACT, AHEAD OF THE MODULE. Track S delivers `strategist-app` (S5): a
-# Gradle `application` module with main class `ai.strategist.app.Main` serving the §7.5 API
-# (`POST /v1/situations`, `GET /v1/plans/wait`, `GET /v1/plans/latest`, `GET /healthz`,
-# `GET /metrics`) on port 8090. This file builds that module exactly as brain-app/Dockerfile builds
-# the brain, so the image lands the moment settings.gradle.kts includes the module; until then the
-# build fails at `:strategist-app:installDist` with "project not found", which is the intended
-# signal (.github/workflows/images.yml skips this image while the module is absent).
+# `strategist-app` is a Gradle `application` module with main class `ai.strategist.app.Main`
+# serving the §7.5 API (`POST /v1/situations`, `GET /v1/plans/wait`, `GET /v1/plans/latest`,
+# `GET /healthz`, `GET /metrics`) on port 8090. Built exactly as brain-app/Dockerfile builds the
+# brain, and published beside it by .gitea/workflows/build-publish.yml, so one `ai` release is one
+# pair of images sharing a tag — which is what lets charts/sc-ai-bot default both to
+# `.Chart.AppVersion`.
 #
 # Same build context as the brain image — the PARENT directory holding `ai/` and `rulesEngine/`:
 #   docker build -f ai/strategist-app/Dockerfile .
@@ -45,12 +44,16 @@ EXPOSE 8090
 # at 256 Mi, so a ~128 Mi heap. The knowledge base and static prompt prefix are baked into the
 # jar's resources by the module, not mounted.
 #
-# Environment the chart sets (charts/sc-game-server, the bot Deployment's `strategist` container):
-#   SC_STRATEGIST_PORT      8090 (the brain reaches it as http://localhost:8090)
-#   SC_SEAT                 the seat this strategist plans for
-#   SC_STRATEGIST_MODEL     e.g. claude-opus-5       (bots.llm.model)
-#   SC_STRATEGIST_TOKEN_CAP per-game token cap       (bots.llm.perGameTokenCap)
-#   ANTHROPIC_API_KEY       from the Secret named by bots.llm.existingSecret; never in a values file
+# Environment the chart sets (charts/sc-ai-bot, the `strategist` container of a hard seat) —
+# these are `ai.strategist.app.Main`'s own names, not chart names:
+#   SC_STRATEGIST_PORT  8090 (the brain reaches it as http://localhost:8090)
+#   SC_STRATEGIST_MODE  claude | recorded | null     (strategist.mode)
+#   SC_SEAT, SC_GAME_ID the seat this strategist plans for, and its game
+#   SC_TOKEN_CAP        tokens for this seat's whole game  (strategist.tokenCap)
+#   SC_MODEL_DEEP, SC_MODEL_DRAFT, SC_MODEL_STANCE, SC_MODEL_REFLECTION
+#                       per-call-kind model overrides     (strategist.models)
+#   ANTHROPIC_API_KEY   from the Secret named by strategist.llm.existingSecret — a per-seat one
+#                       the manager mints from the owner's key, or a shared one; never a value
 ENV SC_STRATEGIST_PORT=8090 \
     JAVA_OPTS="-XX:+UseSerialGC -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
 

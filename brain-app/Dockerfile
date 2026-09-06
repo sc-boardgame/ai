@@ -65,7 +65,7 @@ EXPOSE 8080
 #     window of §7.2), leaving the other half to metaspace, threads and the code cache.
 #   * The JVM sizes its thread pools from the cgroup CPU limit already (container support is on by
 #     default); a limit of "2" reads as 2 processors, which is what the rollouts should use. Set
-#     -XX:ActiveProcessorCount explicitly through the chart's `bots.brainJavaOpts` only if the
+#     -XX:ActiveProcessorCount explicitly through the chart's `brain.javaOpts` only if the
 #     limit and the wanted parallelism ever differ.
 #   * ExitOnOutOfMemoryError so a leaking seat restarts instead of thrashing at the limit.
 #   * The JDK's default CDS archive is on (-Xshare:auto). An application-level AppCDS archive would
@@ -75,5 +75,5 @@ ENV SC_HEALTH_PORT=8080 \
     JAVA_OPTS="-XX:+UseSerialGC -XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"
 
 # No HEALTHCHECK and no curl: Kubernetes probes GET /healthz on SC_HEALTH_PORT directly
-# (charts/sc-game-server's bot Deployment), and keeping curl out keeps the image at the JRE.
+# (charts/sc-ai-bot's Deployment), and keeping curl out keeps the image at the JRE.
 ENTRYPOINT ["/opt/scboardgame/bin/brain-app"]

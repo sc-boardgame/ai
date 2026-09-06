@@ -21,6 +21,7 @@
 **/.DS_Store
 ai/docs/
 ai/deploy/
+ai/charts/
 ai/tools/
 ai/wire-contract/
 ai/.git
