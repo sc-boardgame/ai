@@ -37,10 +37,26 @@ thing to bury inside another release for three concrete reasons:
 | `strategist.llm.existingSecret` | the Secret holding `ANTHROPIC_API_KEY`, for a `hard` seat |
 | `strategist.models` / `.effort` | `SC_MODEL_<KIND>` / `SC_EFFORT_<KIND>`, per call kind |
 | `strategist.tokenCap` | `SC_TOKEN_CAP` — what this seat may spend on planning, whole game |
+| `brain.waitForGameSeconds` | how long a game server that is still starting is given to answer → `SC_WAIT_FOR_GAME` |
 | `image.tag` | empty ⇒ `.Chart.AppVersion`. **The manager never sets it.** |
 
 Everything else has a working default. `values.schema.json` rejects the mistakes that would
 otherwise surface as a pod that starts and plays nothing.
+
+### A seat may be filled before its game answers
+
+A bot is seated from the game page, which allows it while the game is still being provisioned, so
+this Deployment is routinely created before the game server has a ready endpoint — and a connection
+to a Service with no endpoints is *refused*, not queued. The brain treats that as "not yet": it
+retries the bootstrap with a growing back-off for `brain.waitForGameSeconds` (default 600) before
+failing.
+
+Without the wait, the container exits on the first refused connection; the kubelet restarts it with
+a back-off that grows to five minutes, so a seat that could have joined in twenty seconds misses
+the opening of the game. The readiness probe reports 503 throughout the wait, which is honest — the
+seat is not playing yet — and nothing routes to a bot, so nothing is affected by it.
+
+Set it to `0` for a deployment that would rather fail fast than wait.
 
 ### Only `hard` runs the strategist
 

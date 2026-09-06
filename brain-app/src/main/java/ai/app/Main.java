@@ -34,6 +34,9 @@ import java.util.Map;
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
  *   <li>{@code SC_JOURNAL} — path of a JSON-lines decision journal (default: none)</li>
  *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz} and {@code /metrics} (default 8080; {@code 0} disables)</li>
+ *   <li>{@code SC_WAIT_FOR_GAME} — seconds to keep retrying a game server that is not answering
+ *       yet, because the seat was filled while the game was still being provisioned (default 600;
+ *       {@code 0} fails on the first refused connection)</li>
  * </ul>
  */
 public final class Main {
@@ -57,7 +60,9 @@ public final class Main {
             HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client);
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " tier=" + env.getOrDefault("SC_TIER", "medium"));
-            client.bootstrap();
+            // The seat can be filled before the game server has a ready endpoint, so a refused
+            // connection here means "not yet", not "never".
+            Startup.awaitGame(client::bootstrap, waitForGame(env), System::nanoTime, Thread::sleep, System.out::println);
             SeatClient.Outcome outcome = client.run();
             System.out.println("ai-brain: " + outcome);
             if (health != null) {
@@ -89,6 +94,12 @@ public final class Main {
             return new ai.tactician.TacticalBot(seat, CatalogFixtures.m1Stub(), profile, seed, ai.tactician.TacticalBot.Budget.COMMANDER);
         }
         return new ReflexBot(seat, CatalogFixtures.m1Stub(), profile, seed, new PlaybookOrderPlanner());
+    }
+
+    /** How long a game server that is still starting is given to answer. */
+    static Duration waitForGame(Map<String, String> env) {
+        String seconds = env.get("SC_WAIT_FOR_GAME");
+        return Duration.ofSeconds(seconds == null || seconds.isBlank() ? 600L : Long.parseLong(seconds.trim()));
     }
 
     static String tokenFor(Map<String, String> env, PlayerId seat) {

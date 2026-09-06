@@ -287,6 +287,14 @@ and answered with the first offered command (four in a row abort); `503` retries
 connection, last event age and rejections; 200 while connected and fresh; `/metrics` on the same
 port — §15). Exit code 2 if any command was rejected.
 
+`Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
+a connection to a Service with no ready endpoint is refused rather than queued, so an `IOException`
+there is retried with a back-off doubling from 0.5 s to 5 s for `SC_WAIT_FOR_GAME` seconds (default
+600, `0` = one attempt) before the failure is rethrown with what was tried. A refused token or a
+seat outside the roster is an `IllegalStateException` and still fails at once — waiting cannot fix
+either, and crash-looping on the first kind is what would keep a bot out of the opening of a
+game.
+
 ```
 ./gradlew :brain-app:installDist
 SC_BASE=http://localhost:7070 SC_SEAT=player2 SC_TOKEN=... brain-app/build/install/brain-app/bin/brain-app
@@ -517,7 +525,8 @@ One AI seat is one Helm release. Operating notes: [`../deploy/README.md`](../dep
 directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain` runs
 `ai.app.Main` on `eclipse-temurin:24-jre` as UID 10001 with `-XX:+UseSerialGC
 -XX:MaxRAMPercentage=50` (a ~384 Mi heap under the chart's 768 Mi limit), `SC_HEALTH_PORT=8080`,
-`SC_JOURNAL=/journal/decisions.jsonl`; `ai-strategist` runs `ai.strategist.app.Main` on 8090
+`SC_JOURNAL=/journal/decisions.jsonl`, `SC_WAIT_FOR_GAME` (`brain.waitForGameSeconds`);
+`ai-strategist` runs `ai.strategist.app.Main` on 8090
 (`SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_TOKEN_CAP`, `SC_MODEL_*`, `SC_EFFORT_*`,
 `ANTHROPIC_API_KEY`).
 

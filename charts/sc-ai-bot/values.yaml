@@ -104,6 +104,12 @@ brain:
   # /healthz and /metrics. `0` disables the endpoint entirely, which also disables the readiness
   # probe and the Service — a bot nobody can scrape, but still a bot that plays.
   healthPort: 8080
+  # Seconds to keep retrying a game server that is not answering yet. A seat is usually filled
+  # from the game page while the game is still being provisioned, so this pod is routinely created
+  # before the game server has a ready endpoint and the first connection is refused. Waiting is
+  # what stops that ordinary few seconds from becoming CrashLoopBackOff, whose back-off grows to
+  # five minutes. `0` fails on the first refused connection.
+  waitForGameSeconds: 600
   # The JSON-lines decision journal, on an emptyDir that dies with the pod. Empty = no journal.
   journalPath: /journal/decisions.jsonl
   journalSizeLimit: 256Mi

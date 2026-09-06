@@ -103,6 +103,14 @@
       "additionalProperties": false,
       "properties": {
         "healthPort": { "type": "integer", "minimum": 0, "maximum": 65535 },
+
+        "waitForGameSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "SC_WAIT_FOR_GAME — how long a game server that is still starting is given to answer before the pod fails. 0 fails on the first refused connection."
+        },
+
         "journalPath": { "type": "string" },
         "journalSizeLimit": { "type": "string" },
         "resources": { "type": "object" },

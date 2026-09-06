@@ -115,6 +115,10 @@ spec:
 
             - name: SC_HEALTH_PORT
               value: "8080"
+            - name: SC_WAIT_FOR_GAME
+              # The seat is routinely deployed before the game server answers; this is how long
+              # the brain treats that as "not yet" rather than as a reason to exit.
+              value: "600"
             - name: SC_JOURNAL
               value: ""
             - name: SC_STRATEGIST_URL

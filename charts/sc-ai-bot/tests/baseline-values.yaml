@@ -54,6 +54,7 @@ imagePullSecrets:
 
 brain:
   healthPort: 8080
+  waitForGameSeconds: 600
   journalPath: /journal/decisions.jsonl
   journalSizeLimit: 256Mi
   resources:
