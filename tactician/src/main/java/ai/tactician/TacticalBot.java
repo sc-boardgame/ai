@@ -30,9 +30,11 @@ import engine.state.OrderId;
 import engine.state.PlayerId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The Medium-tier player (docs/architecture.md §5.4, §5.8): a {@link ReflexBot} whose Move Units
@@ -170,6 +172,7 @@ public final class TacticalBot implements Bot {
                 DecisionRng.of(gameSeed, seat, input.seq()));
         List<RankedPlacement> ranked = new ArrayList<>(planner.rank(situation, offered));
         ranked.sort(Comparator.comparingDouble((RankedPlacement r) -> -r.score()));
+        ranked = preferredVariants(ranked);
         if (ranked.size() < 2) {
             return reflex.decide(input, memory);
         }
@@ -190,6 +193,28 @@ public final class TacticalBot implements Bot {
         Optional<String> instance = top.stream().filter(r -> r.command().equals(chosen)).findFirst()
                 .flatMap(RankedPlacement::playInstance);
         return new Decision(chosen, Cluster.PLANNING_PLACE_ORDER, "tactician.planning", scored, instance);
+    }
+
+    /**
+     * One candidate per (type, planet): the variant the planner ranked higher. The ordinary and the
+     * gold token for the same order are the same placement as far as the search is concerned, and
+     * whether the gold flag is worth spending is a rules question the planner has already answered
+     * ({@code SPO-BW-035}: a token the Special Order Pool has no room for cannot be executed at all,
+     * only traded for an Event card) — not a tie for a two-sample rollout to re-open, which it
+     * cannot read anyway, since a forfeited order still draws a card the evaluator likes. Collapsing
+     * the pair also stops a near-duplicate from eating one of the few {@code planningTopK} slots.
+     *
+     * @param ranked the planner's placements, already in descending score order
+     */
+    static List<RankedPlacement> preferredVariants(List<RankedPlacement> ranked) {
+        List<RankedPlacement> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (RankedPlacement r : ranked) {
+            if (seen.add(r.command().type() + "@" + r.command().planet().name())) {
+                out.add(r);
+            }
+        }
+        return out;
     }
 
     /**

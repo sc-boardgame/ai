@@ -116,6 +116,12 @@ An `OrderPlanner` ranks the offered `PlaceOrder`s for one placement and returns
   highest-priority feasible plays under the doctrine. A step's score is scaled by how well the
   current cycle fits its timing (`EARLY` in cycles 1–2, `LATE` in 3–4).
 
+The Planning-phase search (§7a) takes the planner's ranking one placement per (type, planet), the
+variant the planner ranked higher: the ordinary and the gold token for the same order are the same
+placement as far as a rollout is concerned, whether the gold flag is worth spending is a rules
+question the budget below has already answered, and collapsing the pair keeps a near-duplicate out
+of the few top-K slots.
+
 `SpecialOrderBudget` (brain) is what both planners know about gold (special) order tokens. Under
 the base game the engine gates the placement itself on the R&D modules built, so an offered gold
 token is always usable and the flag is a small plus. Under Brood War any number may be *placed* but
@@ -228,7 +234,7 @@ resolution, and the most-visited root action chosen.
 | Move Units stance (reflex default, `HOLD`, `STAY`, all-in `ATTACK(area)`), committed per order | stance rollouts over `Budget.samples` determinizations to the order's resolution | `tactician.mobilize[<stance>]` |
 | the four battle clusters | `BattleSearch` (`battleTopK` × `battleSamples`) | `tactician.battle` |
 | card placement at the Commander budget | `CardPlacementIsmcts` (`ismctsIterations`) | `tactician.ismcts` |
-| Planning placements | the planner's top `planningTopK` placements played to the next Planning phase over `planningSamples` determinizations (opponents' remaining placements by their reflex bots), scored at Regrouping | `tactician.planning` |
+| Planning placements | the planner's top `planningTopK` placements — one per (type, planet), the variant the planner ranked higher — played to the next Planning phase over `planningSamples` determinizations (opponents' remaining placements by their reflex bots), scored at Regrouping | `tactician.planning` |
 | Build and Research purchases | the reflex heuristics' top `shoppingTopK` purchases, the reflex answer and the pass, played to the order's resolution over `shoppingSamples` determinizations; the winner is bought with a composed payment | `tactician.shopping` |
 
 Every other decision is the reflex layer's. Deterministic given the game seed. `Budget.MEDIUM`
@@ -498,7 +504,7 @@ over `HttpStrategistClient` for `SC_TIER=hard`.
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, unknown plays, bad area indices and malformed contingencies; the assumptions rule |
 | `strategist` | the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close); every trigger kind; the surprise detectors and contingency subtraction; the §5.11 worked example as a position test |
 | `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, 204 on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
-| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; the aggregation rule |
+| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
 | `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays; Hard without a strategist plays rejection-free; a recorded strategist replays the identical Hard game |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |
 
