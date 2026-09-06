@@ -26,5 +26,8 @@ ai/tools/
 ai/wire-contract/
 ai/.git
 ai/.github
+# All but one file: `strategist`'s build copies docs/rules.md into its resources to generate the
+# rules digest, so excluding the whole directory breaks both images at compile time.
 rulesEngine/docs/
+!rulesEngine/docs/rules.md
 rulesEngine/.git

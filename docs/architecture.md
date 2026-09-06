@@ -533,11 +533,16 @@ container; `NullStrategist` is simply a pod without that container.
 
 Operational details that matter:
 
-- **Credentials.** `ANTHROPIC_API_KEY` lives in a Kubernetes `Secret` (`ai-player-llm`) in
-  `sc-games`, mounted only into bot containers whose tier needs it. One key per environment
-  (staging/production) issued from a dedicated workspace so cost is attributed. A v2 option is an
-  in-cluster *LLM gateway* (one egress point holding the key, per-game accounting, caching) so game
-  pods never hold a credential; v1 does not need it.
+- **Credentials.** `ANTHROPIC_API_KEY` lives in a Kubernetes `Secret` in `sc-games`, mounted only
+  into the `strategist` container of a tier that has one. As built there is **one Secret per seat**
+  (`game-<shortId>-bot-<player>-llm`), minted by the manager from the key the seat's owner typed
+  into the web UI and deleted with the seat — not the one shared `ai-player-llm` this proposal
+  assumed. That is what makes cost attributable: the person who asked for a thinking bot is the one
+  paying, and it is also why they get to choose its model, effort and token budget. It stays a
+  `Secret` rather than a chart value because chart values travel into the Argo CD `Application`'s
+  `spec`, which is an ordinary readable object. A v2 option is an in-cluster *LLM gateway* (one
+  egress point holding the key, per-game accounting, caching) so game pods never hold a credential;
+  v1 does not need it.
 - **Network.** Bot containers need egress to the provider's API endpoint on 443 and DNS, nothing
   else; a `NetworkPolicy` on the bot container's labels expresses exactly that. The SDK honours the
   usual proxy environment variables if the cluster routes egress through one.

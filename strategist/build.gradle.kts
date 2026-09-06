@@ -27,14 +27,35 @@ val engineDir = generateSequence(rootDir) { it.parentFile }
     .map { File(it, "rulesEngine") }
     .first { File(it, "settings.gradle.kts").exists() }
 
+val rulesFile = File(engineDir, "docs/rules.md")
+
 val copyRules by tasks.registering(Copy::class) {
-    from(File(engineDir, "docs/rules.md"))
+    from(rulesFile)
     into(layout.buildDirectory.dir("generated-resources/rules"))
 }
 
 sourceSets {
     main {
         resources.srcDir(copyRules.map { it.destinationDir })
+    }
+}
+
+// The rules digest must actually be IN the jar, and checking the copy's input is not enough: a
+// `Copy` whose source is missing is NO-SOURCE, so Gradle skips the task outright and any
+// `doFirst` on it with it. The resource is then simply absent and `KnowledgeBase.rulesMarkdown()`
+// throws `missing resource /rules.md` at the first prompt — in a running game, not in a build.
+//
+// That is not hypothetical. The brain image shipped exactly that way, because
+// `brain-app/Dockerfile.dockerignore` excluded `rulesEngine/docs/` and nothing here objected.
+tasks.named<ProcessResources>("processResources") {
+    doLast {
+        val digest = File(destinationDir, "rules.md")
+        if (!digest.isFile || digest.length() == 0L) {
+            error(
+                "the rules digest did not reach the resources: expected ${digest.path}, generated " +
+                    "from ${rulesFile.path}. Without it the strategist throws at its first prompt.",
+            )
+        }
     }
 }
 

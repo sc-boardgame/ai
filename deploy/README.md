@@ -115,9 +115,15 @@ waits forever.
 ## Cluster prerequisites
 
 1. **The images and the chart in Harbor** — a tag, per *Releasing* above.
-2. **No LLM Secret to create.** Every `hard` seat brings its own key, and the manager mints and
-   deletes that seat's Secret itself. There is nothing for an operator to provision, and nothing
-   to rotate.
+2. **No LLM Secret for you to create** — but there is still one per seat, and it is load-bearing.
+   The manager mints `game-<shortId>-bot-<player>-llm` from the key its owner typed in, before the
+   seat's `Application`, and deletes it after. Nothing to provision, nothing to rotate.
+
+   It stays a `Secret` rather than becoming a plain chart value because chart values travel *into*
+   the Argo CD `Application`'s `spec`: an ordinary namespaced object that `kubectl get application
+   -o yaml`, the Argo CD UI and `helm get values` all print in full, with none of a `Secret`'s RBAC
+   separation. Removing the Secret would not remove the key from the cluster — it would move it
+   somewhere more people can read.
 3. **The manager's RBAC**: it already creates and deletes `Application`s and Secrets in these two
    namespaces, which is exactly what a bot needs. Nothing new.
 4. **The quota** — below.

@@ -17,14 +17,23 @@ FROM eclipse-temurin:24-jdk AS build
 WORKDIR /workspace
 
 # Wrapper + build scripts first, so dependency resolution caches independently of sources.
-COPY ai/gradlew                    ai/gradlew
-COPY ai/gradle                     ai/gradle
-COPY ai/settings.gradle.kts        ai/build.gradle.kts   ai/gradle.properties   ai/
-COPY ai/brain/build.gradle.kts     ai/brain/build.gradle.kts
-COPY ai/playbook/build.gradle.kts  ai/playbook/build.gradle.kts
-COPY ai/tactician/build.gradle.kts ai/tactician/build.gradle.kts
-COPY ai/sim/build.gradle.kts       ai/sim/build.gradle.kts
-COPY ai/brain-app/build.gradle.kts ai/brain-app/build.gradle.kts
+#
+# **Every module `brain-app` reaches, directly or not.** It pulls in `strategist` for the Hard tier
+# (`HardTier` is the only thing that dials SC_STRATEGIST_URL) and `api` through `playbook`, which
+# re-exports it — `api(project(":api"))`, so `RoundPlan` and `Deviation` are on playbook's own
+# compile classpath. A module missing from this list still *configures*, because
+# settings.gradle.kts includes it either way; it fails later, at `installDist`, as "package
+# RoundPlan does not exist", which reads like a source error rather than a missing COPY.
+COPY ai/gradlew                     ai/gradlew
+COPY ai/gradle                      ai/gradle
+COPY ai/settings.gradle.kts         ai/build.gradle.kts   ai/gradle.properties   ai/
+COPY ai/api/build.gradle.kts        ai/api/build.gradle.kts
+COPY ai/brain/build.gradle.kts      ai/brain/build.gradle.kts
+COPY ai/playbook/build.gradle.kts   ai/playbook/build.gradle.kts
+COPY ai/tactician/build.gradle.kts  ai/tactician/build.gradle.kts
+COPY ai/strategist/build.gradle.kts ai/strategist/build.gradle.kts
+COPY ai/sim/build.gradle.kts        ai/sim/build.gradle.kts
+COPY ai/brain-app/build.gradle.kts  ai/brain-app/build.gradle.kts
 COPY rulesEngine/gradlew             rulesEngine/gradlew
 COPY rulesEngine/gradle              rulesEngine/gradle
 COPY rulesEngine/settings.gradle.kts rulesEngine/build.gradle.kts rulesEngine/gradle.properties rulesEngine/
@@ -33,9 +42,14 @@ COPY rulesEngine/settings.gradle.kts rulesEngine/build.gradle.kts rulesEngine/gr
 RUN cd ai && ./gradlew --no-daemon :brain-app:dependencies --configuration runtimeClasspath > /dev/null
 
 COPY rulesEngine/src rulesEngine/src
+# `strategist`'s build copies the engine's docs/rules.md into its resources (the §5.6.2 rules
+# digest), so that one file travels too — Dockerfile.dockerignore re-includes it by name.
+COPY rulesEngine/docs/rules.md rulesEngine/docs/rules.md
+COPY ai/api           ai/api
 COPY ai/brain         ai/brain
 COPY ai/playbook      ai/playbook
 COPY ai/tactician     ai/tactician
+COPY ai/strategist    ai/strategist
 COPY ai/sim           ai/sim
 COPY ai/brain-app     ai/brain-app
 
