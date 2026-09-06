@@ -16,7 +16,10 @@ AI players for the digital *StarCraft: The Board Game* — the seat-side counter
   the HTTP/SSE seat client. Read this to work on the code.
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) — the roadmap (A1–A7) with the
   status of every work package.
-- `brain/`, `playbook/`, `sim/`, `brain-app/`, `wire-contract/` — the Gradle modules (below).
+- `brain/`, `playbook/`, `tactician/`, `strategist/`, `sim/`, `brain-app/`, `strategist-app/`,
+  `wire-contract/` — the Gradle modules (below).
+- [`charts/sc-ai-bot`](charts/sc-ai-bot) and [`deploy/README.md`](deploy/README.md) — how a seat
+  becomes a running bot.
 - [`tools/autoplay`](tools/autoplay), [`tools/bench`](tools/bench) — the A0 spikes that produced
   the measurements in the architecture's Appendix A.
 
@@ -37,9 +40,10 @@ preconditions, stack constraints and execution scripts — which the reflex plan
 the strategist all share. A per-seat *policy profile*
 (doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
 temperature, persona) is chosen or randomized per game and shapes every layer. Every layer is a
-complete player without the layers above it, which is also the difficulty ladder. Deployment v1 is
-one pod per AI seat with two containers — a JVM `brain` and, for LLM tiers, a `strategist` —
-rendered by the game server's Helm chart from the game's values and torn down with the game.
+complete player without the layers above it, which is also the difficulty ladder. Deployment is
+one pod per AI seat with two containers — a JVM `brain` and, on the Hard tier, a `strategist` —
+rendered by **this repository's own `sc-ai-bot` Helm chart**, one release per seat, created by the
+manager when an owner fills a seat and deleted when they free it or the game ends.
 
 ## Layout
 
@@ -54,15 +58,19 @@ strategist-app/ the strategist container: the brain <-> strategist HTTP API, met
 sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, the Hard factory
 brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, the Hard tier, Dockerfile
 wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
-deploy/         how the bots reach the cluster: images, chart values, manager fields, quota, operations
+charts/         sc-ai-bot: one Helm release per AI seat, published to the registry on every tag
+deploy/         how a bot reaches the cluster: images, releases, prerequisites, quota, operations
 tools/          the A0 spikes
 docs/           architecture, system description, implementation plan, milestone records
 ```
 
-Not yet done (see the plan): the strategist's reflection memo and battle-stance calls, and running any
-of the deployment on the cluster — images, the chart's `bots` block, the manager's AI seats, `/metrics` and
-the wire-manifest gate are built but unproven there; see
-[`docs/plans/track-d-deployment.md`](docs/plans/track-d-deployment.md).
+A **tag of this repository is an AI release**: the two images and the `sc-ai-bot` chart are
+published together, and the chart version is what the manager's AI-version selector offers. See
+[`deploy/README.md`](deploy/README.md).
+
+Not yet done (see the plan): the strategist's reflection memo and battle-stance calls, and running
+any of the deployment on the cluster — the images, the chart, the manager's AI seats, `/metrics`
+and the wire-manifest gate are built and tested but unproven against a real cluster.
 
 ## Build and run
 

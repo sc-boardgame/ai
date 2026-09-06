@@ -467,7 +467,7 @@ over `HttpStrategistClient` for `SC_TIER=hard`.
 
 | Where | What |
 |---|---|
-| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§15) |
+| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
 | `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed; timing fit |
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, unknown plays, bad area indices and malformed contingencies; the assumptions rule |
@@ -505,52 +505,62 @@ Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
 - `TakeEventCardOption` with an empty Event deck throws `IndexOutOfBoundsException` inside
   `ExecutionDecider.decideTakeEventCardOption` (four-player games reach it).
 
-## 15. Deployment
+## 19. Deployment
 
-The one-pod-per-AI-seat topology of the architecture's §7.2, as built across three repositories
-(operating notes: [`../deploy/README.md`](../deploy/README.md); the record of what was and was not
-validated: [`plans/track-d-deployment.md`](plans/track-d-deployment.md)).
+One AI seat is one Helm release. Operating notes: [`../deploy/README.md`](../deploy/README.md).
 
 **Images** (`brain-app/Dockerfile`, `strategist-app/Dockerfile`; both built from the parent
-directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain` runs `ai.app.Main`
-on `eclipse-temurin:24-jre` as UID 10001 with `-XX:+UseSerialGC -XX:MaxRAMPercentage=50` (a ~384 Mi
-heap under the chart's 768 Mi limit), `SC_HEALTH_PORT=8080`, `SC_JOURNAL=/journal/decisions.jsonl`;
-`ai-strategist` runs `ai.strategist.app.Main` on 8090 and is written against Track S's contract
-(env `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODEL`, `SC_STRATEGIST_TOKEN_CAP`, `ANTHROPIC_API_KEY`).
-`.github/workflows/images.yml` builds both on every PR and push (GitHub, no push), mirrors the
-repository to Gitea, and on the Gitea runner builds with kaniko and pushes
-`registry.example.com/sc-boardgame/ai-brain` and `…/ai-strategist` as `<sha8>` (and
-`<tag>-<sha8>`, `<tag>` on a tag), the server pipeline's rules and secrets throughout.
+directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain` runs
+`ai.app.Main` on `eclipse-temurin:24-jre` as UID 10001 with `-XX:+UseSerialGC
+-XX:MaxRAMPercentage=50` (a ~384 Mi heap under the chart's 768 Mi limit), `SC_HEALTH_PORT=8080`,
+`SC_JOURNAL=/journal/decisions.jsonl`; `ai-strategist` runs `ai.strategist.app.Main` on 8090
+(`SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_TOKEN_CAP`, `SC_MODEL_*`, `ANTHROPIC_API_KEY`).
 
-**Chart** (`server/charts/sc-game-server` ≥ 0.2.0, values `bots`): `brainImage`,
-`strategistImage`, `seats[{player, tier, profile}]`, `llm{existingSecret, apiKeyKey, model,
-perGameTokenCap}`, plus defaulted `pacing`, `healthPort`, `strategistPort`, `brainJavaOpts`,
-`journal.sizeLimit`, `resources.{brain,strategist}`, `readiness`, `networkPolicy`. Per seat one
-`Deployment` `game-<shortId>-bot-<player>` (1 replica, `Recreate`, own selector labels so the game
-Service never routes to it): the `brain` container with `SC_BASE=http://game-<shortId>-sc-game-server:7070`,
-`SC_SEAT`, `SC_TIER`, `SC_PROFILE` (`random` or `DOCTRINE:TEMPERAMENT`), `SC_SEED` (the game's),
-`SC_PACING`, `SCBG_SEAT_TOKENS` from the same `tokens.existingSecret` key the server reads, an
-`emptyDir` journal, readiness on `/healthz`; for `hard`/`commander` also `SC_STRATEGIST_URL=http://localhost:8090`
-and the `strategist` container with the key from `bots.llm.existingSecret`. Two egress-only
-NetworkPolicies: every bot pod to the game pod on 7070 and to DNS; pods with a strategist
-additionally to 443 outside the private ranges (per pod — a policy cannot tell containers apart).
-A seat not in `game.players`, a seat listed twice, or a needed image left blank fails the render.
-`ci/bots-values.yaml` is the fixture mirroring the manager's output; `tests/invalid/bot-bad-tier.yaml`
-must be rejected by the schema.
+**Pipelines.** `.github/workflows/ci.yml` verifies on GitHub — the wire-manifest gate, then
+compile and the whole suite against the `.engine-ref`/`.server-ref` checkouts — and
+`push-to-gitea.yml` mirrors every branch and tag to the self-hosted Gitea, because Harbor is
+reachable only from the cluster's own runner. There,
+[`.gitea/workflows/build-publish.yml`](../.gitea/workflows/build-publish.yml) verifies again, lints
+and golden-renders the chart, and builds both images with kaniko at `<sha8>`. **On a tag** it also
+pushes them at `<tag>` and `<tag>-<sha8>` and packages `sc-ai-bot` at the tag's semver with
+`--app-version <tag>-<sha8>`. A tag of this repository is therefore an AI release, and its
+version is one number end to end: the chart version the manager offers, and — through the chart's
+appVersion — the images that chart deploys.
 
-**Manager** (migration V6, append-only): `game_seat.controller` (`HUMAN|AI`), `tier`, `profile`
-(text, the brain's own `SC_PROFILE` form); an AI seat is never claimed (a CHECK, and `claim` only
-picks human rows). `POST /api/sessions` takes `seats[{controller, tier?, profile?}]`, one per seat;
-`buildValues` emits the `bots` block for the AI rows and nothing for a game without them;
-claim, invite and reveal answer 409 for a bot's seat; `PublicSeat` carries `controller` and `tier`
-(public) and `profile` (owner-only); the create form has per-seat "Who plays" rows (Human/AI, tier,
-one of the five implemented doctrines or random, temperament), the browser and the game page label
-"AI · Hard". `PUT`/`DELETE /api/sessions/:id/seats/:i/bot` hand a free seat to a bot or back on a
-running game: the row changes under the session lock, then `provisioner.reconfigure` merge-patches
-`spec` on the Argo CD `Application` (chart version read off the live object); on failure the row is
-restored and an `ERROR{stage: reconfigure}` audited. Configuration: `BOT_BRAIN_IMAGE` (the on/off
-switch — unset, an AI seat is refused with 503), `BOT_STRATEGIST_IMAGE`, `BOT_LLM_SECRET`,
-`BOT_LLM_MODEL`, `BOT_LLM_TOKEN_CAP`.
+**Chart** ([`../charts/sc-ai-bot`](../charts/sc-ai-bot), one release per SEAT, named
+`game-<shortId>-bot-<player>`): values `seat{gameId, player, tier, profile, seed, pacing,
+thinking}`, `game.url`, `tokens{existingSecret, seatTokensKey}`, `image{registry, brainRepository,
+strategistRepository, tag, …}`, `brain{healthPort, journalPath, resources, javaOpts}`,
+`strategist{mode, port, tokenCap, models, llm{existingSecret, apiKeyKey}, resources}`, `service`,
+`probes.readiness`, `networkPolicy`. It renders a `Deployment` (1 replica, `Recreate`, its own
+`app.kubernetes.io/name: sc-ai-bot` so the game's Service cannot select it), a `ServiceAccount`
+with no API token, a metrics `Service` and an egress-only `NetworkPolicy`.
+
+The `brain` container gets `SC_BASE` (the game's in-cluster Service, never its Route),
+`SC_SEAT`, `SC_GAME_ID`, `SC_TIER`, `SC_PROFILE`, `SC_SEED` (the game's), `SC_PACING`, and
+`SCBG_SEAT_TOKENS` from the same `tokens.existingSecret` key the game server reads — one packed
+blob, one Secret, both consumers. **`hard` and only `hard`** additionally gets
+`SC_STRATEGIST_URL=http://localhost:8090` and the `strategist` container: that is what
+`ai.app.Main` wires, `commander` being a larger search rather than a bigger model. The provider
+key is never a value, only the name of a Secret; `values.schema.json` refuses
+`strategist.llm.apiKey`, a `probes.liveness` block (`/healthz` goes 503 after 90 s of silence,
+which a slow *human* turn also produces) and a pinned `runAsUser`. Egress is the game's own pods
+on 7070 and DNS on 53 **and 5353**, plus 443 outside the private ranges for a `claude` strategist
+seat; ingress is untouched so `/metrics` stays scrapeable.
+
+**Manager.** `game_seat` records who plays a seat and what they run: `controller` (`HUMAN|AI`),
+`tier`, `profile` (the brain's own `SC_PROFILE` text), `bot_version` (the `sc-ai-bot` chart
+version) and `llm_key_source` (`OWNER|SHARED`, never a key). An AI seat is never claimed — a CHECK,
+and `claim` only picks human rows — so claim, invite and reveal answer 409 for one.
+`POST /api/sessions` takes `seats[{controller, tier?, profile?, version?, llmApiKey?}]`, and
+`PUT`/`DELETE /api/sessions/:id/seats/:i/bot` fill or free a seat on a game that is already
+running: one `sc-ai-bot` Application is created or deleted beside the game server, which is
+neither re-rendered nor restarted. `GET /api/bot-versions` lists the published chart versions, and
+an absent `version` resolves to the newest at create time — "the latest AI, by default", with no
+values file to edit. An owner-supplied key goes straight into `game-<shortId>-bot-<player>-llm`
+and is never stored, echoed or logged; `BOT_LLM_SECRET` names a shared fallback. Configuration:
+`BOT_CHART_NAME`, `BOT_CHART_REPO_URL`, `BOT_LLM_SECRET`, `BOT_LLM_SECRET_KEY`, `BOT_LLM_MODEL`,
+`BOT_LLM_TOKEN_CAP`.
 
 **Metrics** (`ai.app.Metrics`, `GET /metrics` on the health port, Prometheus text format): a
 `Journal` decorator counting every decision — `bot_decisions_total{seat,cluster,provider}`,

@@ -27,7 +27,7 @@ play-throughs surfaced; Appendix C has references.
 | D1 | **Layered hybrid**: rule-based *reflex* policies → simulation-based *tactician* → LLM *strategist*, with a *belief model* feeding all three. Each layer is a complete player on its own; each higher layer only *biases* the layer below. | ~60 % of a seat's decisions are mechanical, ~30 % are tactical and benefit from lookahead with hidden-information sampling, ~10 % are strategic and long-horizon. No single technique covers all three well; benchmarks (Appendix C) show LLMs alone are tactically weak, and pure search lacks a coherent multi-round plan. |
 | D2 | **The brain runs on the JVM and embeds `rulesEngine` as a library**, exactly like `server` does (Gradle composite build, pinned by an `.engine-ref`). | The engine is a pure `(state, command) → (state, events)` function with a legal-move generator. That is a ready-made simulator. Re-implementing 352 rules in another language for search is the single largest risk you could take on; using the real engine makes the AI's model of the rules drift-free by construction. |
 | D3 | **The LLM never emits commands.** It emits a structured *plan* (JSON, schema-validated) that the lower layers translate into legal commands, deviating and reporting back when the plan is illegal or dominated. | Removes the "hallucinated illegal move" failure mode entirely, bounds latency to phase boundaries (a handful of calls per round, not one per command), and keeps the system playable when the LLM is slow, unavailable, or switched off. |
-| D4 | **Deployment v1: one pod per AI seat, two containers** — `brain` (seat client, router, reflex, belief, evaluator, tactician with the embedded engine) and, for tiers that use an LLM, `strategist` (context builder, knowledge base, provider adapter) — rendered by a `bots:` values block in the `sc-game-server` Helm chart, so the game's Argo CD `Application` owns them. They talk over a small asynchronous JSON API inside the pod. | Truly "on demand" with zero new control-plane machinery: the manager already creates one `Application` per game and mints seat tokens into a per-game `Secret`. Per-seat pods give isolation by process, per-seat limits and tiers, and bots that can be added to a running game without restarting the server. The split is at the one seam where data changes form (rendered text and scored candidates to the LLM) — splitting the search loop further would only serialize engine state. A sidecar-in-the-game-pod variant is kept as the cheapest fallback; shared strategist, simulation pool and fleet are the v2 options. (§5.1, §7.2, §7.3, §7.5) |
+| D4 | **Deployment: one pod per AI seat, two containers** — `brain` (seat client, router, reflex, belief, evaluator, tactician with the embedded engine) and, on the Hard tier, `strategist` (context builder, knowledge base, provider adapter) — rendered by this repository's own `sc-ai-bot` chart, one Argo CD `Application` per seat beside the game's. They talk over a small asynchronous JSON API inside the pod. | Truly "on demand" with zero new control-plane machinery: the manager already creates one `Application` per game and mints seat tokens into a per-game `Secret`. Per-seat pods give isolation by process, per-seat limits and tiers, and bots that can be added to a running game without restarting the server. The split is at the one seam where data changes form (rendered text and scored candidates to the LLM) — splitting the search loop further would only serialize engine state. A sidecar-in-the-game-pod variant is kept as the cheapest fallback; shared strategist, simulation pool and fleet are the v2 options. (§5.1, §7.2, §7.3, §7.5) |
 | D5 | **Java 24 for the brain; the strategist is language-agnostic behind the API (JVM in v1 for one toolchain); no Go in v1.** Go remains the right tool if a Kubernetes operator or a fleet controller is built later. | Embedding the engine (D2) forces the JVM for the brain. The strategist never sees engine types, so it could be Python or TypeScript later without touching the brain. Adding a Go control plane for what the manager's provisioner already expresses as Helm values would be complexity without a consumer. |
 | D6 | **Every decision is journaled** (inputs, candidates, chosen command, provider, timing, LLM request/response ids). Non-LLM tiers are deterministic given a seed; LLM outputs are recorded so any game can be replayed and any position turned into a regression test. | The engine's own replayability is the property that makes it debuggable; the AI must not break it. |
 | D7 | **The arena — bot vs. bot in-process, no server — is the primary development tool**, and the win-rate ladder it produces is the acceptance metric for every milestone. | In-process random play runs a whole game in well under a second (Appendix A); the arena is also the best fuzzer the engine has, as Appendix B shows. |
@@ -1114,7 +1114,8 @@ ai/
   brain-app/    main for the brain container: config from env, seat wiring, /healthz, metrics (depends on brain, tactician, sim)
   strategist-app/ main for the strategist container: the §7.5 API server, scheduler, adapters (depends on strategist)
   api/          the brain ↔ strategist JSON schemas (SituationReport, Plan) shared by both apps
-  deploy/       two Dockerfiles, the chart templates/values fragment for sc-game-server `bots:`, kustomize for v2 options
+  charts/       sc-ai-bot: one Helm release per AI seat, published on every tag
+  deploy/       two Dockerfiles' notes, the release pipeline, cluster prerequisites, quota, operations
   tools/        spikes (autoplay, bench) and analysis scripts
   docs/         this document, plan records per milestone
 ```
@@ -1146,71 +1147,77 @@ that package into a small `server-codec` module the server and the AI both depen
 depend on the server project through the same composite build and import only `codec` (a contract
 test forbids anything else, mirroring the server's own "facade only" rule toward the engine).
 
-### 7.2 Container and Kubernetes — v1: one pod per AI seat
+### 7.2 Container and Kubernetes — one pod per AI seat
 
-The game server chart (`server/charts/sc-game-server`) is the natural home for the bot workloads,
-because the manager already creates exactly one Argo CD `Application` per game from that chart and
-tears it down with the game: every template the chart renders is owned by that `Application` and
-disappears with it. Adding bots is therefore a values block, not a controller:
+One AI seat is one Helm release of this repository's own `charts/sc-ai-bot`, installed by the
+manager as an Argo CD `Application` named `game-<shortId>-bot-<player>` beside the game's own
+`sc-game-server` release. (This proposal originally put the bots in the *game server's* chart, as a
+`bots:` values block. The seam moved one step out during implementation, and the reasons are the
+three bullets under "Why a release per seat" below.) The values, in full:
 
 ```yaml
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player2
+  tier: hard          # easy | medium | hard | commander — only `hard` adds the strategist container
+  profile: random     # `random`, or a DOCTRINE:TEMPERAMENT pick from §5.8
+  seed: "4242"        # the game's, so the bot's choices replay with the game
 game:
-  players: [player1, player2, player3]
-bots:
-  brainImage: registry.example.com/sc-boardgame/ai-brain:0.1.0
-  strategistImage: registry.example.com/sc-boardgame/ai-strategist:0.1.0
-  seats:
-    - player: player2
-      tier: hard          # easy | medium | hard | commander — hard and commander add the strategist container
-      profile: random     # a profile name from §5.8, or random from the faction's distribution
-    - player: player3
-      tier: medium
-      profile: { doctrine: TURTLE, temperament: DEFENSIVE }
-  llm:
-    existingSecret: ai-player-llm     # key ANTHROPIC_API_KEY; mounted only into strategist containers
-    model: claude-opus-5
-    perGameTokenCap: 2000000
-  resources:
-    brain:      { requests: { cpu: 250m, memory: 384Mi }, limits: { cpu: "2",   memory: 768Mi } }
-    strategist: { requests: { cpu: 50m,  memory: 128Mi }, limits: { cpu: 500m, memory: 256Mi } }
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070   # the game's Service; no Route, no CORS
+tokens:
+  existingSecret: game-9f3c1a2b-tokens        # the SAME Secret the game server reads
+strategist:                                   # only read on a `hard` seat
+  llm: { existingSecret: game-9f3c1a2b-bot-player2-llm, apiKeyKey: ANTHROPIC_API_KEY }
+  models: { deep: claude-opus-5 }
+  tokenCap: 2000000
+# image.tag defaults to the chart's appVersion, which the release pipeline stamps with the images
+# built beside it — which is why a caller picks a CHART version and never an image tag.
 ```
 
-For each entry in `bots.seats` the chart renders one `Deployment` `game-<shortId>-bot-<player>`
-(`replicas: 1`, `Recreate`) with:
+The release renders one `Deployment` (`replicas: 1`, `Recreate`) with:
 
-- a **`brain`** container — env `SC_BASE=http://game-<shortId>:7070` (the chart's existing
-  `Service`, so no Route and no CORS are involved), `SC_SEAT=player2`, `SC_TIER`, `SC_PROFILE`,
-  `SC_STRATEGIST_URL=http://localhost:8090` when the tier has one, the seat token read from the
-  same `tokens.existingSecret` the server reads (`SCBG_SEAT_TOKENS` already carries every seat's
-  token; the brain extracts its own entry and holds nothing else), and an `emptyDir` for the
-  journal (or the game's Postgres, since the chart already carries `database.*`);
-- a **`strategist`** container only for tiers that use one — env `ANTHROPIC_API_KEY` from
-  `bots.llm.existingSecret`, the model and cost cap, the knowledge base baked into the image;
-- a `NetworkPolicy` allowing the pod egress to the game `Service` on 7070, DNS, and — for the
-  strategist container only — the LLM provider on 443;
-- readiness on the brain's `/healthz` ("connected to the game, last event age below threshold").
+- a **`brain`** container — env `SC_BASE` (the game's in-cluster `Service`, so no Route and no CORS
+  are involved), `SC_SEAT`, `SC_GAME_ID`, `SC_TIER`, `SC_PROFILE`, `SC_SEED`,
+  `SC_STRATEGIST_URL=http://localhost:8090` on a `hard` seat, the seat token read from the same
+  `tokens.existingSecret` the server reads (`SCBG_SEAT_TOKENS` carries every seat's token; the
+  brain extracts its own entry and holds nothing else), and an `emptyDir` for the journal;
+- a **`strategist`** container **only on `hard`** — env `ANTHROPIC_API_KEY` from a Secret named by
+  the values (never a value), the models and the cost cap, the knowledge base baked into the image.
+  `commander` is a deeper search at the same cost as `medium` and runs no strategist;
+- a `ServiceAccount` with no API token, and a `Service` so `/metrics` can be scraped;
+- an egress-only `NetworkPolicy`: the game's own pods on 7070, DNS on 53 and 5353, and — for a
+  `claude` strategist seat — 443 outside the private ranges. A policy selects pods rather than
+  containers, so the brain of a hard seat shares that last allowance; it holds no credential;
+- readiness on the brain's `/healthz` ("connected to the game, last event age below threshold"),
+  and deliberately no liveness probe: `/healthz` goes 503 after 90 s of silence, which a slow
+  *human* turn also produces.
 
 Why this shape:
 
-- **On demand by construction.** The bot exists exactly while the game's `Application` exists;
-  the manager's `provision`/`destroy` and orphan sweep cover it unchanged.
-- **Additive.** A bot can be added to or removed from a *running* game by changing the
-  `Application`'s values (the manager today only creates and deletes `Application`s; an update
-  path is a small extension): Argo syncs a new `Deployment` and the game server pod is never
-  restarted. A sidecar would need a `Recreate` of the game pod.
+- **On demand by construction.** The bot exists exactly as long as its `Application` does, and the
+  manager deletes a game's bots with the game.
+- **Additive.** A bot is added to or removed from a *running* game by creating or deleting one
+  `Application`: Argo syncs one `Deployment` and the game server pod is never restarted. A sidecar
+  would need a `Recreate` of the game pod.
 - **Isolated.** Hidden information is separated by process and pod, resource limits and logs are
   per seat, and a crash of one bot does not touch the game or the other bots. The brain
   re-bootstraps from `/api/view` on restart; tokens are injected so they survive.
 - **Tier-shaped.** The strategist container's presence is decided per seat by the tier; an Easy
   bot is one small container.
 
-**Resource math.** Requests per Hard seat ≈ 0.3 CPU / 512 Mi; limits 2.5 CPU / 1 Gi. Today's
-`sc-games` quota (requests 2 CPU / 8 Gi, limits 12 CPU / 14 Gi, **24 pods**) was sized for ~10
-game servers alone; with an average of two bot seats per game the pod count, not memory, is the
-first ceiling (10 games → 30 pods). Raise the quota to ~48 pods / 24 Gi limits for the same ten
-games, or accept fewer concurrent games with bots. JVM sizing: AppCDS, `-XX:+UseSerialGC`, a
-256–384 Mi heap, a `-XX:ActiveProcessorCount` matched to the limit so the tactician's parallel
-rollouts use the burst.
+**Why a release per seat, rather than the game chart's `bots:` list.** Adding a bot must not
+re-render the values on the pod holding a live game — a mistake in that render lands on the game
+itself. Seats are versioned independently, so an owner can pick the AI version per seat and compare
+two releases inside one game; a bundled list forces one version on every bot and couples it to the
+*server's* chart version. And teardown becomes a delete whose cascade finalizer takes the
+`Deployment` with it, rather than a diff.
+
+**Resource math.** Requests per hard seat ≈ 150m CPU / 576 Mi, limits 3 CPU / 1.25 Gi; a seat
+without a strategist is 100m / 384 Mi. Against the current `sc-games` quota (requests 2500m CPU /
+32 Gi, 115 pods — sized for 100 game servers at 20m/256Mi) the binding constraint is
+**`requests.cpu`, not pods**: one hard seat reserves as much as seven game servers. The honest
+options are in `deploy/README.md`. JVM sizing: `-XX:+UseSerialGC`, a 256–384 Mi heap, and a
+`-XX:ActiveProcessorCount` matched to the limit so the tactician's parallel rollouts use the burst.
 
 **Alternative kept in reserve: sidecar in the game pod.** One `brain` container in the game
 server's pod hosting all AI seats of that game over `localhost`. Cheapest (one JVM per game, no
@@ -1219,14 +1226,13 @@ isolation, per-seat limits and additive bots. If the pod quota is the binding co
 first — the brain's seat-hosting code is the same either way (it must support several seats for
 the arena anyway), only the `Deployment` templates differ.
 
-Changes outside this repo, all small: **`server`** — the chart's `bots` block and templates, and
-optionally a `GET /api/meta` field listing seat kinds so UIs can label "AI (Hard)". **`manager`** —
-`POST /api/sessions` accepts `seats[].controller: HUMAN | AI` with `tier` and an optional `profile`
-(a doctrine/temperament pick or `random`; the create-game form offers the doctrines of §5.8 as
-choices), `game_seat` gains those columns (append-only migration), `buildValues` emits the `bots`
-block, `claim`/`reveal` refuse AI seats, the browser lists them as taken by "AI · Hard", and an
-`Application` *update* path for adding a bot to a running game. No change to join, invite links or
-hotseat.
+Changes outside this repo: **`server`** — none. The bot chart lives here and reads the game's
+Service and token Secret by name, so the game server's chart is untouched, which is the second
+benefit of the seam moving. **`manager`** — `POST /api/sessions` accepts
+`seats[].controller: HUMAN | AI` with `tier`, an optional `profile`, an optional `version` and an
+optional `llmApiKey`; `game_seat` gains those columns (append-only migrations); the seat's
+`Application` is created and deleted per seat; `claim`/`reveal` refuse AI seats; the browser lists
+them as taken by "AI · Hard". No change to join, invite links or hotseat.
 
 ### 7.3 v2 options: shared strategist, simulation pool, fleet — and where Go fits
 
@@ -1314,7 +1320,7 @@ Each milestone ends with the arena ladder updated and a plan record under `docs/
 | A3 | **Tactician: battles** | determinizer, belief model (cards), ISMCTS for card placement, flat MC for arrangement/support/retreat | beats A2 > 65 % in 2-player; battle-outcome regression suite from journaled positions |
 | A4 | **Tactician: movement, build, research, planning** | macro-action generators, flat MC over determinizations to end of round, order priors and the Planning-phase simulation (§6.6), the tech value table (§6.5) | beats A3 > 60 %; 6-player arena games stable; the value table reproduces known-good tech paths |
 | A5 | **Strategist** | the `Strategist` port and Claude adapter (§5.6.1), the context builder with the generated static prefix and pre-evaluated candidates (§5.6.2), the strategy knowledge base (§5.6.3), plan schema with contingencies, the asynchronous scheduler and plan cache (§5.10), draft/deep refinement, deviation feedback, reflection memo, recorder/replayer, cost caps | Hard beats Medium > 55 % *and* human raters prefer its play (plausibility survey); plan-deviation rate < 30 %; p95 reaction time of a Hard bot equal to Medium's on routine decisions, surprise decisions inside the thinking clock, and the worked example of §5.11 reproduced as a position test |
-| A6 | **Deployment** | brain and strategist images, the chart's `bots` templates (per-seat pods, §7.2), the pod-internal API (§7.5), manager seat kinds and UI, quota change, CI wire-manifest gate, metrics | a game with two AI seats created from the manager plays to completion on the cluster; a third bot added to the running game joins without a server restart; teardown leaves nothing behind |
+| A6 | **Deployment** | brain and strategist images, the `sc-ai-bot` chart (one release per seat, §7.2), the pod-internal API (§7.5), manager seat kinds and UI, quota change, CI wire-manifest gate, metrics | a game with two AI seats created from the manager plays to completion on the cluster; a third bot added to the running game joins without a server restart; teardown leaves nothing behind |
 | A7 | **Commander tier & polish** | order priors from human journals, personalities, commander's log in the UI, pacing | player feedback |
 | A8 | (optional) **Self-play learning** | value network on the arena's data as an evaluator replacement | only if A4's tactician is CPU-bound in practice |
 

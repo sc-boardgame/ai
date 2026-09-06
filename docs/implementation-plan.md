@@ -140,9 +140,9 @@ Done when Hard beats Medium > 55 % and the §5.11 worked example passes as a pos
 
 ### A6 — Deployment (§7.2)
 
-Images, chart `bots` templates in `server/charts/sc-game-server`, `NetworkPolicy`, manager seat
-kinds, quota change, CI wire-manifest gate against `.engine-ref`, metrics. Done when a manager-created
-game with two AI seats plays to completion on the cluster.
+Images, the `sc-ai-bot` chart in this repository (one release per seat), `NetworkPolicy`, manager
+seat kinds and the AI-version selector, quota change, CI wire-manifest gate against `.engine-ref`,
+metrics. Done when a manager-created game with two AI seats plays to completion on the cluster.
 
 ### A7 — Commander tier and polish
 
@@ -204,9 +204,9 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - A3.4 Position suite — done (T8).
 - A4 Planning simulation — done (T5); tech value table — done (T6, measured offline); shopping-list rollouts for Build/Research — done (`tactician.shopping`).
 - A7 Commander — done (T9): ISMCTS card placement, journal-learned priors; personas and the commander's log belong to the strategist track.
-- D1 Images — done: `brain-app/Dockerfile`, `strategist-app/Dockerfile` (against Track S's contract, ahead of the module), `.github/workflows/images.yml` building both on every PR and publishing to Harbor from the Gitea runner. Not yet built by a Docker daemon anywhere — the first `build` job run is the proof.
-- D2 Chart — done in `server/charts/sc-game-server` 0.2.0: the `bots` values block and schema, one Deployment per AI seat with the brain and the optional strategist container, two egress NetworkPolicies, `ci/bots-values.yaml`. The golden render was produced by hand for want of `helm`; regenerate it with `tests/render.sh` on the first machine that has one (`plans/track-d-deployment.md`).
-- D3 Manager — done (manager M9): V6 seat `controller`/`tier`/`profile`, `POST /api/sessions` `seats[]`, `buildValues` emitting `bots`, claim/invite/reveal refusing AI seats, the create form and the "AI · Hard" labels, `PUT`/`DELETE …/seats/:i/bot` patching a running game's Application; 431 tests green against a real Postgres. Never run against a cluster.
+- D1 Images — done: `brain-app/Dockerfile`, `strategist-app/Dockerfile`, built on every push by `.gitea/workflows/build-publish.yml` and published to Harbor at `<sha8>`, plus `<tag>` and `<tag>-<sha8>` on a tag. Not yet built by a Docker daemon anywhere — the first `build-images` run is the proof.
+- D2 Chart — done, in THIS repository: `charts/sc-ai-bot`, one release per AI seat rather than a `bots` block inside the game server's chart, with `values.schema.json`, three `ci/` fixtures, golden renders and three invalid fixtures the schema must reject. Published on every tag, so an AI version is a chart version.
+- D3 Manager — done: V6/V7 seat `controller`/`tier`/`profile`/`bot_version`/`llm_key_source`, `POST /api/sessions` `seats[]`, `GET /api/bot-versions`, a per-seat `sc-ai-bot` Application, claim/invite/reveal refusing AI seats, the create form and the game page's per-seat "Add AI", an owner-supplied LLM key written straight into a per-seat Secret; 458 tests green against a real Postgres. Never run against a cluster.
 - D4 Operations — done: `/metrics` on the brain (`ai.app.Metrics`, scraped in a test), the wire-manifest gate (`WireManifestGateTest` against a pinned manifest, its own CI step), the quota re-derived in `deploy/README.md` (the ceiling is `requests.cpu`, not pods; no quota file was changed). Strategist metrics are Track S's container.
 - S1 Schemas — done: `api` with `SituationReport`, `Plan`, `RoundPlan`, the trigger vocabulary, `plan-schema.json` pinned to the records, `PlanValidator`.
 - S2 Port and adapters — done: `Strategist`, `NullStrategist`, `RecordedStrategist`/`RecordingStrategist`, `ClaudeStrategist` on anthropic-java 2.34.0 with structured output, caching breakpoint, per-kind models, timeouts, refusal/error handling, `TokenMeter`/`BudgetedStrategist`.
@@ -249,13 +249,13 @@ status of every step is kept in §7.
 | S5 The strategist container | `strategist-app`: the §7.5 API (`POST /v1/situations`, `GET /v1/plans/wait`, `GET /v1/plans/latest`, `/healthz`, `/metrics`) | end-to-end test: brain posts a situation, a recorded strategist answers, brain long-polls the plan |
 | S6 Brain integration | `StrategistClient` (HTTP) and an in-process binding; the playbook planner honours `plan.plays` with deviations reported; surprise score and graduated waiting in the seat client; reflection memo; the Hard tier in `brain-app` (`SC_TIER=hard`, `SC_STRATEGIST_URL`) | Hard plays a whole game with a recorded strategist; the §5.11 worked example passes as a position test |
 
-### Track D — deployment (`deploy`, `server` chart, `manager`)
+### Track D — deployment (`charts`, `deploy`, `manager`)
 
 | Step | Deliverable | Done when |
 |---|---|---|
-| D1 Images | Dockerfiles for `brain-app` and `strategist-app`, a CI workflow building and pushing them, JVM sizing flags | images build in CI |
-| D2 Chart | `server/charts/sc-game-server`: the `bots` values block, one Deployment per AI seat with the brain container and the optional strategist container, `NetworkPolicy`, readiness on `/healthz` | `helm template` renders the documented manifests for a mixed roster |
-| D3 Manager | `manager`: seat `controller`/`tier`/`profile` columns (append-only migration), the create-game form, `buildValues` emitting `bots`, claim/reveal refusing AI seats, the browser labelling AI seats, an Application update path for adding a bot | manager tests green; the docs show the create-game payload |
+| D1 Images | Dockerfiles for `brain-app` and `strategist-app`, a CI pipeline building and publishing them, JVM sizing flags | images build in CI; a tag publishes them |
+| D2 Chart | `charts/sc-ai-bot`: one release per AI seat — brain plus the strategist on `hard`, `NetworkPolicy`, readiness on `/healthz` — published on every tag so that an AI version is a chart version | `helm template` renders the documented manifests; the golden renders and the invalid fixtures gate CI |
+| D3 Manager | `manager`: seat `controller`/`tier`/`profile`/`bot_version`/`llm_key_source` columns (append-only migrations), the create-game form and the per-seat "Add AI", a per-seat Argo CD Application, an AI-version selector fed by the registry, an owner-supplied LLM key that reaches only a Secret, claim/reveal refusing AI seats | manager tests green; the emitted values equal the chart's own fixture |
 | D4 Operations | `/metrics` (Prometheus text) on both containers with the §7.4 metrics, quota change documented, the wire-manifest CI gate against `.engine-ref` | metrics scraped in a test; CI fails on a manifest change |
 
 ### Track X — closing
