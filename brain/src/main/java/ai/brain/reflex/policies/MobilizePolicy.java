@@ -11,6 +11,7 @@ import engine.state.PlanetId;
 import engine.state.Unit;
 import engine.state.UnitId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -19,10 +20,11 @@ import java.util.Set;
 /**
  * The Move Units step ({@code MOB-BG-030}…{@code 090}) as a reflex: attack the one enemy area we can
  * outnumber by the temperament's margin ({@code MOB-BG-060} allows one battle, {@code MOB-BG-090}
- * gives the attacker +2 over the limit), otherwise claim empty areas of value one unit at a time
- * ({@code CORE-BG-030}), keep a garrison in the base area, and pass. The plan is recomputed from the
- * current view on every call, so units already moved this order ({@code movedThisOrder}) shrink the
- * remaining work and the loop converges.
+ * gives the attacker +2 over the limit), otherwise claim the empty areas one unit at a time, most
+ * valuable first and skipping any our units may not enter ({@code CORE-BG-030}), keep a garrison in
+ * the base area, and pass. The plan is recomputed from the current view on every call, so units
+ * already moved this order ({@code movedThisOrder}) shrink the remaining work and the loop
+ * converges.
  */
 public final class MobilizePolicy implements Policy {
 
@@ -123,23 +125,23 @@ public final class MobilizePolicy implements Policy {
             }
         }
 
-        // 2. Claim: an empty area of value we do not yet hold, one unit each.
-        int claim = -1;
-        double claimScore = 0;
-        for (int a = 0; stance.claim() && a < b.areaCount(planet); a++) {
-            if (!b.isEmpty(planet, a)) {
-                continue;
+        // 2. Claim: the empty areas we do not yet hold, best first, one unit each. An area none of
+        // our movable units may enter — an AreaDef restriction such as Gehenna Station's flyers-only
+        // strategic area, or a full one (MOB-BG-030) — is skipped rather than ending the step: on an
+        // expansion the units that never land forfeit the Build waiting below (BLD-BG-120).
+        if (stance.claim()) {
+            List<Integer> claims = new ArrayList<>();
+            for (int a = 0; a < b.areaCount(planet); a++) {
+                if (b.isEmpty(planet, a)) {
+                    claims.add(a);
+                }
             }
-            double v = b.areaValue(planet, a);
-            if (v > claimScore) {
-                claimScore = v;
-                claim = a;
-            }
-        }
-        if (claim >= 0) {
-            Optional<Decision> move = bestMoveInto(s, movement, planet, claim, baseArea, garrison);
-            if (move.isPresent()) {
-                return move;
+            claims.sort(Comparator.comparingInt(a -> -b.areaValue(planet, a)));
+            for (int a : claims) {
+                Optional<Decision> move = bestMoveInto(s, movement, planet, a, baseArea, garrison);
+                if (move.isPresent()) {
+                    return move;
+                }
             }
         }
         // 3. Reinforce our base area when enemies are on the planet and it is thin.
