@@ -213,7 +213,7 @@ milestone record in [`plans/a1-reflex-bot.md`](plans/a1-reflex-bot.md).
 - S3 Context builder and knowledge base — done: `RulesDigest` from the engine's rules text, `StaticPrefix` per faction and ruleset (13.5 K / 17 K tokens), the knowledge Markdown, `ReportBuilder` and `ContextBuilder`.
 - S4 Scheduler and plan cache — done: `PlanCache`, `Scheduler` (single flight, supersede, pre-empt, invalidate, round budgets, long-poll), `ThinkingClock`, `Contingencies` over `Facts`.
 - S5 The strategist container — done: `strategist-app` with the §7.5 API, `/healthz`, `/metrics`, env configuration; end-to-end test with a recorded strategist.
-- S6 Brain integration — done: `StrategistClient` (HTTP and in-process), `PlanAwareOrderPlanner` with deviations, `SurpriseScore`/`WaitMode`, `HardSeat`, `HardFactory`, `SC_TIER=hard`; the §5.11 worked example passes as a position test. Not done: the reflection memo and battle-stance calls (the port and schedule accept them; nothing posts them yet).
+- S6 Brain integration — done: `StrategistClient` (HTTP and in-process), `PlanAwareOrderPlanner` with deviations, `SurpriseScore`/`WaitMode`, `HardSeat`, `HardFactory`, `SC_TIER=hard`; the §5.11 worked example passes as a position test; the reflection memo is posted once per completed round and read by the next round's plans. Not done: the battle-stance call (the port and schedule accept it; nothing posts it yet).
 
 ---
 

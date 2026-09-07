@@ -19,10 +19,12 @@ implementation departs from the plan and what the acceptance runs showed.
 - **The planets hash excludes order stacks.** A first version hashed stack owners too, which
   invalidated every plan on the next placement. Units and bases per area are hashed; token
   movements are the surprise detectors' business (§5.11), not a reason to discard the plan.
-- **Reflection memo and battle stance are accepted but never posted.** `CallKind.REFLECTION` and
-  `STANCE` exist in the schema, the model policy (Haiku / Sonnet) and the scheduler budgets, and
-  the slow tier renders the last plan's notes as the memo; the Hard seat does not yet post either
-  call. The prompt shape for a stance (a `BattleStance` schema) is not written.
+- **The battle stance is accepted but never posted.** `CallKind.STANCE` exists in the schema, the
+  model policy (Sonnet) and the scheduler budgets; the Hard seat does not post it, and the prompt
+  shape for a stance (a `BattleStance` schema) is not written. The reflection memo, which this
+  record first listed alongside it, is posted since the learning-loop change: one `reflection`
+  call per completed round with a plan, its notes carried as `SituationReport.memo` into the next
+  round's reports (`system.md` §15).
 - **The static prefix does not carry the doctrine.** §5.6.2 puts "persona and doctrine" in the
   static tier; the doctrine can switch mid-game, so it is rendered in the slow tier and echoed in
   the plan's assumptions instead. The persona is static, per faction, from the knowledge base.

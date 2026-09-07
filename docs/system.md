@@ -52,7 +52,8 @@ toolchain is Java 24, as in the engine.
   the round counter. The redacted view blanks every order, including the viewer's own, and the
   redacted `OrderPlaced` event drops the type for everyone, so a seat must remember its own
   placements from the `PlaceOrder` commands it submitted. `afterCommand`/`afterDecision` and
-  `afterEvent` return the next memory; a `PlanningPhaseBegan` event resets the round.
+  `afterEvent` return the next memory; a `PlanningPhaseBegan` event resets the round. Two things
+  outlive the round: the belief model's `CardKnowledge` and `OpponentOrderHabits` (§7).
 - **`Decision`** — the chosen command, the cluster it was routed to, the provider that answered,
   the scored candidates, and the playbook play instance it serves (if any).
 - **`DecisionRng`** — the only randomness inside a decision, seeded from
@@ -159,6 +160,14 @@ traced to the play it serves and the next placement knows which plays are half d
 - **`OrderPriors`** — `P(type | planet context)` for face-down tokens (contexts: the owner has a
   base there / units only / adjacency only), a JSON resource learned from arena games by
   `ai.sim.PriorsMain`, which sees full state through the arena's decision listener.
+- **`OpponentOrderHabits`** (kept in `SeatMemory`) — how many orders of each type every player has
+  revealed this game (`EXEC-BG-030` makes each reveal public); never reset. The determinizer's
+  prior for a player's face-down token is the table's row for the planet context pulled toward
+  his own frequencies, `(6 × P(type | context) + revealed(type)) / (6 + revealed(all))`
+  (`OrderPriors.weight(context, type, habits, pseudoCount)`): the table alone until he has shown
+  anything, his habits weighing as much as the table after six reveals, and a type he has never
+  shown keeping the table's share, so a habit is never mistaken for a rule. This is the one thing
+  a seat learns about hidden tokens within a game, and only Medium and above read it.
 - **`Tempo`** — End-Draws-Near count, the estimated stage of the top Event card, each player's
   conquest points, pace per round and distance to their victory threshold.
 - **`Evaluator.score(board, seat)`** — the position score with named terms: conquest points (scaled
@@ -195,7 +204,7 @@ pin a faction and a technology path (used by the offline measurements).
 | Hidden field | How it is filled |
 |---|---|
 | opponents' hands, every draw pile | from the faction's card pool (base-game or Brood War availability) minus the cards visible elsewhere (technology deck, discard, play area, own hand, cards face-up in the battle), shuffled; exactly `handSizes`/`combatCardDrawPileSizes` cards each |
-| face-down orders | our own from `SeatMemory`; each opponent's drawn from his printed token supply minus what he revealed this round, with a prior by planet context (base: Build-heavy; units only: Mobilize-heavy; adjacent only: Mobilize); the revealed order (public on the Execution frame, its planet on the Build/Mobilize/Research/Battle frame or from memory) keeps its exact id, and indices follow the engine's `placedCount` semantics |
+| face-down orders | our own from `SeatMemory`; each opponent's drawn from his printed token supply minus what he revealed this round, with a prior by planet context (base: Build-heavy; units only: Mobilize-heavy; adjacent only: Mobilize) blended with his revealed habits this game (`OpponentOrderHabits`, §7); the revealed order (public on the Execution frame, its planet on the Build/Mobilize/Research/Battle frame or from memory) keeps its exact id, and indices follow the engine's `placedCount` semantics |
 | the Event deck and others' drawn cards | the unseen event cards stacked by stage and shuffled within a stage; `drawnEventCardCounts` cards go to their holders first (`Revealed` once Step 8 has begun, `DrawnUnread` before), then `eventDeckSize` cards form the deck |
 | opponents' face-down battle cards | a standard from the opponent's sampled cards for every skirmish the view blanked once that side has placed (`BTL-BG-070`: the attacker first) |
 | pending Leadership commitments | a card of that faction and stage the player could still choose |
@@ -266,6 +275,40 @@ hill-climbing over `Weights`, tactical challenger vs. incumbent, accepted above 
 stop at, command cap, seat, bot tier and the expected decision (command kind; for a placement the
 order type and planet; provider or play-instance prefix). `PositionSuiteTest` replays every file
 listed in `positions/index.txt`; `PositionExporter` turns any journaled arena decision into one.
+
+**The post-mortem** (`ai.sim.postmortem`) is the offline half of learning for the layers that are
+code and data rather than a model: it rates journaled decisions in hindsight and turns the result
+into evidence a developer acts on (docs/architecture.md §5.9). `Counterfactual.rate` takes one
+decision with the *full* state it was made in — the truth no layer could see at play time —
+applies every candidate (the bot's own, plus every legal command when the list is short), plays
+each out with reflex bots to the end of the round over `samples` playouts, scores the seat with the
+evaluator, and reports a `Verdict`: the chosen command's mean score, the best candidate's, the
+regret between them, and whether the best command was on the bot's list at all — a *miss* is a
+candidate-generator defect, a *misranked* verdict a scorer defect. Deterministic given the game
+seed. Two sources feed it: `PostMortem.arena` plays a game with `Arena.DecisionSink` (every
+decision with its full state, input, memory and answer, before the command is applied), and
+`PostMortem.replay` refolds a real game from the server's durable JSONL journal (header plus one
+command per line, decoded by `WireCodec`) and re-attaches the brain's `SC_JOURNAL` lines to the
+seat's commands by their journaled text (`JournalReplay`), play instances included, so both paths
+give the same verdicts for the same game (tested). `PostMortem.report` aggregates regret,
+misrankings and misses per cluster and per provider and lists the worst decisions with what
+would have been better; `PostMortem.positions` writes the worst arena decisions as `Position`
+files expecting the better command, for a developer to confirm and add to the suite. Budgets:
+`QUICK` (2 playouts, 6 candidates) and `STANDARD` (4 and 8); Setup, single-candidate and
+mechanical clusters are never rated.
+
+```
+./gradlew :sim:installDist
+java -cp 'sim/build/install/sim/lib/*' ai.sim.postmortem.PostMortemMain arena 4 tactical reflex --seed 1000 --out /tmp/pm
+java -cp 'sim/build/install/sim/lib/*' ai.sim.postmortem.PostMortemMain replay --server-journal game.jsonl \
+     --bot-journal decisions.jsonl --seat player2 --budget standard --out /tmp/pm
+```
+
+What the loop needs and does not yet have is the journals surviving the pod: the brain writes
+`SC_JOURNAL` inside its container and the server keeps its journal in its own store, so today both
+are collected by hand (`oc cp` before the seat is freed; the server journal file, or the
+bug-report issue's event log turned back into JSONL). Persisting them from the chart and the
+manager is the next step; nothing in the tool changes when it lands.
 
 ```
 ./gradlew :sim:installDist
@@ -490,6 +533,20 @@ does not exist, or an order the board does not offer is an `ILLEGAL` deviation; 
 the reflex planner scores negative (a Build above our own Mobilize, `PLAN-BG-080`) keeps the
 reflex score and is a `DOMINATED` deviation. Deviations flow into the next report.
 
+**The reflection memo** (architecture §5.6.2's slow tier). Once a round with a plan is over the
+seat posts one background `reflection` report — at its first decision of the Regrouping phase,
+or, if none of its decisions passes through Regrouping, right before the next round's draft and
+deep reports are posted. Its `delta` is the round in words (`HardSeat.roundSummary`: conquest
+points and the swing since the round began, bases lost, battles won and lost, the orders we and
+they revealed, how often the seat stopped to think and with what outcome, unreported deviations,
+the End-Draws-Near count) and its `lastPlan` the round's plan. The prompt asks for an empty plan
+whose `notes` are the memo; the answer never enters the plan cache — a memo is not a plan and can
+never be "current" — but is carried as `SituationReport.memo` in every later report, rendered in
+the slow tier as "Your reflection on the round before", so the next round's draft, deep and
+urgent calls read the strategist's own hindsight. Reflection calls run on the reflection model of
+`ModelPolicy` (Haiku), count against the round's four "other" calls, and are exempt from the
+scheduler's pre-emption and invalidation: nothing that happens later can invalidate a look back.
+
 `HardFactory` (sim) builds Hard seats — a `TacticalBot` under a `HardSeat` — bound in process to
 one `Scheduler` per game over a recorded or null strategist; `HardTier` (brain-app) builds the same
 over `HttpStrategistClient` for `SC_TIER=hard`.
@@ -498,14 +555,14 @@ over `HttpStrategistClient` for `SC_TIER=hard`.
 
 | Where | What |
 |---|---|
-| `brain` | seat memory through a scripted Planning → Execution sequence; decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; area worth (a strategic area is worth more than nothing under Brood War, nothing but the printed value under the base game); the Special Order Pool budget (base game, an opening Brood War round, one R&D module spent by one gold token, a held strategic area) and the ordinary token outranking a dead gold one; reveal order sinking an unexecutable gold token; the arrival property — a Mobilize onto an empty planet never passes while it can still land a unit; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
+| `brain` | seat memory through a scripted Planning → Execution sequence; revealed-order habits counted per player across rounds and the blended prior (the table for a stranger, the habit after enough reveals, no type ever ruled out); decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; area worth (a strategic area is worth more than nothing under Brood War, nothing but the printed value under the base game); the Special Order Pool budget (base game, an opening Brood War round, one R&D module spent by one gold token, a held strategic area) and the ordinary token outranking a dead gold one; reveal order sinking an unexecutable gold token; the arrival property — a Mobilize onto an empty planet never passes while it can still land a unit; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
 | `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed, as ordinary tokens while the Special Order Pool has no room; timing fit |
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, unknown plays, bad area indices and malformed contingencies; the assumptions rule |
-| `strategist` | the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close); every trigger kind; the surprise detectors and contingency subtraction; the §5.11 worked example as a position test |
+| `strategist` | the reflection memo over a whole game with a scripted strategist (one reflection per completed round with a plan, its summary, the memo in the next round's draft and deep reports and in the slow tier, never in the cache); a reflection in flight surviving the next round's draft and an urgent call; the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close); every trigger kind; the surprise detectors and contingency subtraction; the §5.11 worked example as a position test |
 | `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, 204 on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
-| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
-| `sim` | seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays; Hard without a strategist plays rejection-free; a recorded strategist replays the identical Hard game |
+| `tactician` | determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; an opponent's revealed habits shift his sampled tokens while the sample still redacts to the view; the tactical bot plays whole games without rejections, commits a stance per order and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
+| `sim` | the post-mortem: arena verdicts deterministic with non-negative regret, the report and position export, and a server journal plus a bot journal rating the same decisions as the arena did; seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays; Hard without a strategist plays rejection-free; a recorded strategist replays the identical Hard game |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |
 
 `brain/src/testFixtures` provides `Games.playUntil(seed, broodWar, predicate)`, which drives a real

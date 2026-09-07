@@ -68,8 +68,9 @@ A **tag of this repository is an AI release**: the two images and the `sc-ai-bot
 published together, and the chart version is what the manager's AI-version selector offers. See
 [`deploy/README.md`](deploy/README.md).
 
-Not yet done (see the plan): the strategist's reflection memo and battle-stance calls, and running
-any of the deployment on the cluster — the images, the chart, the manager's AI seats, `/metrics`
+Not yet done (see the plan): the strategist's battle-stance call, journals that survive a bot's
+pod (the post-mortem in `sim` rates a real game from the server's journal and the bot's, which are
+still collected by hand), and running any of the deployment on the cluster — the images, the chart, the manager's AI seats, `/metrics`
 and the wire-manifest gate are built and tested but unproven against a real cluster.
 
 ## Build and run
