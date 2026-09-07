@@ -16,6 +16,10 @@ AI players for the digital *StarCraft: The Board Game* — the seat-side counter
   the HTTP/SSE seat client. Read this to work on the code.
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) — the roadmap (A1–A7) with the
   status of every work package.
+- [`docs/fixing-bot-behaviour.md`](docs/fixing-bot-behaviour.md) — **how to work a behaviour bug
+  report** ("the Medium bot did X, which makes no sense"): symptom → decision cluster → code, how
+  to reproduce a decision from a journal or a bug-report issue, what a fix may touch, and what has
+  to be proven before it ships.
 - `brain/`, `playbook/`, `tactician/`, `strategist/`, `sim/`, `brain-app/`, `strategist-app/`,
   `wire-contract/` — the Gradle modules (below).
 - [`charts/sc-ai-bot`](charts/sc-ai-bot) and [`deploy/README.md`](deploy/README.md) — how a seat
