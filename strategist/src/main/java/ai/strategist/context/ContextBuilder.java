@@ -10,7 +10,8 @@ import engine.catalog.Faction;
 /**
  * Assembles the three-tier prompt of docs/architecture.md §5.6.2 from a {@link SituationReport}:
  * the static prefix for the report's faction and ruleset ({@link StaticPrefix}), the slow tier
- * (profile, last plan with its deviations, the memo carried in the last plan's notes) and the
+ * (profile, last plan with its deviations, the reflection memo the strategist wrote after the
+ * round before) and the
  * volatile tier (phase, board, panels, hand, Event cards, beliefs, legal options, pre-evaluated
  * candidates, the delta of an urgent report). Runs in the strategist container; reads nothing but
  * the report and the catalog.
@@ -43,6 +44,9 @@ public final class ContextBuilder {
             if (!last.plan().notes().isEmpty()) {
                 out.append("Your notes then: ").append(last.plan().notes()).append('\n');
             }
+        }
+        if (!r.memo().isEmpty()) {
+            out.append("\n## Your reflection on the round before\n").append(r.memo()).append('\n');
         }
         if (!r.deviations().isEmpty()) {
             out.append("\n## Where the seat deviated from it\n");
@@ -104,7 +108,14 @@ public final class ContextBuilder {
                 out.append('\n');
             }
         }
-        out.append("\nAnswer with the plan JSON.\n");
+        if (r.callKind() == ai.api.CallKind.REFLECTION) {
+            out.append("\nThis is a reflection call: the round is over and nothing you answer now is executed. ")
+                    .append("In notes, write the memo your next round's plan will read — what your plan expected, what actually ")
+                    .append("happened (above, under what changed), and what to do differently — in two to four sentences. ")
+                    .append("Leave plays, orders and contingencies empty.\n");
+        } else {
+            out.append("\nAnswer with the plan JSON.\n");
+        }
         return out.toString();
     }
 }

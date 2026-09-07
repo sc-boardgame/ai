@@ -126,8 +126,11 @@ public final class Scheduler implements AutoCloseable {
                     continue;
                 }
                 boolean sameKind = other.report.callKind() == report.callKind() && other.report.seq() < report.seq();
-                boolean preempted = report.priority() == Priority.URGENT && other.report.priority() == Priority.BACKGROUND;
-                boolean invalidated = !other.report.assumptions().holdFor(report.assumptions(), List.of());
+                // A reflection looks back at a round that is over: no later situation can invalidate it,
+                // and it is too cheap (Haiku, 1.5 K tokens) to be worth pre-empting.
+                boolean reflection = other.report.callKind() == CallKind.REFLECTION;
+                boolean preempted = !reflection && report.priority() == Priority.URGENT && other.report.priority() == Priority.BACKGROUND;
+                boolean invalidated = !reflection && !other.report.assumptions().holdFor(report.assumptions(), List.of());
                 if (sameKind || preempted || invalidated) {
                     cancel(other, sameKind ? "superseded" : preempted ? "pre-empted" : "invalidated");
                 }

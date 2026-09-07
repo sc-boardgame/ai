@@ -1,6 +1,7 @@
 package ai.strategist.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -8,6 +9,7 @@ import ai.api.Assumptions;
 import ai.api.CallKind;
 import ai.api.Plan;
 import ai.api.Priority;
+import ai.api.RoundPlan;
 import ai.api.SituationReport;
 import ai.strategist.PlanRequest;
 import ai.strategist.PlanResponse;
@@ -107,11 +109,28 @@ class SchedulerTest {
         SituationReport base = report(11, CallKind.STANCE, Priority.BACKGROUND);
         SituationReport boardChanged = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
                 base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
-                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.deviations(),
+                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.memo(), base.deviations(),
                 base.budget(), base.delta(), base.universe(), new Assumptions(11, 2, "CP_RACE", "h2", List.of()));
         scheduler.submit(boardChanged);
         assertTrue(deep.future().isCancelled());
         assertEquals(Optional.of("cancelled: invalidated"), scheduler.outcomeOf(deep.report().key()));
+    }
+
+    @Test
+    void aReflectionInFlightSurvivesTheNextRoundsPlanAndAnUrgentCall() {
+        scheduler.submit(report(10, CallKind.REFLECTION, Priority.BACKGROUND));
+        ScriptedStrategist.Call reflection = strategist.last();
+        SituationReport base = report(11, CallKind.DRAFT, Priority.BACKGROUND);
+        SituationReport nextRound = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
+                base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
+                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.memo(), base.deviations(),
+                base.budget(), base.delta(), base.universe(), new Assumptions(11, 3, "CP_RACE", "h3", List.of()));
+        scheduler.submit(nextRound);
+        scheduler.submit(report(12, CallKind.DEEP, Priority.URGENT));
+        assertFalse(reflection.future().isCancelled(), "a reflection looks back at a finished round: nothing invalidates it");
+        assertTrue(scheduler.inFlight(reflection.report().key()));
+        reflection.future().complete(new ai.strategist.PlanResponse.Planned(Reports.plan(reflection.report(), RoundPlan.empty())));
+        assertEquals(Optional.of("planned"), scheduler.outcomeOf(reflection.report().key()));
     }
 
     @Test
@@ -130,7 +149,7 @@ class SchedulerTest {
         SituationReport base = report(20, CallKind.DEEP, Priority.BACKGROUND);
         SituationReport nextRound = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
                 base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
-                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.deviations(),
+                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.memo(), base.deviations(),
                 base.budget(), base.delta(), base.universe(), new Assumptions(20, 3, "CP_RACE", "h", List.of()));
         assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(nextRound));
         assertEquals(3, scheduler.stats().rejected());

@@ -22,6 +22,7 @@ final class Fixtures {
                         new SituationReport.Candidate("MOBILIZE chau-sara", 9.0, "claims 2 cp")),
                 new SituationReport.ProfileSummary("CP_RACE", "BALANCED", "Kerrigan: ruthless"),
                 Optional.empty(),
+                "Last round: the expansion held, the raid on Pridewater was a waste; keep the transport home.",
                 List.of(),
                 new SituationReport.Budget(400_000, 12_000),
                 "",

@@ -28,6 +28,7 @@ class JsonRoundTripTest {
         SituationReport report = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.DRAFT, Priority.URGENT,
                 8000, base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), Optional.of(Fixtures.wirePlan()),
+                "Last round the expansion fell.",
                 List.of(new SituationReport.Deviation(SituationReport.Deviation.Kind.ILLEGAL, "BUILD pridewater",
                         "no friendly presence (PLAN-BG-040)")),
                 base.budget(), "player2 placed on tarsonis", base.universe(), base.assumptions());

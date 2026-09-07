@@ -62,13 +62,14 @@ public final class ReportBuilder {
             Priority priority,
             long deadlineMs,
             Optional<Plan> lastPlan,
+            String memo,
             List<SituationReport.Deviation> deviations,
             SituationReport.Budget budget,
             String delta,
             List<SituationReport.Candidate> candidates) {
 
         public static Extras background(String gameId, CallKind kind) {
-            return new Extras(gameId, kind, Priority.BACKGROUND, 45_000, Optional.empty(), List.of(),
+            return new Extras(gameId, kind, Priority.BACKGROUND, 45_000, Optional.empty(), "", List.of(),
                     new SituationReport.Budget(0, 0), "", List.of());
         }
     }
@@ -100,7 +101,7 @@ public final class ReportBuilder {
                 hand(mine), eventCardsHeld(b), beliefs(b, memory), extras.candidates(),
                 new SituationReport.ProfileSummary(profile.doctrine().name(), profile.temperament().name(),
                         KnowledgeBase.persona(mine.faction())),
-                extras.lastPlan(), extras.deviations(), extras.budget(), extras.delta(), universe, assumptions);
+                extras.lastPlan(), extras.memo(), extras.deviations(), extras.budget(), extras.delta(), universe, assumptions);
     }
 
     /** Our own face-down orders as the plan's assumptions list them. */
