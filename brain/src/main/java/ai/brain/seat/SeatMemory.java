@@ -1,6 +1,7 @@
 package ai.brain.seat;
 
 import ai.brain.belief.CardKnowledge;
+import ai.brain.belief.OpponentOrderHabits;
 import engine.command.Command;
 import engine.state.OrderType;
 import engine.state.PlanetId;
@@ -15,23 +16,25 @@ import org.pcollections.TreePVector;
  * What a seat has to remember across decisions because the view does not carry it: its own
  * face-down orders for the round (docs/implementation-plan.md §1) and the round counter derived
  * from {@code PlanningPhaseBegan} events (the engine's own {@code flow.round} only advances for a
- * Brood War scenario rule). Immutable; {@link #afterCommand} and {@link #afterEvent} return the
- * next memory.
+ * Brood War scenario rule), plus the belief model's accumulated knowledge — cards known in hand
+ * and every player's revealed-order habits, which outlive the round. Immutable;
+ * {@link #afterCommand} and {@link #afterEvent} return the next memory.
  */
 public record SeatMemory(
         PlayerId seat, int round, PVector<PlacedOrder> ownOrders, Optional<PlacedOrder> revealed,
-        PVector<RevealedOrder> revealedThisRound, CardKnowledge cards) {
+        PVector<RevealedOrder> revealedThisRound, CardKnowledge cards, OpponentOrderHabits habits) {
 
     /** A public reveal this round ({@code EXEC-BG-030}): whose token, which type, where. */
     public record RevealedOrder(PlayerId owner, OrderType type, PlanetId planet, boolean special) {
     }
 
     public static SeatMemory fresh(PlayerId seat) {
-        return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty(), TreePVector.empty(), CardKnowledge.NONE);
+        return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty(), TreePVector.empty(), CardKnowledge.NONE,
+                OpponentOrderHabits.NONE);
     }
 
     private SeatMemory with(PVector<PlacedOrder> orders, Optional<PlacedOrder> revealedNow) {
-        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound, cards);
+        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound, cards, habits);
     }
 
     /** Orders {@code owner} has revealed this round, in order — what is no longer in his supply. */
@@ -83,23 +86,26 @@ public record SeatMemory(
     /** Records a redacted event this seat observed. */
     public SeatMemory afterEvent(RedactedEvent event) {
         CardKnowledge nextCards = cards.afterEvent(event);
+        OpponentOrderHabits nextHabits = habits.afterEvent(event);
         return switch (event) {
             case RedactedEvent.PlanningPhaseBegan ignored ->
-                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards);
+                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards, nextHabits);
             case RedactedEvent.OrderRevealed r -> {
                 PVector<RevealedOrder> reveals = revealedThisRound.plus(
                         new RevealedOrder(r.owner(), r.type(), r.planet(), r.special()));
                 if (!r.owner().equals(seat)) {
-                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards);
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards, nextHabits);
                 }
                 if (revealed.isPresent() && revealed.get().planet().equals(r.planet()) && revealed.get().type() == r.type()) {
-                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards); // recorded from our own RevealOrder
+                    // recorded from our own RevealOrder
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards, nextHabits);
                 }
                 yield new SeatMemory(seat, round, remove(r.type(), r.planet()),
-                        Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())), reveals, nextCards);
+                        Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())), reveals, nextCards,
+                        nextHabits);
             }
             default -> nextCards == cards ? this
-                    : new SeatMemory(seat, round, ownOrders, revealed, revealedThisRound, nextCards);
+                    : new SeatMemory(seat, round, ownOrders, revealed, revealedThisRound, nextCards, habits);
         };
     }
 
