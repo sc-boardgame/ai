@@ -61,6 +61,8 @@ class PostMortemTest {
         assertTrue(report.contains("| PLANNING_BLACE_ORDER".replace("BLACE", "PLACE")), report);
         assertTrue(report.contains("## Worst decisions"), report);
         assertTrue(report.contains("| playbook.orderPlanner |"), report);
+        assertFalse(report.contains("PlayerId[leader="), "the table reads names, not id wrappers");
+        assertTrue(report.contains("`PlaceOrder[type="), report);
 
         List<Position> positions = PostMortem.positions(List.of(first), 3, "reflex");
         assertEquals(Math.min(3, first.verdicts().size()), positions.size());

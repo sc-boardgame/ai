@@ -203,9 +203,16 @@ public final class PostMortem {
         return out;
     }
 
-    private static String shortText(Command c) {
-        String s = Arena.brief(c).replace("|", "\\|");
-        return s.length() > 70 ? s.substring(0, 70) + "…" : s;
+    /** A command as a table cell: the seat is its own column, ids read as their names, 80 characters at most. */
+    static String shortText(Command c) {
+        String s = c.toString()
+                .replaceAll("player=PlayerId\\[leader=[^\\]]+\\], ?", "")
+                .replaceAll("PlayerId\\[leader=([^\\]]+)\\]", "$1")
+                .replaceAll("PlanetId\\[name=([^\\]]+)\\]", "$1")
+                .replaceAll("OrderId\\[owner=([^,]+), type=([A-Z]+), special=(true|false), index=(\\d+)\\]", "$1's $2#$4")
+                .replaceAll("Optional\\.empty", "-")
+                .replace("|", "\\|");
+        return s.length() > 80 ? s.substring(0, 80) + "…" : s;
     }
 
     /** A cluster filter from the command line: comma-separated cluster names, or {@code all}. */
