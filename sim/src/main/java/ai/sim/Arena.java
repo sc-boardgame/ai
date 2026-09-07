@@ -96,6 +96,17 @@ public final class Arena {
         void onCommand(PlayerId seat, GameState before, Command command);
     }
 
+    /**
+     * A look at every decision as it is made, with the full state it was made in, what the seat
+     * saw, what it remembered and what it answered — the post-mortem's input
+     * ({@code ai.sim.postmortem}). Called before the command is applied.
+     */
+    public interface DecisionSink {
+        void onDecision(PlayerId seat, GameState before, SeatInput input, SeatMemory memory, Decision decision);
+
+        DecisionSink NONE = (seat, before, input, memory, decision) -> { };
+    }
+
     /** Plays one game; {@code factories} chooses a factory per seat. */
     public GameRecord play(Config config, Function<PlayerId, BotFactory> factories) {
         return play(config, factories, (round, state) -> { });
@@ -107,6 +118,11 @@ public final class Arena {
 
     public GameRecord play(Config config, Function<PlayerId, BotFactory> factories, RoundListener listener,
                            DecisionListener decisions) {
+        return play(config, factories, listener, decisions, DecisionSink.NONE);
+    }
+
+    public GameRecord play(Config config, Function<PlayerId, BotFactory> factories, RoundListener listener,
+                           DecisionListener decisions, DecisionSink sink) {
         long t0 = System.nanoTime();
         GameState state = GameState.newGame(TreePVector.from(config.seats()), config.ruleset(), config.seed());
         Map<PlayerId, Bot> bots = new LinkedHashMap<>();
@@ -152,6 +168,7 @@ public final class Arena {
                 Decision decision = bots.get(seat).decide(input, memories.get(seat));
                 long wall = System.nanoTime() - d0;
                 journal.record(toRecord(seat, commands, memories.get(seat).round(), decision, wall));
+                sink.onDecision(seat, state, input, memories.get(seat), decision);
                 ReduceResult result;
                 try {
                     result = engine.reduce(state, decision.command());
@@ -266,7 +283,8 @@ public final class Arena {
                 brief(decision.command()), candidates, decision.playInstance(), wall);
     }
 
-    private static String brief(Command c) {
+    /** A command as the journal prints it: its {@code toString}, cut at 160 characters. The seat client prints the same. */
+    public static String brief(Command c) {
         String s = c.toString();
         return s.length() > 160 ? s.substring(0, 160) + "…" : s;
     }

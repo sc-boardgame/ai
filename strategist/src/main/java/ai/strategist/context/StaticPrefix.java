@@ -281,7 +281,9 @@ public final class StaticPrefix {
                 .append("its stack and executes last (PLAN-BG-080). Only planets marked placeable are legal (PLAN-BG-040).\n")
                 .append("- Prefer the pre-evaluated candidates unless you have a reason; say the reason in notes.\n")
                 .append("- Contingencies use the fixed trigger vocabulary; write at most four, for the surprises the beliefs make likely.\n")
-                .append("- Plan within the doctrine and temperament you are given; notes is the commander's log, two to four sentences.\n\n")
+                .append("- Plan within the doctrine and temperament you are given; notes is the commander's log, two to four sentences.\n")
+                .append("- A reflection call (Call: reflection) is answered with the same object, plays, orders and contingencies ")
+                .append("empty and notes carrying the memo your next plan will read.\n\n")
                 .append("## Plan schema\n").append(PlanSchema.text()).append('\n');
     }
 

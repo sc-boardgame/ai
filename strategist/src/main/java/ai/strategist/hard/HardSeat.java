@@ -26,11 +26,14 @@ import ai.strategist.plan.Facts;
 import ai.strategist.plan.PlanCache;
 import ai.strategist.plan.ThinkingClock;
 import engine.catalog.Catalog;
+import engine.state.Frame;
 import engine.state.PlayerId;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -41,8 +44,12 @@ import java.util.function.Function;
  * the current plan: mode 0 acts, mode 1 acts locally, modes 2 and 3 post an urgent report and
  * long-poll the draft or deep plan up to the mode's deadline and the {@link ThinkingClock}'s
  * remainder. Contingencies that fire become directives for the planner. Every plan version used
- * and every deviation is kept for the journal and the next report. Nothing here talks to the
- * engine beyond the redacted view; nothing in the plan is ever sent to the server.
+ * and every deviation is kept for the journal and the next report. Once a round with a plan is
+ * over — at the seat's first decision of the Regrouping phase, or failing one, right before the
+ * next round's plans are asked for — it posts a background {@code reflection} report summarising
+ * what the round did to the plan; the answer's notes are the memo every later report carries
+ * ({@link SituationReport#memo()}), so the strategist reads its own hindsight next round. Nothing
+ * here talks to the engine beyond the redacted view; nothing in the plan is ever sent to the server.
  */
 public final class HardSeat implements Bot {
 
@@ -64,7 +71,13 @@ public final class HardSeat implements Bot {
     private final List<Wait> waits = new ArrayList<>();
     private Optional<PlanAwareOrderPlanner.Advice> advice = Optional.empty();
     private Optional<Snapshot> previous = Optional.empty();
+    private Optional<Snapshot> roundStart = Optional.empty();
     private int plannedRound = -1;
+    private int reflectedRound = -1;
+    private int waitsAtRoundStart;
+    private Optional<Long> pendingReflection = Optional.empty();
+    private final Set<Long> reflectionsTaken = new HashSet<>();
+    private String memo = "";
     private long budgetUsed;
 
     /**
@@ -100,6 +113,16 @@ public final class HardSeat implements Bot {
         return waits.isEmpty() ? Optional.empty() : Optional.of(waits.get(waits.size() - 1));
     }
 
+    /** The strategist's reflection on the last completed round, as every report now carries it; empty until one arrived. */
+    public String memo() {
+        return memo;
+    }
+
+    /** How many reflection memos have arrived this game. */
+    public int reflections() {
+        return reflectionsTaken.size();
+    }
+
     @Override
     public Decision decide(SeatInput input, SeatMemory memory) {
         Board board = new Board(input.view(), catalog);
@@ -110,9 +133,22 @@ public final class HardSeat implements Bot {
                 ReportBuilder.planetsHash(board), ReportBuilder.ownFaceDown(memory));
         List<Assumptions.Placement> revealedByUs = ReportBuilder.revealedByUs(memory);
 
+        pullReflection();
+        if (context.frame(Frame.RegroupingFrame.class).isPresent() && planExistsFor(memory.round()) && reflectedRound != memory.round()) {
+            // The round is decided: reflect on it while the opponents take their Regrouping steps.
+            reflect(input, memory, now);
+        }
         if (context.cluster() == Cluster.PLANNING_PLACE_ORDER && memory.round() != plannedRound) {
+            // No decision of ours passed through Regrouping: reflect on the last round now, before
+            // asking for this one's plans, so an in-process answer already reaches the draft.
+            if (planExistsFor(memory.round() - 1) && reflectedRound != memory.round() - 1) {
+                reflect(input, memory, now);
+                reflectedRound = memory.round() - 1;
+            }
             // docs/architecture.md §5.10: the round's draft and deep plans, computed in the background.
             plannedRound = memory.round();
+            roundStart = Optional.of(now);
+            waitsAtRoundStart = waits.size();
             pullLatest();
             SituationReport draft = report(input, memory, CallKind.DRAFT, Priority.BACKGROUND, WaitMode.DRAFT.deadline().toMillis(), "");
             client.submit(draft);
@@ -186,8 +222,73 @@ public final class HardSeat implements Bot {
         Optional<Plan> last = cache.latest().map(PlanCache.Version::plan);
         List<SituationReport.Deviation> reported = List.copyOf(deviations);
         SituationReport r = reports.build(input, memory, profile, new ReportBuilder.Extras(gameId, kind, priority, deadlineMs, last,
-                reported, new SituationReport.Budget(0, budgetUsed), delta, List.of()));
+                memo, reported, new SituationReport.Budget(0, budgetUsed), delta, List.of()));
         return r;
+    }
+
+    /** Whether a draft or deep plan for {@code round} has arrived — the thing a reflection looks back at. */
+    private boolean planExistsFor(int round) {
+        return cache.versions().stream().anyMatch(v -> v.plan().assumptions().round() == round);
+    }
+
+    /**
+     * Posts the reflection report for the round in progress (docs/architecture.md §5.6.2 "Slow
+     * tier", §5.10): the last plan, the deviations, and a summary of what the round did to the
+     * plan since its first placement. Background priority, the reflection's own model and budget.
+     */
+    private void reflect(SeatInput input, SeatMemory memory, Snapshot now) {
+        Facts sinceRoundStart = FactsBuilder.facts(now, roundStart, memory);
+        String summary = roundSummary(memory, now, sinceRoundStart);
+        SituationReport r = report(input, memory, CallKind.REFLECTION, Priority.BACKGROUND, WaitMode.DRAFT.deadline().toMillis() * 2, summary);
+        reflectedRound = memory.round();
+        if (client.submit(r)) {
+            pendingReflection = Optional.of(input.seq());
+            pullReflection(); // an in-process or recorded strategist may have answered already
+        }
+    }
+
+    /** Takes the memo of a posted reflection if its answer has arrived; never waits. */
+    private void pullReflection() {
+        if (pendingReflection.isEmpty()) {
+            return;
+        }
+        client.await(seat.leader(), pendingReflection.get(), CallKind.REFLECTION, Duration.ZERO).ifPresent(this::store);
+    }
+
+    /** The round in words, for the reflection report's {@code delta} (docs/architecture.md §5.11's vocabulary). */
+    String roundSummary(SeatMemory memory, Snapshot now, Facts facts) {
+        StringBuilder out = new StringBuilder("Round ").append(memory.round()).append(" is over. ");
+        int cpNow = now.conquestPoints().getOrDefault(seat.leader(), 0);
+        int cpBefore = roundStart.map(s -> s.conquestPoints().getOrDefault(seat.leader(), 0)).orElse(cpNow);
+        out.append("Conquest points: ").append(cpNow).append(" (").append(cpNow - cpBefore >= 0 ? "+" : "").append(cpNow - cpBefore)
+                .append(" this round; ").append(facts.cpDeltaVsLeader() > 0 ? facts.cpDeltaVsLeader() + " behind the leader"
+                        : facts.cpDeltaVsLeader() < 0 ? -facts.cpDeltaVsLeader() + " ahead" : "level with the best opponent").append("). ");
+        out.append("Bases lost: ").append(facts.basesLost().isEmpty() ? "none" : String.join(", ", facts.basesLost())).append(". ");
+        out.append("Battles won: ").append(facts.battlesWon().isEmpty() ? "none" : String.join(", ", facts.battlesWon()))
+                .append("; lost: ").append(facts.battlesLost().isEmpty() ? "none" : String.join(", ", facts.battlesLost())).append(". ");
+        List<String> ours = new ArrayList<>();
+        List<String> theirs = new ArrayList<>();
+        for (Facts.Revealed r : facts.revealedThisRound()) {
+            (r.owner().equals(seat.leader()) ? ours : theirs).add(r.type().toLowerCase() + " on " + r.planet());
+        }
+        out.append("Our orders revealed: ").append(ours.isEmpty() ? "none" : String.join(", ", ours)).append(". ");
+        out.append("Theirs: ").append(theirs.isEmpty() ? "none" : String.join(", ", theirs)).append(". ");
+        int surprises = 0;
+        List<String> modes = new ArrayList<>();
+        for (int i = waitsAtRoundStart; i < waits.size(); i++) {
+            Wait w = waits.get(i);
+            if (w.mode() != WaitMode.ACT) {
+                surprises++;
+                modes.add(w.mode().name().toLowerCase() + " (" + w.outcome() + ")");
+            }
+        }
+        out.append("Surprises that made the seat stop and think: ").append(surprises)
+                .append(surprises == 0 ? "" : " — " + String.join(", ", modes)).append(". ");
+        out.append("Deviations from the plan still unreported: ").append(deviations.size()).append(".");
+        if (facts.endDrawsNear() > 0) {
+            out.append(" \"The End Draws Near\" resolved ").append(facts.endDrawsNear()).append(" of 2.");
+        }
+        return out.toString();
     }
 
     private void pullLatest() {
@@ -195,6 +296,17 @@ public final class HardSeat implements Bot {
     }
 
     private void store(Plan plan) {
+        if (plan.callKind() == CallKind.REFLECTION) {
+            // A memo, not a plan: it never enters the cache, so it can never be "current".
+            if (reflectionsTaken.add(plan.basedOnSeq())) {
+                memo = plan.plan().notes();
+                budgetUsed += plan.usage().total();
+                if (pendingReflection.map(seq -> seq == plan.basedOnSeq()).orElse(false)) {
+                    pendingReflection = Optional.empty();
+                }
+            }
+            return;
+        }
         if (cache.byKey(plan.seat(), plan.basedOnSeq(), plan.callKind()).isEmpty()) {
             cache.store(plan);
             budgetUsed += plan.usage().total();

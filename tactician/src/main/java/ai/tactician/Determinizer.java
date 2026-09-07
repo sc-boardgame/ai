@@ -283,7 +283,8 @@ public final class Determinizer {
                 } else {
                     OrderType[] chosen = new OrderType[1];
                     boolean[] sp = new boolean[1];
-                    pick(state, owner, planet, normalLeft.get(owner), specialLeft.get(owner), rnd, chosen, sp);
+                    pick(state, owner, planet, normalLeft.get(owner), specialLeft.get(owner), memory.habits().of(owner), rnd,
+                            chosen, sp);
                     type = chosen[0];
                     special = sp[0];
                 }
@@ -344,16 +345,22 @@ public final class Determinizer {
 
     private static final OrderPriors PRIORS = OrderPriors.bundled();
 
-    /** The placement prior {@code P(type | owner, planet context)} of docs/architecture.md §5.5, from {@link OrderPriors}. */
+    /**
+     * The placement prior {@code P(type | owner, planet context)} of docs/architecture.md §5.5: the
+     * learned table of {@link OrderPriors} for the planet's context, pulled toward what this owner
+     * has actually revealed so far this game ({@code habits}, from
+     * {@link ai.brain.belief.OpponentOrderHabits}).
+     */
     private static void pick(GameState state, PlayerId owner, PlanetId planet, Map<OrderType, Integer> normal,
-                             Map<OrderType, Integer> special, SplittableRandom rnd, OrderType[] type, boolean[] sp) {
+                             Map<OrderType, Integer> special, Map<OrderType, Integer> habits, SplittableRandom rnd,
+                             OrderType[] type, boolean[] sp) {
         boolean base = OrderPlacementQuery.hasFriendlyBase(state, owner, planet);
         boolean units = OrderPlacementQuery.hasFriendlyUnit(state, owner, planet);
         OrderPriors.Context context = OrderPriors.contextOf(base, units);
         OrderType[] types = {OrderType.BUILD, OrderType.MOBILIZE, OrderType.RESEARCH};
         double[] prior = new double[3];
         for (int i = 0; i < 3; i++) {
-            prior[i] = PRIORS.weight(context, types[i]);
+            prior[i] = PRIORS.weight(context, types[i], habits, OrderPriors.DEFAULT_PSEUDO_COUNT);
         }
         double total = 0;
         double[] w = new double[3];
