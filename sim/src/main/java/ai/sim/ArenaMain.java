@@ -91,7 +91,7 @@ public final class ArenaMain {
         stalls.forEach((frame, n) -> System.out.println("stalls in " + frame + ": " + n));
     }
 
-    static Arena.BotFactory factory(String spec) {
+    public static Arena.BotFactory factory(String spec) {
         if (spec.equals("random")) {
             return RandomBot.FACTORY;
         }
