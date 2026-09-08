@@ -171,10 +171,17 @@ traced to the play it serves and the next placement knows which plays are half d
 - **`Tempo`** — End-Draws-Near count, the estimated stage of the top Event card, each player's
   conquest points, pace per round and distance to their victory threshold.
 - **`Evaluator.score(board, seat)`** — the position score with named terms: conquest points (scaled
-  toward the seat's victory threshold), conquest income, workers, resource capacity, bases, army,
-  garrison, exposure, development, hand quality, Special Victory progress, and a paranoia term
-  subtracting the best opponent's score. `Weights.bundled()` loads `ai/brain/eval/weights.json`
-  (written by the tuning loop) and falls back to `Weights.DEFAULT`.
+  toward the seat's victory threshold), conquest income, workers, resource capacity, territory,
+  bases, army, garrison, exposure, development, hand quality, Special Victory progress, and a
+  paranoia term subtracting the best opponent's score. *Territory* is what the areas the seat
+  controls (`CORE-BG-030`) are worth before any other term sees them: the capacity of every
+  resource area whose card it does not hold yet (`REGR-BG-070` deals it once a base stands on the
+  planet, and the unit standing there is what lets a Build found one, `BLD-BG-120`) and, under
+  Brood War, a strategic area at `Board.STRATEGIC_AREA_VALUE`. Without it a Mobilize landing units
+  on an expansion changed nothing in the score at its own order's horizon, so the stance search
+  saw only the garrison the units left behind and stayed home (ui-browser#71).
+  `Weights.bundled()` loads `ai/brain/eval/weights.json` (written by the tuning loop) and falls
+  back to `Weights.DEFAULT`; a weights file from before a term existed gets that term's default.
 - **`TechValues`** — per faction, each technology's measured win-rate delta, computed offline by
   `ai.sim.TechValueMain` (a reflex seat pinned to the faction that buys the technology first, against
   sampled-profile opponents, minus its baseline) and bundled as `ai/brain/eval/tech-values.json`;
@@ -555,7 +562,7 @@ over `HttpStrategistClient` for `SC_TIER=hard`.
 
 | Where | What |
 |---|---|
-| `brain` | seat memory through a scripted Planning → Execution sequence; revealed-order habits counted per player across rounds and the blended prior (the table for a stranger, the habit after enough reveals, no type ever ruled out); decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; area worth (a strategic area is worth more than nothing under Brood War, nothing but the printed value under the base game); the Special Order Pool budget (base game, an opening Brood War round, one R&D module spent by one gold token, a held strategic area) and the ordinary token outranking a dead gold one; reveal order sinking an unexecutable gold token; the arrival property — a Mobilize onto an empty planet never passes while it can still land a unit; evaluator monotonicity and bounds; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
+| `brain` | seat memory through a scripted Planning → Execution sequence; revealed-order habits counted per player across rounds and the blended prior (the table for a stranger, the habit after enough reveals, no type ever ruled out); decision RNG determinism; every command kind classified; argmax/softmax choice; routing of real positions and a whole game with no `UNKNOWN`; area worth (a strategic area is worth more than nothing under Brood War, nothing but the printed value under the base game); the Special Order Pool budget (base game, an opening Brood War round, one R&D module spent by one gold token, a held strategic area) and the ordinary token outranking a dead gold one; reveal order sinking an unexecutable gold token; the arrival property — a Mobilize onto an empty planet never passes while it can still land a unit; evaluator monotonicity and bounds, and a unit on an unclaimed resource area counting its capacity as territory; wire codec round-trips of every offered command, views at several positions (battles included) and redacted events; strictness; the wire-manifest gate (§19) |
 | `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed, as ordinary tokens while the Special Order Pool has no room; timing fit |
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, unknown plays, bad area indices and malformed contingencies; the assumptions rule |

@@ -1,15 +1,23 @@
 package ai.brain.eval;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.brain.belief.ThreatMap;
 import ai.brain.board.Board;
 import ai.brain.fixtures.Games;
+import engine.state.Base;
 import engine.state.Frame;
 import engine.state.GameState;
+import engine.state.PlanetId;
 import engine.state.Player;
 import engine.state.PlayerId;
+import engine.state.ResourceCard;
+import engine.state.ResourceCardId;
+import engine.state.Unit;
+import engine.state.UnitId;
+import engine.state.UnitLocation;
 import org.junit.jupiter.api.Test;
 
 /** docs/architecture.md §5.7: the score moves the way the rules say it should. */
@@ -69,11 +77,53 @@ class EvaluatorTest {
         assertTrue(t.at(home).strength() >= 0);
     }
 
+    /**
+     * The blind spot behind ui-browser#71: units landing on an expansion's empty resource areas
+     * changed nothing in the score until the base and the cards arrived, so at a Mobilize order's
+     * own horizon the stance search saw only the garrison they left behind. A controlled area
+     * ({@code CORE-BG-030}) whose card the seat does not hold is worth its capacity now.
+     */
+    @Test
+    void aUnitStandingOnAnUnclaimedResourceAreaCountsItsCapacity() {
+        Board b = boardAtFirstPlanning(3, Games.P1);
+        Evaluator e = new Evaluator();
+        double before = e.score(b, Games.P1).terms().get("territory");
+        GameState s = b.state();
+        Base home = b.basesOf(Games.P1).get(0);
+        Unit mover = b.unitsOf(Games.P1, home.planet(), home.areaIndex()).get(0);
+        // An empty area with a resource card nobody holds, anywhere on the table.
+        PlanetId target = null;
+        int targetArea = -1;
+        for (PlanetId planet : b.placedPlanets()) {
+            for (int a = 0; a < b.areaCount(planet) && target == null; a++) {
+                ResourceCard card = s.resourceCards().get(new ResourceCardId.AreaResourceCardId(planet, a));
+                if (b.isEmpty(planet, a) && (card == null || card.owner().isEmpty()) && b.resourceOf(planet, a).isPresent()) {
+                    target = planet;
+                    targetArea = a;
+                }
+            }
+        }
+        assertNotNull(target, "no empty unclaimed resource area on the table");
+        int capacity = b.resourceOf(target, targetArea).orElseThrow().capacity();
+        Unit landed = new Unit(mover.id(), new UnitLocation.InArea(target, targetArea));
+        GameState next = withUnits(s, s.units().plus(mover.id(), landed));
+        Board b2 = new Board(Games.ENGINE.viewFor(next, Games.P1), Games.CATALOG);
+        double after = e.score(b2, Games.P1).terms().get("territory");
+        assertEquals(Weights.DEFAULT.territory() * capacity, after - before, 1e-9,
+                "territory " + before + " -> " + after + " for a " + capacity + "-capacity area");
+    }
+
     @Test
     void objectiveProgressIsBounded() {
         Board b = boardAtFirstPlanning(3, Games.P1);
         double p = Evaluator.objectiveProgress(b, Games.P1);
         assertTrue(p >= 0 && p <= 1, "progress " + p);
+    }
+
+    private static GameState withUnits(GameState s, org.pcollections.PMap<UnitId, Unit> units) {
+        return new GameState(s.flow(), s.rng(), s.ruleset(), s.players(), s.planets(), s.routes(), units, s.orders(),
+                s.orderStacks(), s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(),
+                s.eventDeck(), s.guardTokens());
     }
 
     private static GameState withPlayers(GameState s, org.pcollections.PMap<PlayerId, Player> players) {
