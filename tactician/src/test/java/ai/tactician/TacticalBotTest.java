@@ -82,6 +82,10 @@ class TacticalBotTest {
         assertTrue(first.provider().startsWith("tactician.mobilize["), first.provider());
         assertTrue(bot.stanceFor(memory.round(), frame.order()).isPresent());
         assertTrue(in.legal().contains(first.command()));
+        // The decision that chose the stance journals every stance it weighed, the chosen one included.
+        assertTrue(first.candidates().size() >= 2, "candidates " + first.candidates());
+        assertTrue(first.candidates().stream().anyMatch(c -> c.command().equals(first.command())), "candidates " + first.candidates());
+        assertTrue(first.candidates().stream().noneMatch(c -> Double.isNaN(c.score())), "candidates " + first.candidates());
         // The same input decides the same way: deterministic given the seed.
         Decision again = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120, 3, 2))
                 .decide(in, pos.memories().get(actor));
