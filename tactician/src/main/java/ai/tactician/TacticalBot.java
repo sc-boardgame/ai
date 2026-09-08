@@ -87,7 +87,16 @@ public final class TacticalBot implements Bot {
     private final Engine engine;
     private final Rollout rollout;
     private final ReflexBot reflex;
-    private final Map<OrderId, MobilizePolicy.Stance> committed = new HashMap<>();
+    /**
+     * A stance is committed to for one order of one round: order ids recur every round ({@code
+     * OrderId} is owner, type, special flag and a per-round index), so keyed by the id alone a
+     * stance chosen in round 1 would silently answer the same-numbered Mobilize of every later
+     * round without a search (ui-browser#71).
+     */
+    private record Commitment(int round, OrderId order) {
+    }
+
+    private final Map<Commitment, MobilizePolicy.Stance> committed = new HashMap<>();
     private final Map<MobilizePolicy.Stance, ReflexBot> byStance = new HashMap<>();
     private final BattleSearch battles;
     private final Search search;
@@ -147,14 +156,15 @@ public final class TacticalBot implements Bot {
             return reflex.decide(input, memory);
         }
         Frame.MobilizeFrame frame = context.frame(Frame.MobilizeFrame.class).orElseThrow();
-        MobilizePolicy.Stance stance = committed.get(frame.order());
+        Commitment key = new Commitment(memory.round(), frame.order());
+        MobilizePolicy.Stance stance = committed.get(key);
         if (stance == null) {
             if (!frame.movedThisOrder().isEmpty()) {
                 stance = MobilizePolicy.Stance.DEFAULT; // joined mid-order (a restart): play it out by reflex
             } else {
                 stance = choose(input, memory, frame);
             }
-            committed.put(frame.order(), stance);
+            committed.put(key, stance);
         }
         Decision d = withStance(stance).decide(input, memory);
         return new Decision(d.command(), d.cluster(), "tactician.mobilize[" + stance + "]", d.candidates(), d.playInstance());
@@ -330,8 +340,8 @@ public final class TacticalBot implements Bot {
         return Search.aggregate(samples, temperament);
     }
 
-    /** The stance committed to for {@code order}, if the bot has decided one. */
-    public Optional<MobilizePolicy.Stance> stanceFor(OrderId order) {
-        return Optional.ofNullable(committed.get(order));
+    /** The stance committed to for {@code order} in {@code round} (a seat memory's count), if the bot has decided one. */
+    public Optional<MobilizePolicy.Stance> stanceFor(int round, OrderId order) {
+        return Optional.ofNullable(committed.get(new Commitment(round, order)));
     }
 }
