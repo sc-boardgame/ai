@@ -373,9 +373,23 @@ the right level for "the gold token must sink below the ordinary one".
 
 ### 5.3 An exact replay of the reported game — when the position is the point
 
-The issue's seed, seats, ruleset and command journal replay the game exactly. There is no
-ready-made tool for it in this repository; the pieces are the engine's `reduce`, the brain's
-`WireCodec`, and `SeatMemory`. In a scratch test:
+The issue's seed, seats, ruleset and command journal replay the game exactly.
+`ai.sim.postmortem.JournalReplay` does it: `loadServerJournal` reads the server's JSONL journal
+form (a header line with `players`, `ruleset` and `seed`, then one `{"command":…}` per line — the
+issue's `command:` lines, copied out in order, are that file; `sim/src/test/resources/journals/`
+holds the ones already turned into tests), and `positionBefore(game, n, engine)` refolds the first
+`n` commands into the full state, every seat's memory and the `seq` a seat would have seen:
+
+```java
+JournalReplay.Game game = JournalReplay.loadServerJournal(path);
+JournalReplay.Position pos = JournalReplay.positionBefore(game, indexOfTheReportedCommand, engine);
+SeatInput in = pos.inputFor(botSeat, engine);
+Decision d = bot.decide(in, pos.memories().get(botSeat));         // the bot the container built, see below
+```
+
+`BugReportReplayTest` in `sim` is the pattern to copy: one method per report, folding to the
+decision the report was about and asserting what the bot answers now. By hand, the pieces are the
+engine's `reduce`, the brain's `WireCodec`, and `SeatMemory`:
 
 ```java
 Engine engine = Games.ENGINE;
@@ -415,9 +429,8 @@ Then build the bot the container built — `Main.bot` in `brain-app` is the refe
 - **Hard seats**: without a `SC_RECORDING` there is no plan to replay; test the seat over a
   `ScriptedStrategist`/scripted `Strategist` as `HardSeatTest` does, or with `NullStrategist`.
 
-If you find yourself doing this twice, promote the scratch code to a `sim` utility (a
-`JournalReplay` beside `PositionExporter`) — it is the missing A1.5 replay reader, and the plan
-already wants it.
+Keep the journal and the test: a report replayed once is a regression test for the next change to
+the same cluster.
 
 ### 5.4 Watching games from the command line
 
