@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.pcollections.TreePVector;
 
 class TacticalBotTest {
 
@@ -76,14 +77,44 @@ class TacticalBotTest {
         PlayerId actor = frame.order().owner();
         TacticalBot bot = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120, 3, 2));
         SeatInput in = pos.inputFor(actor);
-        Decision first = bot.decide(in, pos.memories().get(actor));
+        SeatMemory memory = pos.memories().get(actor);
+        Decision first = bot.decide(in, memory);
         assertTrue(first.provider().startsWith("tactician.mobilize["), first.provider());
-        assertTrue(bot.stanceFor(frame.order()).isPresent());
+        assertTrue(bot.stanceFor(memory.round(), frame.order()).isPresent());
         assertTrue(in.legal().contains(first.command()));
+        // The decision that chose the stance journals every stance it weighed, the chosen one included.
+        assertTrue(first.candidates().size() >= 2, "candidates " + first.candidates());
+        assertTrue(first.candidates().stream().anyMatch(c -> c.command().equals(first.command())), "candidates " + first.candidates());
+        assertTrue(first.candidates().stream().noneMatch(c -> Double.isNaN(c.score())), "candidates " + first.candidates());
         // The same input decides the same way: deterministic given the seed.
         Decision again = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120, 3, 2))
                 .decide(in, pos.memories().get(actor));
         assertEquals(first.command(), again.command());
+    }
+
+    /**
+     * ui-browser#71: order ids recur every round ({@code OrderId} carries a per-round index), so a
+     * stance keyed by the id alone answered round 2's same-numbered Mobilize with round 1's choice
+     * and never searched. A commitment belongs to the round it was made in.
+     */
+    @Test
+    void aStanceCommittedInOneRoundIsNotConsultedInTheNext() {
+        Games.Position pos = Games.playUntil(7, false, s -> Games.topIs(s, Frame.MobilizeFrame.class));
+        Frame.MobilizeFrame frame = (Frame.MobilizeFrame) pos.state().flow().stack().get(0);
+        PlayerId actor = frame.order().owner();
+        TacticalBot bot = new TacticalBot(actor, Games.CATALOG, PolicyProfile.DEFAULT, 7, new TacticalBot.Budget(2, 120, 3, 2));
+        SeatInput in = pos.inputFor(actor);
+        SeatMemory memory = pos.memories().get(actor);
+        bot.decide(in, memory);
+        int round = memory.round();
+        assertTrue(bot.stanceFor(round, frame.order()).isPresent());
+        assertTrue(bot.stanceFor(round + 1, frame.order()).isEmpty());
+        // A new Planning phase begins: the same order id in the next round is searched afresh.
+        SeatMemory nextRound = memory.afterEvent(EventRedactor.redact(
+                new Event.PlanningPhaseBegan(actor, TreePVector.empty(), TreePVector.empty()), actor));
+        assertEquals(round + 1, nextRound.round());
+        bot.decide(in, nextRound);
+        assertTrue(bot.stanceFor(round + 1, frame.order()).isPresent());
     }
 
     @Test

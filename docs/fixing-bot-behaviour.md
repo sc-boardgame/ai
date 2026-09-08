@@ -266,7 +266,7 @@ decision is made at the reflex level, then what a higher tier adds.
 | reveals the wrong order first; forfeits an order for an Event card it should have executed (or the reverse) | `EXECUTION_REVEAL`, `EXECUTION_EXECUTE_OR_EVENT` | `ExecutionPolicy` (`revealValue`, the Event-card preference from `Temperament`) | — | — |
 | buys workers instead of units, or nothing; puts units in a bad area; builds a module before a building; founds the base in the wrong area; pays with the wrong cards | `BUILD_PURCHASES` | `BuildPolicy` (`units`, `upgrades`, `base`, `areaSafety`), `PaymentPlanner` | `TacticalBot.shop`: top `shoppingTopK` + pass, rollout to the order's end | — |
 | moves nothing on an expansion; scatters units; attacks into a loss; refuses an obvious attack; strips its base; moves the wrong unit | `MOBILIZE_MOVE_UNITS`, `DEFEND_MOVE_UNITS` | `MobilizePolicy` (attack → claim → reinforce → pass; `Temperament.attackMargin`/`minGarrison`; `Board.areaValue`) | `TacticalBot.choose`: stance rollouts (`DEFAULT`, `HOLD`, `STAY`, `ATTACK(area)`), committed per order | — |
-| researches the wrong technology; skips the Combat cards | `RESEARCH` | `ResearchPolicy`, `TechValues` (`tech-values.json`), the profile's `techPath` | shopping search as for Build | may wait for a plan |
+| researches the wrong technology; skips the Combat cards | `RESEARCH` | `ResearchPolicy`, `TechnologyFit` (which units a technology is for, and whether we field or could build them), `TechValues` (`tech-values.json`), the profile's `techPath` | shopping search as for Build | may wait for a plan |
 | pairs skirmishes badly; supports the wrong one; plays the wrong card, or from the deck; picks casualties badly; retreats to the wrong area or not at all | `BATTLE_ARRANGEMENT`, `BATTLE_SUPPORT`, `BATTLE_CARD_PLACEMENT`, `BATTLE_RESOLVE`, `BATTLE_PENDING_CHOICE`, `BATTLE_RETREAT`, `BATTLE_START_ABILITIES` | `BattlePolicy` (one private method per cluster; `standardValue` scores cards) | `BattleSearch` over the reflex ranking's top `battleTopK`, played to the end of the battle; ISMCTS for cards at Commander | — |
 | plays a poor Event card, or resolves it against the wrong planet/player; discards its best cards | `REGROUPING_PLAY_EVENT_CARD`, `DISCARD_TO_HAND_LIMIT` | `RegroupingPolicy` (`eventCards` worth table by `EventCardEffect`, `discard`) | — | may wait for a plan |
 | chooses a bad faction/Leadership card; places its planet or base badly; a bad z-axis route; starting forces in the wrong areas | `SETUP_*`, `REGROUPING_LEADERSHIP` | `SetupPolicy`, `OpeningBook` (`opening-book.json`) | — | — |
@@ -373,9 +373,23 @@ the right level for "the gold token must sink below the ordinary one".
 
 ### 5.3 An exact replay of the reported game — when the position is the point
 
-The issue's seed, seats, ruleset and command journal replay the game exactly. There is no
-ready-made tool for it in this repository; the pieces are the engine's `reduce`, the brain's
-`WireCodec`, and `SeatMemory`. In a scratch test:
+The issue's seed, seats, ruleset and command journal replay the game exactly.
+`ai.sim.postmortem.JournalReplay` does it: `loadServerJournal` reads the server's JSONL journal
+form (a header line with `players`, `ruleset` and `seed`, then one `{"command":…}` per line — the
+issue's `command:` lines, copied out in order, are that file; `sim/src/test/resources/journals/`
+holds the ones already turned into tests), and `positionBefore(game, n, engine)` refolds the first
+`n` commands into the full state, every seat's memory and the `seq` a seat would have seen:
+
+```java
+JournalReplay.Game game = JournalReplay.loadServerJournal(path);
+JournalReplay.Position pos = JournalReplay.positionBefore(game, indexOfTheReportedCommand, engine);
+SeatInput in = pos.inputFor(botSeat, engine);
+Decision d = bot.decide(in, pos.memories().get(botSeat));         // the bot the container built, see below
+```
+
+`BugReportReplayTest` in `sim` is the pattern to copy: one method per report, folding to the
+decision the report was about and asserting what the bot answers now. By hand, the pieces are the
+engine's `reduce`, the brain's `WireCodec`, and `SeatMemory`:
 
 ```java
 Engine engine = Games.ENGINE;
@@ -415,9 +429,8 @@ Then build the bot the container built — `Main.bot` in `brain-app` is the refe
 - **Hard seats**: without a `SC_RECORDING` there is no plan to replay; test the seat over a
   `ScriptedStrategist`/scripted `Strategist` as `HardSeatTest` does, or with `NullStrategist`.
 
-If you find yourself doing this twice, promote the scratch code to a `sim` utility (a
-`JournalReplay` beside `PositionExporter`) — it is the missing A1.5 replay reader, and the plan
-already wants it.
+Keep the journal and the test: a report replayed once is a regression test for the next change to
+the same cluster.
 
 ### 5.4 Watching games from the command line
 

@@ -65,6 +65,22 @@ public final class JournalReplay {
         }
     }
 
+    /**
+     * A refolded position: the full state before command {@code commands} of the game, every
+     * seat's memory as the events so far have fed it, and the number of events committed — the
+     * server's {@code seq} a seat deciding here would have seen.
+     */
+    public record Position(GameState state, Map<PlayerId, SeatMemory> memories, int commands, long seq) {
+        public Position {
+            memories = Map.copyOf(memories);
+        }
+
+        /** What {@code seat} would be handed to decide here. */
+        public SeatInput inputFor(PlayerId seat, Engine engine) {
+            return new SeatInput(engine.viewFor(state, seat), engine.legalCommands(state, seat), seq);
+        }
+    }
+
     /** One line of the bot's journal, as far as alignment needs it. */
     public record Line(String seat, long seq, int round, Cluster cluster, String provider, String command,
                        List<ScoredText> candidates, Optional<String> playInstance) {
@@ -118,6 +134,43 @@ public final class JournalReplay {
                     candidates, n.hasNonNull("playInstance") ? Optional.of(n.get("playInstance").asText()) : Optional.empty()));
         }
         return out;
+    }
+
+    /**
+     * Refolds the first {@code commands} commands of {@code game} — the position a bug report's
+     * journal was at just before the command at that index — feeding every seat's memory the way
+     * the arena and the seat client do ({@code afterCommand} for the actor's own command,
+     * {@code afterEvent} with each redacted event for everyone). Play instances are not on the
+     * commands, so a planner's "continue plays in progress" may rank a little differently than it
+     * did in the game (docs/fixing-bot-behaviour.md §5.3).
+     */
+    public static Position positionBefore(Game game, int commands, Engine engine) {
+        if (commands < 0 || commands > game.commands().size()) {
+            throw new IllegalArgumentException("command index " + commands + " outside 0.." + game.commands().size());
+        }
+        GameState state = GameState.newGame(TreePVector.from(game.players()), game.ruleset(), game.seed());
+        Map<PlayerId, SeatMemory> memories = new HashMap<>();
+        for (PlayerId p : game.players()) {
+            memories.put(p, SeatMemory.fresh(p));
+        }
+        long seq = 0;
+        for (int i = 0; i < commands; i++) {
+            Command command = game.commands().get(i);
+            PlayerId actor = actorOf(state, command, engine, game.players());
+            ReduceResult result = engine.reduce(state, command);
+            if (!(result instanceof ReduceResult.Reduced reduced)) {
+                throw new IllegalStateException("command " + i + " refused on replay: " + command + " -> " + result);
+            }
+            memories.put(actor, memories.get(actor).afterCommand(command));
+            for (Event e : reduced.events()) {
+                seq++;
+                for (Map.Entry<PlayerId, SeatMemory> m : memories.entrySet()) {
+                    m.setValue(m.getValue().afterEvent(EventRedactor.redact(e, m.getKey())));
+                }
+            }
+            state = reduced.state();
+        }
+        return new Position(state, memories, commands, seq);
     }
 
     /** Refolds {@code game} and attaches {@code seat}'s journal lines to the commands it submitted. */

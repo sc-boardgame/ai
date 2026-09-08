@@ -7,6 +7,7 @@ import engine.catalog.PlanetDef;
 import engine.catalog.PlanetDefId;
 import engine.catalog.ResourceCardDef;
 import engine.catalog.UnitDef;
+import engine.query.ConstructionQuery;
 import engine.query.OrderPlacementQuery;
 import engine.query.RegroupingQuery;
 import engine.query.SpecialOrderQuery;
@@ -240,6 +241,15 @@ public final class Board {
 
     public UnitDef def(engine.catalog.UnitDefId type) {
         return UnitDefQuery.of(catalog, broodWar(), type);
+    }
+
+    /**
+     * {@code RuleId.UNIT_BG_040}/{@code RuleId.BLG_BG_070}: whether {@code player} may build units
+     * of {@code type} at all — a building he has constructed unlocks it, or a technology in his play
+     * area does — through the engine's own unlock query.
+     */
+    public boolean canBuildUnitType(PlayerId player, engine.catalog.UnitDefId type) {
+        return ConstructionQuery.unitTypeUnlocked(state(), catalog, player, type);
     }
 
     /** A proxy for a unit's fighting worth: its printed cost plus one. */

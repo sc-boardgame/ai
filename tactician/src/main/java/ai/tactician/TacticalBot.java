@@ -31,6 +31,7 @@ import engine.state.PlayerId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -87,7 +88,16 @@ public final class TacticalBot implements Bot {
     private final Engine engine;
     private final Rollout rollout;
     private final ReflexBot reflex;
-    private final Map<OrderId, MobilizePolicy.Stance> committed = new HashMap<>();
+    /**
+     * A stance is committed to for one order of one round: order ids recur every round ({@code
+     * OrderId} is owner, type, special flag and a per-round index), so keyed by the id alone a
+     * stance chosen in round 1 would silently answer the same-numbered Mobilize of every later
+     * round without a search (ui-browser#71).
+     */
+    private record Commitment(int round, OrderId order) {
+    }
+
+    private final Map<Commitment, MobilizePolicy.Stance> committed = new HashMap<>();
     private final Map<MobilizePolicy.Stance, ReflexBot> byStance = new HashMap<>();
     private final BattleSearch battles;
     private final Search search;
@@ -147,17 +157,25 @@ public final class TacticalBot implements Bot {
             return reflex.decide(input, memory);
         }
         Frame.MobilizeFrame frame = context.frame(Frame.MobilizeFrame.class).orElseThrow();
-        MobilizePolicy.Stance stance = committed.get(frame.order());
+        Commitment key = new Commitment(memory.round(), frame.order());
+        MobilizePolicy.Stance stance = committed.get(key);
+        List<Candidate> weighed = null;
         if (stance == null) {
             if (!frame.movedThisOrder().isEmpty()) {
                 stance = MobilizePolicy.Stance.DEFAULT; // joined mid-order (a restart): play it out by reflex
             } else {
-                stance = choose(input, memory, frame);
+                StanceChoice choice = choose(input, memory, frame);
+                stance = choice.stance();
+                weighed = choice.weighed();
             }
-            committed.put(frame.order(), stance);
+            committed.put(key, stance);
         }
         Decision d = withStance(stance).decide(input, memory);
-        return new Decision(d.command(), d.cluster(), "tactician.mobilize[" + stance + "]", d.candidates(), d.playInstance());
+        // The decision that picked the stance journals what every stance scored (docs/system.md
+        // §11: a decision with one zero-scored candidate cannot be diagnosed); the rest of the
+        // order journals the reflex policy's own candidates under the committed stance.
+        return new Decision(d.command(), d.cluster(), "tactician.mobilize[" + stance + "]",
+                weighed != null ? weighed : d.candidates(), d.playInstance());
     }
 
     /**
@@ -277,8 +295,17 @@ public final class TacticalBot implements Bot {
         return byStance.computeIfAbsent(stance, s -> new ReflexBot(seat, catalog, profile, gameSeed, planner, s));
     }
 
+    /**
+     * The stance the search settled on, and every stance it weighed as a candidate: the command
+     * that stance's reflex policy would submit right now, scored with the stance's aggregate.
+     * Stances that open with the same command (the default and hold stances usually do) share one
+     * candidate at the better of their scores.
+     */
+    private record StanceChoice(MobilizePolicy.Stance stance, List<Candidate> weighed) {
+    }
+
     /** Flat Monte Carlo over determinizations for each candidate stance. */
-    private MobilizePolicy.Stance choose(SeatInput input, SeatMemory memory, Frame.MobilizeFrame frame) {
+    private StanceChoice choose(SeatInput input, SeatMemory memory, Frame.MobilizeFrame frame) {
         Board board = new Board(input.view(), catalog);
         List<MobilizePolicy.Stance> candidates = new ArrayList<>(List.of(
                 MobilizePolicy.Stance.DEFAULT, MobilizePolicy.Stance.HOLD, MobilizePolicy.Stance.STAY));
@@ -306,7 +333,7 @@ public final class TacticalBot implements Bot {
                 acc[i] = r.completed() ? r.score() : Double.NaN;
             }
         }
-        List<Candidate> ranked = new ArrayList<>();
+        Map<Command, Double> weighed = new LinkedHashMap<>();
         MobilizePolicy.Stance best = MobilizePolicy.Stance.DEFAULT;
         double bestValue = Double.NEGATIVE_INFINITY;
         for (MobilizePolicy.Stance stance : candidates) {
@@ -314,24 +341,24 @@ public final class TacticalBot implements Bot {
             if (Double.isNaN(value)) {
                 continue;
             }
+            weighed.merge(withStance(stance).decide(input, memory).command(), value, Math::max);
             if (value > bestValue + 1e-9 || (Math.abs(value - bestValue) <= 1e-9 && stance == MobilizePolicy.Stance.DEFAULT)) {
                 bestValue = value;
                 best = stance;
             }
         }
-        lastRanking = ranked;
-        return best;
+        List<Candidate> ranking = new ArrayList<>();
+        weighed.forEach((command, value) -> ranking.add(new Candidate(command, value)));
+        return new StanceChoice(best, ranking);
     }
-
-    private List<Candidate> lastRanking = List.of();
 
     /** Mean for most temperaments; the lower quartile for a defensive one (docs/architecture.md §5.8). */
     static double aggregate(double[] samples, Temperament temperament) {
         return Search.aggregate(samples, temperament);
     }
 
-    /** The stance committed to for {@code order}, if the bot has decided one. */
-    public Optional<MobilizePolicy.Stance> stanceFor(OrderId order) {
-        return Optional.ofNullable(committed.get(order));
+    /** The stance committed to for {@code order} in {@code round} (a seat memory's count), if the bot has decided one. */
+    public Optional<MobilizePolicy.Stance> stanceFor(int round, OrderId order) {
+        return Optional.ofNullable(committed.get(new Commitment(round, order)));
     }
 }

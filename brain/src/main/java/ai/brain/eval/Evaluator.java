@@ -3,6 +3,7 @@ package ai.brain.eval;
 import ai.brain.belief.ThreatMap;
 import ai.brain.board.Board;
 import engine.catalog.CardDef;
+import engine.catalog.ResourceCardDef;
 import engine.catalog.SpecialVictoryObjective;
 import engine.query.RegroupingQuery;
 import engine.query.ResourcePaymentQuery;
@@ -12,11 +13,13 @@ import engine.state.CardId;
 import engine.state.PlanetId;
 import engine.state.Player;
 import engine.state.PlayerId;
+import engine.state.ResourceCard;
 import engine.state.ResourceCardId;
 import engine.state.Unit;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -81,6 +84,7 @@ public final class Evaluator {
         }
         total += put(terms, "workers", w.workers() * Math.min(workers, capacity + 2));
         total += put(terms, "resourceCapacity", w.resourceCapacity() * capacity);
+        total += put(terms, "territory", w.territory() * territory(b, seat));
         total += put(terms, "bases", w.bases() * b.basesOf(seat).size());
 
         double army = 0;
@@ -127,6 +131,37 @@ public final class Evaluator {
 
         total += put(terms, "objective", w.objective() * objectiveProgress(b, seat));
         return total;
+    }
+
+    /**
+     * What the areas the seat controls ({@code CORE-BG-030}) are worth before the score sees them
+     * anywhere else: the printed capacity of every resource area whose card the seat does not hold
+     * yet — the next Regrouping deals it once a base stands on the planet ({@code REGR-BG-070}),
+     * and the unit standing there is what lets a Build found that base ({@code BLD-BG-120}) — and,
+     * under Brood War, a strategic area at the reflex layer's worth for it ({@code SPO-BW-035},
+     * {@code SPO-BW-037}; {@link Board#STRATEGIC_AREA_VALUE}). Held cards and conquest areas are
+     * scored by their own terms. Without this, a Mobilize that lands units on an expansion changes
+     * nothing in the score at its own order's horizon, so the stance search saw only the garrison
+     * the units left behind and preferred staying home (ui-browser#71).
+     */
+    static double territory(Board b, PlayerId seat) {
+        double worth = 0;
+        for (PlanetId planet : b.placedPlanets()) {
+            for (int a = 0; a < b.areaCount(planet); a++) {
+                if (!b.controls(seat, planet, a)) {
+                    continue;
+                }
+                ResourceCard card = b.state().resourceCards().get(new ResourceCardId.AreaResourceCardId(planet, a));
+                boolean held = card != null && card.owner().equals(Optional.of(seat));
+                if (!held) {
+                    worth += b.resourceOf(planet, a).map(ResourceCardDef::capacity).orElse(0);
+                }
+                if (b.broodWar() && b.area(planet, a).strategic()) {
+                    worth += Board.STRATEGIC_AREA_VALUE;
+                }
+            }
+        }
+        return worth;
     }
 
     /** Best printed major value per card, summed — a cheap "how much can this hand hit". */
