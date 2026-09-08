@@ -2,15 +2,20 @@ package ai.sim;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.brain.board.Board;
+import ai.brain.eval.TechnologyFit;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.seat.Decision;
 import ai.brain.seat.DecisionRng;
 import ai.brain.seat.SeatInput;
 import ai.sim.postmortem.JournalReplay;
 import ai.tactician.TacticalBot;
+import engine.catalog.CardDef;
 import engine.command.Command;
+import engine.state.CardId;
 import engine.state.PlayerId;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -61,6 +66,43 @@ class BugReportReplayTest {
                             + " via " + d.provider() + "; candidates " + d.candidates());
             assertFalse(d.provider().contains("[STAY]"), d.provider());
         }
+    }
+
+    /**
+     * ui-browser#71, second report: the same seat — Zealots, Dragoons, a level-2 Gateway — bought
+     * Cloaking Field, a play-area technology that does nothing without an Arbiter supporting in a
+     * battle, a Stargate and a unit away. The Research scorer read nothing about which units a
+     * technology is for; Feedback (Dark Archon) and Cloaking Field topped its list.
+     */
+    @Test
+    void uiBrowser71TheMediumBotBuysATechnologyItsUnitsCanUse() {
+        JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-71.jsonl"));
+        Arena arena = new Arena();
+        PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));
+        int index = -1;
+        for (int i = 0; i < game.commands().size(); i++) {
+            if (game.commands().get(i) instanceof Command.PurchaseTechnology p && p.player().equals(P2)) {
+                index = i;
+                break;
+            }
+        }
+        assertTrue(index > 0, "the report's journal has player2's technology purchase");
+        JournalReplay.Position pos = JournalReplay.positionBefore(game, index, arena.engine());
+        SeatInput input = pos.inputFor(P2, arena.engine());
+        Board b = new Board(input.view(), arena.catalog());
+        TacticalBot bot = new TacticalBot(P2, arena.catalog(), profile, game.seed(), TacticalBot.Budget.MEDIUM);
+        Decision d = bot.decide(input, pos.memories().get(P2));
+        assertInstanceOf(Command.PurchaseTechnology.class, d.command(), () -> d.command() + " via " + d.provider());
+        String bought = ((Command.PurchaseTechnology) d.command()).techName();
+        TechnologyFit fit = null;
+        for (CardId id : b.mine().technologyDeck()) {
+            if (b.catalog().cards().get(id) instanceof CardDef.TechnologyCard t && t.techName().equals(bought)) {
+                fit = TechnologyFit.of(b, t);
+                break;
+            }
+        }
+        assertNotEquals(TechnologyFit.UNREACHABLE, fit, () -> "bought " + bought + " via " + d.provider() + "; " + d.candidates());
+        assertNotEquals("Cloaking Field", bought);
     }
 
     private static Path journal(String name) {
