@@ -5,7 +5,10 @@ import ai.brain.reflex.Policy;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
+import engine.catalog.AreaRestriction;
+import engine.catalog.BuildingDef;
 import engine.catalog.UnitDef;
+import engine.catalog.UnitType;
 import engine.command.Command;
 import engine.query.ResourcePaymentQuery;
 import engine.state.Frame;
@@ -19,8 +22,10 @@ import java.util.Optional;
 /**
  * The Build order's three sub-steps ({@code BLD-BG-020}): workers up to what our Resource cards can
  * employ ({@code RES-BG-050}), a transport where expansion needs one ({@code BLD-BG-090}), units by
- * strength and targeting coverage into the safest area ({@code BLD-BG-110}), then a building before
- * a module ({@code BLD-BG-150}), then a base where our units stand ({@code BLD-BG-120}). Every loop
+ * strength and targeting coverage into the safest area ({@code BLD-BG-110}) — a flyer while a
+ * flyers-only area waits for one ({@code UNIT-BW-015}) — then a building before a module ({@code
+ * BLD-BG-150}), the building worth the units it newly unlocks ({@code UNIT-BG-040}), then a base
+ * where our units stand ({@code BLD-BG-120}). Every loop
  * is bounded by the engine (unit build limit, one upgrade each, one base) or by a worker target that
  * each purchase moves toward.
  */
@@ -82,6 +87,11 @@ public final class BuildPolicy implements Policy {
                 haveAntiGround |= d.canTargetGround();
             }
         }
+        // UNIT-BW-015: a flyers-only area takes flying units and nothing else, so while one on
+        // this planet (or on any planet we have a base on) is still ours to take, a flyer is the
+        // only unit that can — Hydrax's conquest area and its strategic area both are.
+        double flyerBonus = unclaimedFlyerOnlyWorth(b, planet) > 0 ? FLYER_ONLY_HERE
+                : unclaimedFlyerOnlyWorthAnywhere(b) > 0 ? FLYER_ONLY_ELSEWHERE : 0;
         for (Command.BuildUnit c : s.offered(Command.BuildUnit.class)) {
             if (!c.destroys().isEmpty()) {
                 continue; // never destroy own units to make room
@@ -93,6 +103,9 @@ public final class BuildPolicy implements Policy {
             }
             if (!haveAntiGround && d.canTargetGround()) {
                 score += 1.5;
+            }
+            if (d.type() == UnitType.FLYING) {
+                score += flyerBonus;
             }
             if (d.assist()) {
                 score -= 1;
@@ -127,12 +140,85 @@ public final class BuildPolicy implements Policy {
         return Math.min(Math.min(capacity, 16), 7 + 2 * Math.max(0, round));
     }
 
+    /** Added to a flying unit while this planet has a flyers-only area we do not hold. */
+    static final double FLYER_ONLY_HERE = 2.5;
+    /** Added to a flying unit while a planet we have a base on has one. */
+    static final double FLYER_ONLY_ELSEWHERE = 1.0;
+    /** A building's floor, level with the Supply module and above every other. */
+    static final double BUILDING_BASE = 4;
+    /** Per newly unlocked flying unit while a flyers-only area on a base planet of ours is unheld. */
+    static final double UNLOCKS_FLYER_FOR_AREA = 3;
+
+    /** {@code UNIT-BW-015}: the worth of {@code planet}'s flyers-only areas that are not ours. */
+    static int unclaimedFlyerOnlyWorth(Board b, PlanetId planet) {
+        int worth = 0;
+        for (int a = 0; a < b.areaCount(planet); a++) {
+            if (b.area(planet, a).restriction() == AreaRestriction.FLYING_ONLY && !b.controls(b.me(), planet, a)) {
+                worth += b.areaValue(planet, a);
+            }
+        }
+        return worth;
+    }
+
+    /** The same over every planet we have a base on. */
+    static int unclaimedFlyerOnlyWorthAnywhere(Board b) {
+        int worth = 0;
+        for (engine.state.Base base : b.basesOf(b.me())) {
+            worth += unclaimedFlyerOnlyWorth(b, base.planet());
+        }
+        return worth;
+    }
+
+    /**
+     * A building is worth the units it lets us build that we cannot build yet ({@code
+     * UNIT-BG-040}; a higher level keeps the lower level's units, {@code BLG-BG-050}): their
+     * strength, a flyer while a flyers-only area on a base planet of ours waits for one ({@code
+     * UNIT-BW-015}), anti-air when the enemy flies and nothing of ours can shoot up, ground attack
+     * when nothing of ours can shoot down. A level that unlocks nothing new is worth its floor.
+     */
+    static double buildingValue(Board b, BuildingDef def) {
+        boolean enemyFlyers = false;
+        boolean haveAntiAir = false;
+        boolean haveAntiGround = false;
+        for (Unit u : b.state().units().values()) {
+            if (u.location() instanceof engine.state.UnitLocation.InArea) {
+                UnitDef d = b.def(u.id());
+                if (engine.query.UnitQuery.controllerOf(u).equals(b.me())) {
+                    haveAntiAir |= d.canTargetFlying();
+                    haveAntiGround |= d.canTargetGround();
+                } else {
+                    enemyFlyers |= d.type() == UnitType.FLYING;
+                }
+            }
+        }
+        boolean flyerOnlyWaiting = unclaimedFlyerOnlyWorthAnywhere(b) > 0;
+        double score = BUILDING_BASE;
+        for (engine.catalog.UnitDefId type : def.unlocksUnits()) {
+            if (b.canBuildUnitType(b.me(), type)) {
+                continue;
+            }
+            UnitDef u = b.def(type);
+            score += 0.5 * b.strength(u);
+            if (u.type() == UnitType.FLYING && flyerOnlyWaiting) {
+                score += UNLOCKS_FLYER_FOR_AREA;
+            }
+            if (u.canTargetFlying() && enemyFlyers && !haveAntiAir) {
+                score += 2;
+            }
+            if (u.canTargetGround() && !haveAntiGround) {
+                score += 1;
+            }
+        }
+        return score;
+    }
+
     private Optional<Decision> upgrades(Situation s) {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
         for (Command.PurchaseBuildingOrModule c : s.offered(Command.PurchaseBuildingOrModule.class)) {
             double score = switch (c.upgrade()) {
-                case Command.PurchaseBuildingOrModule.Upgrade.Building building -> 6;
+                case Command.PurchaseBuildingOrModule.Upgrade.Building building ->
+                        buildingValue(b, b.catalog().buildings().get(building.id()));
                 case Command.PurchaseBuildingOrModule.Upgrade.Module module -> switch (module.id().type()) {
                     case SUPPLY -> 4;
                     case RESEARCH_AND_DEVELOPMENT -> 3;

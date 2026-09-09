@@ -24,8 +24,10 @@ import java.util.Optional;
  * ({@code BTL-BW-035}); skirmishes pair our units where we can target and they cannot
  * ({@code GVF-BG-030}…{@code 050}); support goes to the weakest skirmish it can help
  * ({@code GVF-BG-060}); the standard card with the best matching values goes to the skirmish with the
- * most at stake ({@code BTL-BG-170}), a reinforcement only where its icon matches
- * ({@code BTL-BG-090}), and the deck is played when the hand has nothing ({@code BTL-BG-080});
+ * most at stake ({@code BTL-BG-170}) — unless no card of ours can turn that skirmish
+ * ({@link SkirmishOutlook}), when the card our army needs least is spent there instead — a
+ * reinforcement only where its icon matches ({@code BTL-BG-090}), and the deck is played when the
+ * hand has nothing ({@code BTL-BG-080});
  * casualty choices lose our cheapest unit and destroy their strongest; retreats go to the safest room.
  */
 public final class BattlePolicy implements Policy {
@@ -133,6 +135,25 @@ public final class BattlePolicy implements Policy {
             Skirmish sk = battle.skirmishes().get(index);
             UnitId front = side == BattleSide.ATTACKER ? sk.attackerUnit() : sk.defenderUnit();
             List<Candidate> candidates = new ArrayList<>();
+            if (SkirmishOutlook.hopeless(b, battle, index, side)) {
+                // The outcome is settled whatever we play (SkirmishOutlook): spend the card our
+                // army has the least use for, keep the ones it will want in a skirmish it can win.
+                for (Command.PlaceStandardCard c : standards) {
+                    if (c.skirmishIndex() == index) {
+                        candidates.add(new Candidate(c, SACRIFICE_BASE - armyWorth(b, c.card())));
+                    }
+                }
+                for (Command.PlaceCombatCardFromDeck c : fromDeck) {
+                    if (c.skirmishIndex() == index) {
+                        // A blind deck card costs the deck an average card: cheaper than a card our
+                        // units match, dearer than one none of them do.
+                        candidates.add(new Candidate(c, SACRIFICE_BASE - DECK_CARD_WORTH));
+                    }
+                }
+                if (!candidates.isEmpty()) {
+                    return Optional.of(s.choose(candidates, s.profile().temperature().cards(), SACRIFICE));
+                }
+            }
             for (Command.PlaceStandardCard c : standards) {
                 if (c.skirmishIndex() != index) {
                     continue;
@@ -150,11 +171,13 @@ public final class BattlePolicy implements Policy {
                 return Optional.of(s.choose(candidates, s.profile().temperature().cards(), NAME));
             }
         }
-        // Reinforcements only where they apply (BTL-BG-090/100) and only on a hand-played standard.
+        // Reinforcements only where they apply (BTL-BG-090/100), only on a hand-played standard,
+        // and never into a skirmish the standard card could not turn either.
         List<Candidate> reinforcements = new ArrayList<>();
         for (Command.PlaceReinforcementCard c : s.offered(Command.PlaceReinforcementCard.class)) {
             Skirmish sk = battle.skirmishes().get(c.skirmishIndex());
-            if (sk.cardsOf(side).reinforcement().isPresent() || sk.cardsOf(side).standardFromDeck()) {
+            if (sk.cardsOf(side).reinforcement().isPresent() || sk.cardsOf(side).standardFromDeck()
+                    || SkirmishOutlook.hopeless(b, battle, c.skirmishIndex(), side)) {
                 continue;
             }
             UnitId front = side == BattleSide.ATTACKER ? sk.attackerUnit() : sk.defenderUnit();
@@ -166,6 +189,44 @@ public final class BattlePolicy implements Policy {
             return Optional.of(s.choose(reinforcements, 0.0, NAME));
         }
         return s.offered(Command.ConfirmCardPlacement.class).stream().findFirst().map(p -> s.decide(p, NAME));
+    }
+
+    /** The provider of a card spent on a skirmish it cannot turn. */
+    public static final String SACRIFICE = NAME + ".sacrifice";
+    /** Sacrifice scores count down from here by the card's worth to our army, so the least useful card ranks first. */
+    static final double SACRIFICE_BASE = 20;
+    /** What a blind deck card is presumed to be worth to us — between a card none of our units match and one they do. */
+    static final double DECK_CARD_WORTH = 9;
+
+    /**
+     * What {@code card} is worth to the units we field: its major values plus one if its icons match
+     * any unit of ours on the board (the value {@link #standardValue} would give it in a skirmish of
+     * that unit's), its minor values if none does. The ordering a hopeless skirmish spends by.
+     */
+    static double armyWorth(Board b, CardId card) {
+        CardDef def = b.catalog().cards().get(card);
+        engine.catalog.UnitIconSet icons;
+        int major;
+        int minor;
+        if (def instanceof CardDef.CombatCard.Standard st) {
+            icons = st.matchingUnits();
+            major = st.majorAttack() + st.majorHealth() + 1;
+            minor = st.minorAttack() + st.minorHealth();
+        } else if (def instanceof CardDef.TechnologyCard tech
+                && tech.outcome() instanceof engine.catalog.TechnologyOutcome.JoinsCombatDeckAsStandard js) {
+            icons = js.matchingUnits();
+            major = js.majorAttack() + js.majorHealth() + 1;
+            minor = js.minorAttack() + js.minorHealth();
+        } else {
+            return 1;
+        }
+        for (Unit u : b.state().units().values()) {
+            if (u.location() instanceof engine.state.UnitLocation.InArea
+                    && engine.query.UnitQuery.controllerOf(u).equals(b.me()) && icons.matches(b.def(u.id()), u)) {
+                return major;
+            }
+        }
+        return minor;
     }
 
     /** {@code BTL-BG-170}: major values if an icon matches the front-line unit, else minor. */

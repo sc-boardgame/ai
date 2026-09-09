@@ -56,7 +56,11 @@ public final class BattleSearch {
             case BATTLE_RETREAT -> ofKind(input, Command.Retreat.class);
             default -> List.of();
         };
-        if (candidates.size() < 2) {
+        if (candidates.size() < 2 || BattlePolicy.SACRIFICE.equals(reflexAnswer.provider())) {
+            // A skirmish no card of ours can turn (SkirmishOutlook) is not a question for a rollout:
+            // the samples draw the opponent's face-down card blind from his pool, so a few of them
+            // hand him a card that does not match his unit and let our best card "win" there —
+            // the same re-opened question as TacticalBot.preferredVariants, with the same answer.
             return Optional.empty();
         }
         // Reflex's own ranking first, so the cut keeps what the heuristics like.

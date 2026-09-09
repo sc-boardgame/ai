@@ -18,7 +18,8 @@ import java.util.List;
  * names the units it is for: the icons a Combat-deck card matches ({@code CBT-BG-*} — a standard
  * or reinforcement card that matches none of the units in a skirmish is a dead draw), the unit a
  * play-area ability needs on the board (Cloaking Field's supporting Arbiter, Recall's Arbiter,
- * Maelstrom's Dark Archon), or the units an unlock consumes (Summon Archon's two High Templar).
+ * Maelstrom's Dark Archon, Charon Boosters' Goliath), or the units an unlock consumes (Summon
+ * Archon's two High Templar).
  * The seat either fields such a unit now, could build one ({@code UNIT-BG-040}, {@code
  * BLG-BG-070}), or has neither — a Protoss seat with Zealots, Dragoons and a Gateway buying
  * Cloaking Field is paying for a card that cannot matter until it has a Stargate and an Arbiter
@@ -66,6 +67,14 @@ public enum TechnologyFit {
                 case Ability.RecallsOneUnit r -> out.add(UnitIconSet.of(r.destinationRequiresUnit()));
                 case Ability.BlocksOpposingMobilizeIntoOwnUnitAreas m -> out.add(UnitIconSet.of(m.requiredUnit()));
                 case Ability.OffersEndOfBattleInstallationSwap o -> out.add(UnitIconSet.of(o.requiredUnit()));
+                // Charon Boosters: "if you are the defender and have a Goliath in the battle" — the
+                // unit the ability's owner must field is its {@code requiredOwnUnitPresent}; the
+                // {@code predicate} names the opponent's units and says nothing about ours.
+                case Ability.ForcesOpponentToDestroyMatchingUnit f -> {
+                    if (!f.requiredOwnUnitPresent().equals(UnitIconSet.any())) {
+                        out.add(f.requiredOwnUnitPresent());
+                    }
+                }
                 default -> { }
             }
         }

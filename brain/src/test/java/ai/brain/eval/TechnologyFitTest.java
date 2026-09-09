@@ -43,6 +43,27 @@ class TechnologyFitTest {
         throw new AssertionError("no Protoss technology " + name);
     }
 
+    private static CardDef.TechnologyCard terranTech(String name) {
+        for (CardDef def : CatalogFixtures.m1Stub().cards().values()) {
+            if (def instanceof CardDef.TechnologyCard t && t.techName().equals(name)) {
+                return t;
+            }
+        }
+        throw new AssertionError("no Terran technology " + name);
+    }
+
+    /**
+     * Charon Boosters (Terran, Brood War): "if you are the defender and have a Goliath in the
+     * battle, your opponent must destroy one of his participating flying units". A Raynor seat with
+     * Marines, Firebats and a Barracks bought it — the ability's own-unit gate was read as no
+     * requirement at all, so the technology scored as fielded.
+     */
+    @Test
+    void anOwnUnitGateOnAForcedDestroyAbilityNamesThatUnit() {
+        assertEquals(List.of(UnitIconSet.of(CatalogFixtures.TERRAN_GOLIATH)),
+                TechnologyFit.requiredUnits(terranTech("Charon Boosters")));
+    }
+
     @Test
     void aTechnologyNamesTheUnitsItIsFor() {
         // Cloaking Field (Protoss): a play-area effect conditioned on a supporting Arbiter.

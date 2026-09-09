@@ -187,6 +187,29 @@ public final class Board {
         return def.conquestPoints() * 8 + resources + strategic;
     }
 
+    /**
+     * What a unit of ours <em>standing</em> in {@code areaIndex} earns beyond what we would get
+     * anyway — the reason to move one there, or to keep one there. Conquest points need a unit
+     * (or base) present at Regrouping ({@code REGR-BG-110} pays only controlled areas, {@code
+     * CORE-BG-030}), as does a strategic area's pool slot ({@code SPO-BW-035}). A resource area
+     * is different: its card is dealt to the sole base owner on the planet whether or not a unit
+     * stands there ({@code REGR-BG-080}) and kept as long as no enemy enters it ({@code
+     * REGR-BG-040}), so on a planet where only we have a base and no enemy is around, a unit on a
+     * resource area adds nothing — moving one there, or moving the last one away, changes no
+     * income. With no base of ours on the planet, or an enemy base or enemy units there, the unit
+     * is what holds the area ({@code REGR-BG-070}, {@code BLD-BG-120}) and the whole
+     * {@link #areaValue} stands.
+     */
+    public int standingWorth(PlanetId planet, int areaIndex) {
+        AreaDef def = area(planet, areaIndex);
+        int worth = def.conquestPoints() * 8 + (broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0);
+        boolean settled = baseOf(me(), planet).isPresent() && !hasEnemyBaseOn(planet) && enemyUnitsOn(planet).isEmpty();
+        if (!settled) {
+            worth += resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
+        }
+        return worth;
+    }
+
     public int planetValue(PlanetId planet) {
         int total = 0;
         for (int i = 0; i < areaCount(planet); i++) {

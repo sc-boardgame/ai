@@ -125,20 +125,23 @@ public final class MobilizePolicy implements Policy {
             }
         }
 
-        // 2. Claim: the empty areas we do not yet hold, best first, one unit each. An area none of
-        // our movable units may enter — an AreaDef restriction such as Gehenna Station's flyers-only
-        // strategic area, or a full one (MOB-BG-030) — is skipped rather than ending the step: on an
-        // expansion the units that never land forfeit the Build waiting below (BLD-BG-120).
+        // 2. Claim: the empty areas a unit of ours would earn something by standing in
+        // (Board.standingWorth — a resource area on a planet where only we have a base pays its
+        // card with nobody there, REGR-BG-080, so it is not worth a move), best first, one unit
+        // each. An area none of our movable units may enter — an AreaDef restriction such as
+        // Gehenna Station's flyers-only strategic area, or a full one (MOB-BG-030) — is skipped
+        // rather than ending the step: on an expansion the units that never land forfeit the Build
+        // waiting below (BLD-BG-120).
         if (stance.claim()) {
             List<Integer> claims = new ArrayList<>();
             for (int a = 0; a < b.areaCount(planet); a++) {
-                if (b.isEmpty(planet, a)) {
+                if (b.isEmpty(planet, a) && b.standingWorth(planet, a) > 0) {
                     claims.add(a);
                 }
             }
-            claims.sort(Comparator.comparingInt(a -> -b.areaValue(planet, a)));
+            claims.sort(Comparator.comparingInt(a -> -b.standingWorth(planet, a)));
             for (int a : claims) {
-                Optional<Decision> move = bestMoveInto(s, movement, planet, a, baseArea, garrison);
+                Optional<Decision> move = bestMoveInto(s, movement, planet, a, baseArea, garrison, b.standingWorth(planet, a));
                 if (move.isPresent()) {
                     return move;
                 }
@@ -155,12 +158,22 @@ public final class MobilizePolicy implements Policy {
         return pass(s);
     }
 
-    /**
-     * The strongest movable unit that can enter {@code dest} without stripping the base area below
-     * its garrison; transported units count as free (they leave nothing behind we defend here).
-     */
     private static Optional<Decision> bestMoveInto(
             Situation s, List<Command> movement, PlanetId planet, int dest, int baseArea, int garrison) {
+        return bestMoveInto(s, movement, planet, dest, baseArea, garrison, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * The strongest movable unit that can enter {@code dest} without stripping the base area below
+     * its garrison and without giving up more than {@code destWorth}: a unit that is the last of
+     * ours in an area it holds alone ({@code CORE-BG-030}) takes that area's
+     * {@link Board#standingWorth} with it when it leaves — a conquest area stops paying ({@code
+     * REGR-BG-110}), a resource area next to enemies stops being ours — so it is charged against the
+     * move and never moves for an area worth less. Transported units leave nothing behind that we
+     * defend <em>here</em>, but the same charge applies to the area they leave.
+     */
+    private static Optional<Decision> bestMoveInto(
+            Situation s, List<Command> movement, PlanetId planet, int dest, int baseArea, int garrison, double destWorth) {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
         for (Command c : movement) {
@@ -173,7 +186,11 @@ public final class MobilizePolicy implements Policy {
                     && b.unitsOf(b.me(), planet, baseArea).size() <= garrison) {
                 continue;
             }
-            double score = b.strength(unit);
+            double vacated = vacatedWorth(b, u);
+            if (vacated >= destWorth) {
+                continue;
+            }
+            double score = b.strength(unit) - vacated;
             if (c instanceof Command.TransportUnit) {
                 score += 0.5;
             }
@@ -183,6 +200,19 @@ public final class MobilizePolicy implements Policy {
             return Optional.empty();
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** What {@code u}'s area stops earning us once it leaves: its standing worth if it holds the area alone. */
+    static double vacatedWorth(Board b, Unit u) {
+        if (!(u.location() instanceof engine.state.UnitLocation.InArea in)) {
+            return 0;
+        }
+        if (b.unitsOf(b.me(), in.planet(), in.areaIndex()).size() != 1
+                || b.baseIn(in.planet(), in.areaIndex()).filter(base -> base.id().owner().equals(b.me())).isPresent()
+                || !b.controls(b.me(), in.planet(), in.areaIndex())) {
+            return 0;
+        }
+        return b.standingWorth(in.planet(), in.areaIndex());
     }
 
     private static UnitId unitOf(Command c) {

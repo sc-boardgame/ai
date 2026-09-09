@@ -85,7 +85,10 @@ public final class ExecutionPolicy implements Policy {
         for (Command.ExecuteOrder e : executes) {
             OrderType effective = e.starEffectiveType().orElse(e.order().type());
             double score = planet.map(p -> revealValue(b, p, effective)).orElse(3.0) + 2;
-            if (effective == OrderType.BUILD && b.mine().workerPool().available() == 0) {
+            // A Build with nothing to pay with — no worker to send to a Resource card (RES-BG-050)
+            // and no resource token to discard in a worker's place (RES-BW-105) — can buy nothing.
+            int tokens = b.mine().resourceTokens().values().stream().mapToInt(Integer::intValue).sum();
+            if (effective == OrderType.BUILD && b.mine().workerPool().available() == 0 && tokens == 0) {
                 score -= 4;
             }
             candidates.add(new Candidate(e, score));
