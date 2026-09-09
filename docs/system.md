@@ -89,10 +89,10 @@ sets one temperature per decision family.
 | `SetupPolicy` | faction (uniform), Leadership card (strength; the Special Victory card under a Special-Victory doctrine), planet placement (planet worth, away from enemy bases), base placement (place now only if the planet in hand is not better; best area by worth and unit limit), z-axis route (reach from home, no road for enemies), starting forces (cover valuable areas, keep the base garrisoned, transport toward the best neighbour), installation area |
 | `PlanningPolicy` | delegates `PlaceOrder` to the `OrderPlanner` (§6) and labels the decision with the play instance |
 | `ExecutionPolicy` | which own top-of-stack order to reveal (type known from memory; a gold token the Special Order Pool has no room for is revealed last, since it can only be traded for a card), execute vs. Event-card option (a Build with no workers takes the card) |
-| `BuildPolicy` | units first by strength and targeting coverage into safe areas, workers up to what the Resource cards can employ, a transport toward areas worth taking, a building before a module, the base where the most units stand; every loop is bounded by the engine or by a target each purchase moves toward |
-| `MobilizePolicy` | attack the enemy area the temperament's margin allows (up to the limit + 2), otherwise claim the empty areas one unit at a time — most valuable first, skipping any none of the movable units may enter — keep a garrison, pass; recomputed from the view each call so `movedThisOrder` makes it converge |
-| `ResearchPolicy` | always draw the Combat cards; buy the priciest affordable technology with the most copies among those for units we field now (`TechnologyFit`: a technology for units we could only build ranks below, one for units we can neither field nor build — Cloaking Field without an Arbiter — below every usable one); special capability: the extra Event card |
-| `BattlePolicy` | guard token if offered; pair where we can target and they cannot; support the weakest skirmish it can help; best matching standard card to the skirmish with the most at stake, deck play when the hand is weak, reinforcement only where its icon applies; casualty choices lose the cheapest own unit and take the strongest enemy; retreat to base, then own units, then room |
+| `BuildPolicy` | units first by strength and targeting coverage into safe areas — a flyer scores up while a flyers-only area (`UNIT-BW-015`) on this planet or on a base planet of ours is still unheld — workers up to what the Resource cards can employ, a transport toward areas worth taking, a building before a module, the building worth the units it newly unlocks (`UNIT-BG-040`: their strength, a flyer while a flyers-only area waits, anti-air when the enemy flies and nothing of ours shoots up; a level that unlocks nothing new is worth its floor), the base where the most units stand; every loop is bounded by the engine or by a target each purchase moves toward |
+| `MobilizePolicy` | attack the enemy area the temperament's margin allows (up to the limit + 2), otherwise claim the empty areas a unit earns something by standing in (`Board.standingWorth`: conquest points and strategic areas always, a resource area only where no sole base of ours collects its card anyway, `REGR-BG-080`/`040`) one unit at a time — most valuable first, skipping any none of the movable units may enter — keep a garrison, pass; a unit that alone holds a paying area is charged that worth for leaving and never leaves it for an area worth less; recomputed from the view each call so `movedThisOrder` makes it converge |
+| `ResearchPolicy` | always draw the Combat cards; buy the priciest affordable technology with the most copies among those for units we field now (`TechnologyFit`: a technology for units we could only build ranks below, one for units we can neither field nor build — Cloaking Field without an Arbiter, Charon Boosters without a Goliath — below every usable one); special capability: the extra Event card |
+| `BattlePolicy` | guard token if offered; pair where we can target and they cannot; support the weakest skirmish it can help; best matching standard card to the skirmish with the most at stake — unless no card of ours can turn it (`SkirmishOutlook`: our strongest card neither destroys their front line nor survives the weakest card that matches theirs, with support, bonuses and our best reinforcement counted), when the card our army has the least use for goes there instead (provider `reflex.battle.sacrifice`), the deck play between a card none of our units match and one they do, and no reinforcement follows — deck play when the hand is weak, reinforcement only where its icon applies; casualty choices lose the cheapest own unit and take the strongest enemy; retreat to base, then own units, then room |
 | `RegroupingPolicy` | Event card by printed-effect worth and resolution fit (units onto base planets, depletion onto opponents); discard composed as the weakest cards down to the hand limit |
 | `DefaultPolicy` | confirm > pass > decline > act > undo > destroy |
 
@@ -242,7 +242,10 @@ samples in which it completed.
 **`BattleSearch`** applies it inside a battle: skirmish pairing, support assignment, Combat-card
 placement (one candidate per distinct value pair for the skirmish with the most at stake, plus the
 deck play) and retreats, pre-ranked by the reflex battle heuristics and cut to the top `k`, played
-to the end of the battle.
+to the end of the battle. A placement the reflex layer made as a sacrifice (`SkirmishOutlook`: no
+card of ours turns that skirmish) is not searched: the samples draw the opponent's face-down card
+blind from his pool, and the few that hand him a card not matching his unit would let our best card
+"win" a skirmish he only loses by misplaying — the re-opened question of `preferredVariants` again.
 
 **`CardPlacementIsmcts`** is the Commander tier's card-placement search: information-set MCTS
 whose nodes are the sequence of our own placement commands, with availability-counted UCT over the
@@ -609,6 +612,10 @@ Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
   `BattleFrame[step=RESOLVE_RETREATS, awaiting=DEFENDER]`. In every case no seat is offered a
   command. The other 14 seeds play to a finish; the stalling ones run rejection-free up to the
   stall.
+- Base game, `sim 1 reflex tactical --seed 1017 --journal`, round 7: after `ResolveSkirmish` on
+  skirmish 0 of a battle the special Mobilize started, the attacker is offered the same
+  `ChooseSkirmishTarget` (`GVF-BG-040`) again after every accepted one, until the step cap. The
+  choice is accepted, never refused, and the state it leaves offers it once more.
 - `TakeEventCardOption` with an empty Event deck throws `IndexOutOfBoundsException` inside
   `ExecutionDecider.decideTakeEventCardOption` (four-player games reach it).
 
