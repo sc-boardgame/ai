@@ -142,8 +142,12 @@ public final class HardSeat implements Bot {
             // No decision of ours passed through Regrouping: reflect on the last round now, before
             // asking for this one's plans, so an in-process answer already reaches the draft.
             if (planExistsFor(memory.round() - 1) && reflectedRound != memory.round() - 1) {
-                reflect(input, memory, now);
-                reflectedRound = memory.round() - 1;
+                // The memory already counts the new round; the report is about the one before it,
+                // so it is built as of that round — "Round 1 is over", assumptions for round 1 —
+                // or the memo it produces would be filed under, and read back for, the wrong round.
+                SeatMemory lastRound = new SeatMemory(memory.seat(), memory.round() - 1, memory.ownOrders(),
+                        memory.revealed(), memory.revealedThisRound(), memory.cards(), memory.habits());
+                reflect(input, lastRound, now);
             }
             // docs/architecture.md §5.10: the round's draft and deep plans, computed in the background.
             plannedRound = memory.round();
