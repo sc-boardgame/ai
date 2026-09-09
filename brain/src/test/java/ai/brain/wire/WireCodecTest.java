@@ -23,7 +23,7 @@ class WireCodecTest {
     @Test
     void everyOfferedCommandRoundTripsAtSeveralPositions() {
         int checked = 0;
-        for (int stopAt : new int[] {0, 5, 12, 30, 60, 90, 120}) {
+        for (int stopAt : new int[] {0, 5, 12, 30, 60, 90, 120, 150, 180}) {
             Games.Position pos = Games.playUntil(21, false, s -> false, stopAt);
             if (Games.isOver(pos.state())) {
                 break;
