@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.7](https://github.com/sc-boardgame/ai/compare/v0.1.6...v0.1.7) (2026-10-03)
+
+
+### Bug Fixes
+
+* **deps:** update server pin to a571a0a ([#17](https://github.com/sc-boardgame/ai/issues/17)) ([71482f1](https://github.com/sc-boardgame/ai/commit/71482f17ef5836f8bbb34586e6e4cc04228fee49))
+
 ## [0.1.6](https://github.com/sc-boardgame/ai/compare/v0.1.5...v0.1.6) (2026-10-03)
 
 
