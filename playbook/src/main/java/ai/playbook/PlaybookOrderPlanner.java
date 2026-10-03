@@ -58,6 +58,9 @@ public final class PlaybookOrderPlanner implements OrderPlanner {
                 continue;
             }
             PlayInstance.Step next = steps.get(done);
+            if (PlayFinder.wouldCoverLaterStep(instance, next, memory)) {
+                continue; // PLAN-BG-080: the step would land above the token it must stay below
+            }
             double weight = doctrine.playWeight(instance.play().name()) * (1 + instance.worth() / 10.0);
             if (done > 0) {
                 weight += 3; // finish what we started: the Build already sits below

@@ -7,10 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.brain.board.Board;
 import ai.brain.eval.TechnologyFit;
+import ai.brain.plan.RankedPlacement;
 import ai.brain.profile.PolicyProfile;
+import ai.brain.reflex.Situation;
+import ai.brain.router.DecisionRouter;
 import ai.brain.seat.Decision;
 import ai.brain.seat.DecisionRng;
 import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
+import ai.playbook.PlaybookOrderPlanner;
 import ai.sim.postmortem.JournalReplay;
 import ai.tactician.TacticalBot;
 import engine.catalog.CardDef;
@@ -18,9 +23,11 @@ import engine.catalog.Catalog;
 import engine.catalog.CatalogFixtures;
 import engine.catalog.ComponentAvailability;
 import engine.catalog.EventCardDef;
-import engine.state.EventCardId;
 import engine.command.Command;
 import engine.state.CardId;
+import engine.state.EventCardId;
+import engine.state.OrderType;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -110,6 +117,50 @@ class BugReportReplayTest {
         }
         assertNotEquals(TechnologyFit.UNREACHABLE, fit, () -> "bought " + bought + " via " + d.provider() + "; " + d.candidates());
         assertNotEquals("Cloaking Field", bought);
+    }
+
+    /**
+     * ui-browser#88 (Brood War): player2 placed a Mobilize on Abaddon, an empty planet next to its
+     * transport, and later in the same round a Build on top of it. The last token placed executes
+     * first ({@code PLAN-BG-080}), so the Build ran before any unit landed, had no base to found
+     * ({@code BLD-BG-120}) and was traded for an Event card. The playbook planner still offered the
+     * Build as the first step of "Build below, Mobilize on top" although our Mobilize was already
+     * underneath, and the planning search took it. Now that step is not offered once the token it
+     * must stay below is on the planet, and the bot places something else.
+     */
+    @Test
+    void uiBrowser88TheBotDoesNotCoverItsOwnExpansionMobilizeWithTheBuild() {
+        JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-88-89.jsonl"));
+        Arena arena = new Arena(CatalogFixtures.m1Stub());
+        PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));
+        PlanetId abaddon = new PlanetId("abaddon");
+        int index = -1;
+        for (int i = 0; i < game.commands().size(); i++) {
+            if (game.commands().get(i) instanceof Command.PlaceOrder p && p.player().equals(P2)
+                    && p.type() == OrderType.BUILD && p.planet().equals(abaddon)) {
+                index = i;
+                break;
+            }
+        }
+        assertTrue(index > 0, "the report's journal has player2's Build on Abaddon");
+        JournalReplay.Position pos = JournalReplay.positionBefore(game, index, arena.engine());
+        SeatInput input = pos.inputFor(P2, arena.engine());
+        SeatMemory memory = pos.memories().get(P2);
+        assertTrue(memory.hasOwnOrder(abaddon, OrderType.MOBILIZE), "player2's Mobilize already sits on Abaddon");
+
+        Situation s = new Situation(DecisionRouter.classify(input.view(), input.legal()), input, memory,
+                new Board(input.view(), arena.catalog()), profile, DecisionRng.of(game.seed(), P2, input.seq()));
+        List<RankedPlacement> ranked = new PlaybookOrderPlanner().rank(s, s.offered(Command.PlaceOrder.class));
+        for (RankedPlacement r : ranked) {
+            if (r.command().type() == OrderType.BUILD && r.command().planet().equals(abaddon)) {
+                assertTrue(r.playInstance().isEmpty(), () -> "the Build on Abaddon still serves " + r.playInstance());
+            }
+        }
+        TacticalBot bot = new TacticalBot(P2, arena.catalog(), profile, game.seed(), TacticalBot.Budget.MEDIUM);
+        Decision d = bot.decide(input, memory);
+        Command.PlaceOrder placed = assertInstanceOf(Command.PlaceOrder.class, d.command());
+        assertFalse(placed.type() == OrderType.BUILD && placed.planet().equals(abaddon),
+                () -> "the bot covered its own Mobilize on Abaddon again via " + d.provider() + "; " + d.candidates());
     }
 
     /**

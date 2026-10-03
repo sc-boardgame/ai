@@ -125,6 +125,22 @@ public final class PlayFinder {
         return v;
     }
 
+    /**
+     * Whether placing {@code step} now would put it on top of one of our own tokens that the play
+     * needs <em>above</em> it ({@code Play.OrderSpec#mustStayBelow}). The last token placed on a
+     * planet executes first ({@code PLAN-BG-080}), so an expansion's Build placed over a Mobilize
+     * we already put on the target executes before any unit lands and has no base to found
+     * ({@code BLD-BG-120}); the play is broken there for this round, not one step from done
+     * (ui-browser#88).
+     */
+    static boolean wouldCoverLaterStep(PlayInstance instance, PlayInstance.Step step, SeatMemory memory) {
+        if (step.mustStayBelow() < 0) {
+            return false;
+        }
+        PlayInstance.Step above = instance.steps().get(step.mustStayBelow());
+        return memory.hasOwnOrder(above.planet(), above.type());
+    }
+
     /** Whether {@code type} on {@code planet} is one of the instance's outstanding steps. */
     static boolean wants(PlayInstance instance, OrderType type, PlanetId planet) {
         return instance.steps().stream().anyMatch(s -> s.type() == type && s.planet().equals(planet));
