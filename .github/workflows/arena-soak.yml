@@ -1,0 +1,157 @@
+name: Arena soak
+
+# Plays a few hundred bot-vs-bot games in process every night and reports engine defects: a game
+# that stalls (no seat has a legal command), throws inside the engine, never ends (the step cap)
+# or has a command refused. `ArenaMain --strict` exits 1 on any of those; win rates never fail it.
+#
+# Two engines, one job each:
+#   pinned  the rulesEngine revision in .engine-ref, i.e. what this repository ships against.
+#   main    rulesEngine's main. This catches an engine regression before a Renovate pin bump
+#           brings it here, and a red BUILD on this leg means this repository has fallen behind
+#           the engine's contract (a new Command it does not handle, say).
+#
+# Report-only by design. It runs on a schedule, never on a pull request, and a failing night
+# opens (or comments on) one issue labelled `arena-soak` instead of blocking a merge. The fast,
+# blocking checks are `ArenaTest` in this repo's own build and the random-playout gate in
+# rulesEngine's `verify`.
+#
+# Seeds start at the run's date (YYYYMMDD000), so every night plays new games and any defect
+# replays exactly from the seed it prints:
+#   ./gradlew :sim:installDist && sim/build/install/sim/bin/sim 1 random random --bw --seed <seed>
+#
+# Needs the same SIBLING_REPO_TOKEN repository secret as ci.yml (read access to rulesEngine).
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: arena-soak
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  soak:
+    name: soak (${{ matrix.engine }} engine)
+    runs-on: ubuntu-latest
+    if: ${{ github.server_url == 'https://github.com' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [pinned, main]
+    steps:
+      - name: Checkout ai
+        uses: actions/checkout@v4
+        with:
+          path: ai
+
+      - name: Resolve the engine revision
+        id: refs
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.engine }}" = "main" ]; then
+            ENGINE=main
+          else
+            ENGINE="$(grep -vE '^\s*(#|$)' ai/.engine-ref | head -n1 | tr -d '[:space:]')"
+          fi
+          echo "ENGINE=$ENGINE" >> "$GITHUB_OUTPUT"
+          echo "SEED=$(date -u +%Y%m%d)000" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout rulesEngine
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.RULES_ENGINE_REPO || 'sc-boardgame/rulesEngine' }}
+          ref: ${{ steps.refs.outputs.ENGINE }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN }}
+          path: rulesEngine
+
+      - name: Set up the JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '24'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the arena
+        id: build
+        working-directory: ai
+        run: ./gradlew :sim:installDist --no-daemon
+
+      - name: Play
+        id: play
+        working-directory: ai
+        env:
+          SEED: ${{ steps.refs.outputs.SEED }}
+        run: |
+          set -uo pipefail
+          SIM=sim/build/install/sim/bin/sim
+          status=0
+          : > ../soak.log
+          # games bots... flags; random play reaches the most positions, reflex the deepest games.
+          while read -r games a b flags; do
+            [ -n "$games" ] || continue
+            echo "::group::$games $a vs $b $flags"
+            # shellcheck disable=SC2086
+            if ! $SIM "$games" "$a" "$b" $flags --seed "$SEED" --strict | tee -a ../soak.log; then
+              status=1
+            fi
+            echo "::endgroup::"
+          done <<'RUNS'
+          100 random random
+          100 random random --bw
+          50 random random --players 3
+          50 random random --bw --players 3
+          30 random random --bw --players 4
+          100 reflex reflex
+          100 reflex reflex --bw
+          40 reflex random --bw --players 3
+          20 reflex reflex --bw --players 4
+          10 tactical reflex --bw
+          RUNS
+          exit $status
+
+      - name: Report
+        if: failure()
+        uses: actions/github-script@v7
+        env:
+          ENGINE: ${{ matrix.engine }}
+          ENGINE_REF: ${{ steps.refs.outputs.ENGINE }}
+          SEED: ${{ steps.refs.outputs.SEED }}
+          BUILD_FAILED: ${{ steps.build.outcome == 'failure' }}
+        with:
+          script: |
+            const fs = require('fs');
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            let body;
+            if (process.env.BUILD_FAILED === 'true') {
+              body = `The arena does not build against the **${process.env.ENGINE}** engine ` +
+                `(\`${process.env.ENGINE_REF}\`). This repository has fallen behind the engine's contract. ` +
+                `See [the run](${run}).`;
+            } else {
+              const log = fs.existsSync('soak.log') ? fs.readFileSync('soak.log', 'utf8') : '';
+              const defects = log.split('\n').filter(l => l.startsWith('DEFECT ')).map(l => l.slice(7));
+              const shown = defects.slice(0, 40).join('\n');
+              body = `${defects.length} defect(s) against the **${process.env.ENGINE}** engine ` +
+                `(\`${process.env.ENGINE_REF}\`), seeds from ${process.env.SEED}. [Run](${run}).\n\n` +
+                '```\n' + shown + (defects.length > 40 ? `\n… ${defects.length - 40} more in the run log` : '') + '\n```';
+            }
+            const title = `Arena soak: defects against the ${process.env.ENGINE} engine`;
+            const label = 'arena-soak';
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch {
+              await github.rest.issues.createLabel({ ...context.repo, name: label, color: 'b60205' });
+            }
+            const open = await github.rest.issues.listForRepo({ ...context.repo, labels: label, state: 'open' });
+            const existing = open.data.find(i => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title, body, labels: [label] });
+            }
