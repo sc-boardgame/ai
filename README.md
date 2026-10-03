@@ -92,3 +92,11 @@ SC_BASE=http://localhost:7070 SC_SEAT=player2 SC_TOKEN=<seat token> brain-app/bu
 `gradle.properties` forbids Gradle from downloading a JDK; point it at one with
 `org.gradle.java.installations.paths=/path/to/jdk-24` in `~/.gradle/gradle.properties` if the JDK
 is not on the default search path.
+
+## Releasing
+
+Merging release-please's release PR tags the release, and Gitea publishes it. Renovate keeps
+`.engine-ref` and `.server-ref` current through `fix(deps)` PRs. Use conventional commit subjects
+(`feat:`, `fix:`, …), or a change never triggers a release. Which release PRs to merge across the
+repos, and in which order, is in [the cross-repo release
+guide](https://github.com/sc-boardgame/manager/blob/master/docs/releasing.md).
