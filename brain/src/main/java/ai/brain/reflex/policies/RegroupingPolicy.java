@@ -8,6 +8,7 @@ import ai.brain.seat.Decision;
 import engine.catalog.CardDef;
 import engine.catalog.EventCardDef;
 import engine.catalog.EventCardEffect;
+import engine.catalog.LeadershipCardDef;
 import engine.command.Command;
 import engine.command.EventCardResolution;
 import engine.query.EventCardTurnQuery;
@@ -112,6 +113,10 @@ public final class RegroupingPolicy implements Policy {
                 case EventCardEffect.DrawsAndExecutesTopEventCard e -> 3;
                 case EventCardEffect.ExecutesRevealedSpecialOrderOutsidePool e -> 3;
                 case EventCardEffect.GrantsResourceTokensThenOffersFreeRaceTechnology e -> 6;
+                case EventCardEffect.DefersOwnLeadershipChoiceUntilOthersReveal e -> 2;
+                case EventCardEffect.GrantsBattleAbilities e -> 3;
+                case EventCardEffect.ExecutesDefendOrder e -> 3;
+                case EventCardEffect.ExecutesUnusedStageIILeadershipCard e -> 5;
             };
         }
         return value;
@@ -140,6 +145,22 @@ public final class RegroupingPolicy implements Policy {
                 case EventCardResolution.PurchaseTechnologyChoice p -> 1;
                 case EventCardResolution.PurchaseBuildingOrModuleChoice p -> 1;
                 case EventCardResolution.GainConquestPointChoice g -> 3;
+                // Fortified Position: the guard token is worth most on a valuable area of ours under threat.
+                case EventCardResolution.DefendOrderChoice d ->
+                        b.areaValue(d.planet(), d.areaIndex()) * 0.2
+                                + (b.enemyUnitsOn(d.planet()).isEmpty() ? 0 : 2)
+                                + (b.baseOf(b.me(), d.planet()).isPresent() ? 1 : 0);
+                // Inspiring Leadership: a hero card brings a unit; placements count like any gained unit.
+                case EventCardResolution.ExecuteLeadershipCardChoice x -> {
+                    LeadershipCardDef def = b.catalog().leadershipCards().get(x.card());
+                    double v = def != null && def.heroTrait() ? 2 : 1;
+                    for (EventCardResolution.ExecuteLeadershipCardChoice.Placement pl : x.placements()) {
+                        v += b.areaValue(pl.planet(), pl.areaIndex()) * 0.2
+                                - b.enemyUnitsIn(pl.planet(), pl.areaIndex()).size() * 2
+                                - (pl.destroyedForFigure().isPresent() ? 1 : 0);
+                    }
+                    yield v;
+                }
                 default -> 0;
             };
         }

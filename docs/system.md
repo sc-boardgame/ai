@@ -609,7 +609,9 @@ Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
   Leadership choice (`pendingLeadershipChoice stage=III`, no `ChooseLeadershipCard` offered) — the
   Stage III cards were a later engine milestone (Appendix B-3). Against rulesEngine `401b8b1`
   (Stage III cards, Khala Devotee's rotation, the BW Event cards) `sim 40 reflex reflex --bw --seed
-  1000` finishes 39 of 40 with zero rejections; the one stall is at a `BattleFrame`. Earlier: 9 stall in Setup at
+  1000` finishes 39 of 40 with zero rejections; the one stall is at a `BattleFrame`. Against `6e614ce` (Subtle
+  Planning, Heroic Strategy, Fortified Position, Inspiring Leadership) the same run is unchanged: 39 of
+  40, zero rejections, one `BattleFrame` stall. Earlier: 9 stall in Setup at
   `SetupFrame[step=PLACE_STARTING_FORCES]` with nothing pending; 1 stalls at
   `BattleFrame[step=RESOLVE_RETREATS, awaiting=DEFENDER]`. In every case no seat is offered a
   command. The other 14 seeds play to a finish; the stalling ones run rejection-free up to the

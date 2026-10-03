@@ -67,6 +67,7 @@ public final class CommandKinds {
 
             case Command.ChooseFaction c -> Preference.ACT;
             case Command.ChooseLeadershipCard c -> Preference.ACT;
+            case Command.UseSubtlePlanning c -> Preference.ACT;
             case Command.PlaceOrder c -> Preference.ACT;
             case Command.RevealOrder c -> Preference.ACT;
             case Command.ExecuteOrder c -> Preference.ACT;

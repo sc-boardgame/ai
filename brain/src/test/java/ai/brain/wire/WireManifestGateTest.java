@@ -66,7 +66,7 @@ class WireManifestGateTest {
     void pinnedManifestCountsAreThoseTheBrainClassifies() {
         // CommandKinds and its test pin the command count; keep the manifest in step with it.
         String pinned = pinned();
-        assertEquals(111, countIn(pinned, "commands"), "command kinds");
+        assertEquals(112, countIn(pinned, "commands"), "command kinds");
         assertTrue(countIn(pinned, "redactedEvents") > 0);
         assertTrue(countIn(pinned, "rejections") > 0);
     }

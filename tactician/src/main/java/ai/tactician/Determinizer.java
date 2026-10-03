@@ -450,7 +450,7 @@ public final class Determinizer {
                 defender = fill(defender, sampled.get(f.defender()));
             }
             out = out.plus(new Skirmish(sk.attackerUnit(), sk.defenderUnit(), sk.supportingUnits(), attacker, defender,
-                    sk.splashTriggeredBy(), sk.cardsRevealed()));
+                    sk.splashTriggeredBy(), sk.cardsRevealed(), sk.revealedFinalHealth()));
         }
         return f.withSkirmishes(out);
     }
