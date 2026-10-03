@@ -160,6 +160,12 @@ public final class PlanAwareOrderPlanner implements OrderPlanner {
             return; // the play is fully placed this round
         }
         PlayInstance.Step next = steps.get(done);
+        if (PlayFinder.wouldCoverLaterStep(instance, next, s.memory())) {
+            out.add(new Deviation(Deviation.Kind.ILLEGAL, instance.id(),
+                    "its next step " + next.type() + " on " + next.planet().name()
+                            + " would cover our own " + steps.get(next.mustStayBelow()).type() + " there (PLAN-BG-080)"));
+            return;
+        }
         Optional<Command.PlaceOrder> c = find(offered, next.type().name(), next.planet().name());
         if (c.isPresent()) {
             boost(bonus, label, c.get(), weight * PlaybookOrderPlanner.timingFit(next.timing(), cycle), instance.id());

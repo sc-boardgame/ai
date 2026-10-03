@@ -98,6 +98,39 @@ class PlaybookTest {
     }
 
     /**
+     * ui-browser#88: with our own Mobilize already on the expansion target (placed with no Build
+     * below it), the play's Build would land on top and execute first ({@code PLAN-BG-080}), before
+     * any unit arrives to found a base ({@code BLD-BG-120}). The planner must not offer it as the
+     * play's step, and must rank it below the placement it would have topped.
+     */
+    @Test
+    void expansionBuildIsNotPlacedOverOurOwnMobilize() {
+        Games.Position pos = Games.playUntil(11, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        PlayerId actor = pos.whoMayAct();
+        Situation s = situation(pos, actor, pos.memories().get(actor));
+        PlayInstance expansion = PlayFinder.find(s.board(), s.memory(), Temperament.BALANCED).stream()
+                .filter(p -> p.play() == Playbook.EXPAND_FOUND_BASE)
+                .max(Comparator.comparingDouble(PlayInstance::worth)).orElseThrow();
+        PlanetId target = expansion.target();
+        PlaybookOrderPlanner planner = new PlaybookOrderPlanner();
+        List<Command.PlaceOrder> offered = s.offered(Command.PlaceOrder.class);
+        Command.PlaceOrder mobilize = offered.stream()
+                .filter(c -> c.type() == OrderType.MOBILIZE && c.planet().equals(target) && !c.special())
+                .findFirst().orElseThrow();
+        assertFalse(PlayFinder.wouldCoverLaterStep(expansion, expansion.steps().get(0), s.memory()));
+
+        SeatMemory withMobilize = s.memory().afterCommand(mobilize);
+        assertTrue(PlayFinder.wouldCoverLaterStep(expansion, expansion.steps().get(0), withMobilize));
+        Situation later = new Situation(s.context(), s.input(), withMobilize, s.board(), s.profile(), s.rng());
+        List<RankedPlacement> ranked = planner.rank(later, offered);
+        RankedPlacement build = best(ranked, OrderType.BUILD, target);
+        assertEquals(Optional.empty(), build.playInstance(), "the Build no longer serves " + expansion.id());
+        RankedPlacement top = ranked.stream().max(Comparator.comparingDouble(RankedPlacement::score)).orElseThrow();
+        assertFalse(top.command().type() == OrderType.BUILD && top.command().planet().equals(target),
+                () -> "the Build over our own Mobilize still ranks first: " + top);
+    }
+
+    /**
      * Issue ui-browser#69: under Brood War the planner reached for the gold Build and the gold
      * Mobilize of an expansion in the opening round, where {@code SPO-BW-035}'s Special Order Pool
      * has no room for either. Both tokens could only be traded for an Event card, so the units

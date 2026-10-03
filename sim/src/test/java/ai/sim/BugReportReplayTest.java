@@ -7,24 +7,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.brain.board.Board;
 import ai.brain.eval.TechnologyFit;
+import ai.brain.plan.RankedPlacement;
 import ai.brain.profile.PolicyProfile;
+import ai.brain.reflex.ReflexBot;
+import ai.brain.reflex.Situation;
+import ai.brain.router.DecisionRouter;
+import ai.brain.seat.Bot;
 import ai.brain.seat.Decision;
 import ai.brain.seat.DecisionRng;
 import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
+import ai.playbook.PlaybookOrderPlanner;
 import ai.sim.postmortem.JournalReplay;
 import ai.tactician.TacticalBot;
+import engine.ReduceResult;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
 import engine.catalog.CatalogFixtures;
 import engine.catalog.ComponentAvailability;
 import engine.catalog.EventCardDef;
-import engine.state.EventCardId;
 import engine.command.Command;
+import engine.event.Event;
 import engine.state.CardId;
+import engine.state.EventCardId;
+import engine.state.Frame;
+import engine.state.GameState;
+import engine.state.OrderType;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
+import engine.view.EventRedactor;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +53,7 @@ import org.junit.jupiter.api.Test;
  */
 class BugReportReplayTest {
 
+    private static final PlayerId P1 = new PlayerId("player1");
     private static final PlayerId P2 = new PlayerId("player2");
 
     /**
@@ -110,6 +126,114 @@ class BugReportReplayTest {
         }
         assertNotEquals(TechnologyFit.UNREACHABLE, fit, () -> "bought " + bought + " via " + d.provider() + "; " + d.candidates());
         assertNotEquals("Cloaking Field", bought);
+    }
+
+    /**
+     * ui-browser#88 (Brood War): player2 placed a Mobilize on Abaddon, an empty planet next to its
+     * transport, and later in the same round a Build on top of it. The last token placed executes
+     * first ({@code PLAN-BG-080}), so the Build ran before any unit landed, had no base to found
+     * ({@code BLD-BG-120}) and was traded for an Event card. The playbook planner still offered the
+     * Build as the first step of "Build below, Mobilize on top" although our Mobilize was already
+     * underneath, and the planning search took it. Now that step is not offered once the token it
+     * must stay below is on the planet, and the bot places something else.
+     */
+    @Test
+    void uiBrowser88TheBotDoesNotCoverItsOwnExpansionMobilizeWithTheBuild() {
+        JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-88-89.jsonl"));
+        Arena arena = new Arena(CatalogFixtures.m1Stub());
+        PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));
+        PlanetId abaddon = new PlanetId("abaddon");
+        int index = -1;
+        for (int i = 0; i < game.commands().size(); i++) {
+            if (game.commands().get(i) instanceof Command.PlaceOrder p && p.player().equals(P2)
+                    && p.type() == OrderType.BUILD && p.planet().equals(abaddon)) {
+                index = i;
+                break;
+            }
+        }
+        assertTrue(index > 0, "the report's journal has player2's Build on Abaddon");
+        JournalReplay.Position pos = JournalReplay.positionBefore(game, index, arena.engine());
+        SeatInput input = pos.inputFor(P2, arena.engine());
+        SeatMemory memory = pos.memories().get(P2);
+        assertTrue(memory.hasOwnOrder(abaddon, OrderType.MOBILIZE), "player2's Mobilize already sits on Abaddon");
+
+        Situation s = new Situation(DecisionRouter.classify(input.view(), input.legal()), input, memory,
+                new Board(input.view(), arena.catalog()), profile, DecisionRng.of(game.seed(), P2, input.seq()));
+        List<RankedPlacement> ranked = new PlaybookOrderPlanner().rank(s, s.offered(Command.PlaceOrder.class));
+        for (RankedPlacement r : ranked) {
+            if (r.command().type() == OrderType.BUILD && r.command().planet().equals(abaddon)) {
+                assertTrue(r.playInstance().isEmpty(), () -> "the Build on Abaddon still serves " + r.playInstance());
+            }
+        }
+        TacticalBot bot = new TacticalBot(P2, arena.catalog(), profile, game.seed(), TacticalBot.Budget.MEDIUM);
+        Decision d = bot.decide(input, memory);
+        Command.PlaceOrder placed = assertInstanceOf(Command.PlaceOrder.class, d.command());
+        assertFalse(placed.type() == OrderType.BUILD && placed.planet().equals(abaddon),
+                () -> "the bot covered its own Mobilize on Abaddon again via " + d.provider() + "; " + d.candidates());
+    }
+
+    /**
+     * ui-browser#89 (Brood War), same game, round 2: player2's revealable tokens were a Mobilize on
+     * Hydrax (an attack on player1's home: two units in reach from Abaddon) and a Mobilize on Helios
+     * with its own Build below. It revealed the attack first, and passed it. Revealing Helios first
+     * lets that Build put units and a transport on the Helios–Hydrax route ({@code BLD-BG-020},
+     * {@code MOB-BG-040}/{@code 070}) before the attack goes in. Played on from the reported
+     * position (player1 by reflex), the bot now reveals Helios, builds, and attacks Hydrax with the
+     * units it built.
+     */
+    @Test
+    void uiBrowser89TheBotBuildsBeforeTheAttackItFeeds() {
+        JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-88-89.jsonl"));
+        Arena arena = new Arena(CatalogFixtures.m1Stub());
+        PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));
+        PlanetId hydrax = new PlanetId("hydrax");
+        PlanetId helios = new PlanetId("helios");
+        int index = -1;
+        for (int i = 0; i < game.commands().size(); i++) {
+            if (game.commands().get(i) instanceof Command.RevealOrder r && r.player().equals(P2) && r.planet().equals(hydrax)) {
+                index = i;
+            }
+        }
+        assertTrue(index > 0, "the report's journal has player2 revealing its Mobilize on Hydrax");
+        JournalReplay.Position pos = JournalReplay.positionBefore(game, index, arena.engine());
+        GameState state = pos.state();
+        Map<PlayerId, SeatMemory> memories = new HashMap<>(pos.memories());
+        Map<PlayerId, Bot> bots = Map.of(
+                P2, new TacticalBot(P2, arena.catalog(), profile, game.seed(), TacticalBot.Budget.MEDIUM),
+                P1, new ReflexBot(P1, arena.catalog(), PolicyProfile.DEFAULT, game.seed(), new PlaybookOrderPlanner()));
+        List<Command> p2Commands = new ArrayList<>();
+        long seq = pos.seq();
+        while (!(state.flow().stack().get(0) instanceof Frame.RegroupingFrame) && seq < pos.seq() + 300) {
+            PlayerId seat = arena.engine().legalCommands(state, P2).isEmpty() ? P1 : P2;
+            List<Command> legal = arena.engine().legalCommands(state, seat);
+            assertFalse(legal.isEmpty(), "nobody may act at " + state.flow().stack());
+            Decision d = bots.get(seat).decide(new SeatInput(arena.engine().viewFor(state, seat), legal, seq++), memories.get(seat));
+            ReduceResult.Reduced r = assertInstanceOf(ReduceResult.Reduced.class, arena.engine().reduce(state, d.command()));
+            memories.put(seat, memories.get(seat).afterDecision(d));
+            for (Event e : r.events()) {
+                memories.replaceAll((p, m) -> m.afterEvent(EventRedactor.redact(e, p)));
+            }
+            if (seat.equals(P2)) {
+                p2Commands.add(d.command());
+            }
+            state = r.state();
+        }
+        assertInstanceOf(Command.RevealOrder.class, p2Commands.get(0));
+        assertTrue(((Command.RevealOrder) p2Commands.get(0)).planet().equals(helios),
+                () -> "player2 revealed " + p2Commands.get(0) + " first");
+        int build = indexOf(p2Commands, c -> c instanceof Command.BuildTransport || c instanceof Command.BuildUnit);
+        int attack = indexOf(p2Commands, c -> c instanceof Command.TransportUnit t && t.route().index() == 0);
+        assertTrue(build >= 0, () -> "the Helios Build bought nothing: " + p2Commands);
+        assertTrue(attack > build, () -> "no unit went in over the Helios–Hydrax route after the Build: " + p2Commands);
+    }
+
+    private static int indexOf(List<Command> commands, java.util.function.Predicate<Command> p) {
+        for (int i = 0; i < commands.size(); i++) {
+            if (p.test(commands.get(i))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**

@@ -7,12 +7,14 @@ import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
 import ai.brain.seat.PlacedOrder;
+import ai.brain.seat.SeatMemory;
 import engine.command.Command;
 import engine.state.OrderType;
 import engine.state.PlanetId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The Execution phase's own choices ({@code EXEC-BG-030}, {@code EXEC-BG-050}): which of our
@@ -41,6 +43,12 @@ public final class ExecutionPolicy implements Policy {
             OrderType type = ours.isEmpty() ? OrderType.BUILD : ours.get(ours.size() - 1).type();
             boolean special = !ours.isEmpty() && ours.get(ours.size() - 1).special();
             double value = revealValue(b, c.planet(), type);
+            if (ours.size() > 1) {
+                value += 0.5; // our own token waits below: revealing this one brings it closer (EXEC-BG-030)
+            }
+            if (type == OrderType.MOBILIZE && attackWaitsForBuild(b, s.memory(), c.planet())) {
+                value = Math.min(value, 2.5);
+            }
             if (special && !SpecialOrderBudget.executable(b, c.planet())) {
                 // SPO-BW-035: the pool has no room, so this token can only buy an Event card.
                 // Reveal the orders that still do something first.
@@ -52,6 +60,25 @@ public final class ExecutionPolicy implements Policy {
             return Optional.empty();
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /**
+     * An attack — a Mobilize onto a planet where the enemy stands and we have nothing — that one of
+     * our own Builds still waiting this round could strengthen: a Build on an adjacent base planet can put
+     * units there and a transport on the route between ({@code BLD-BG-020}, {@code MOB-BG-040}/{@code
+     * 070}), and the Mobilize brings whatever is in reach when it executes. Revealed first, it goes
+     * in with what happens to be next door; revealed after those Builds, with what they added
+     * (ui-browser#89). Only our top-of-stack tokens are revealable ({@code EXEC-BG-030}), so the
+     * attack is deferred, never lost: once the Builds have run it ranks as an attack again.
+     */
+    static boolean attackWaitsForBuild(Board b, SeatMemory memory, PlanetId target) {
+        if (b.enemyUnitsOn(target).isEmpty() || !b.unitsOf(b.me(), target).isEmpty()) {
+            return false;
+        }
+        Set<PlanetId> adjacent = b.adjacent(target);
+        return memory.ownOrders().stream()
+                .anyMatch(o -> o.type() == OrderType.BUILD && adjacent.contains(o.planet())
+                        && b.baseOf(b.me(), o.planet()).isPresent());
     }
 
     static double revealValue(Board b, PlanetId planet, OrderType type) {

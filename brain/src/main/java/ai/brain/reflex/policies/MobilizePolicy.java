@@ -141,6 +141,10 @@ public final class MobilizePolicy implements Policy {
             }
             claims.sort(Comparator.comparingInt(a -> -b.standingWorth(planet, a)));
             for (int a : claims) {
+                Optional<Decision> fromCard = fromLeadershipCard(s, a);
+                if (fromCard.isPresent()) {
+                    return fromCard;
+                }
                 Optional<Decision> move = bestMoveInto(s, movement, planet, a, baseArea, garrison, b.standingWorth(planet, a));
                 if (move.isPresent()) {
                     return move;
@@ -156,6 +160,26 @@ public final class MobilizePolicy implements Policy {
             }
         }
         return pass(s);
+    }
+
+    /**
+     * Units held on one of our Leadership cards (Raynor's Raiders' Ghosts) that the Mobilize may put
+     * into {@code dest} ({@code Command.MoveUnitsFromLeadershipCard}): they leave no area behind, so
+     * they are the cheapest claim there is, and before this the policy never looked at them — an
+     * arrival whose only board unit held an area worth more than the target passed with three
+     * Ghosts waiting on the card.
+     */
+    private static Optional<Decision> fromLeadershipCard(Situation s, int dest) {
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.MoveUnitsFromLeadershipCard c : s.offered(Command.MoveUnitsFromLeadershipCard.class)) {
+            if (c.areaIndex() == dest) {
+                candidates.add(new Candidate(c, c.units().stream().mapToDouble(u -> s.board().strength(u)).sum()));
+            }
+        }
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
     }
 
     private static Optional<Decision> bestMoveInto(
