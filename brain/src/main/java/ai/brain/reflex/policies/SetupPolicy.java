@@ -47,12 +47,22 @@ public final class SetupPolicy implements Policy {
 
     /**
      * {@code LEAD-BW-020}: a Special-Victory doctrine takes the Special Victory card
-     * ({@code WIN-BW-045}); otherwise the card that brings the most starting strength.
+     * ({@code WIN-BW-045}); otherwise the card that brings the most starting strength. A held
+     * Subtle Planning card (BW11) is always spent when offered: this step is its only use, and the
+     * deferred choice is made from the same offering on a board where every other player's card
+     * has already been revealed and resolved.
      */
     private Optional<Decision> leadership(Situation s) {
         List<Command.ChooseLeadershipCard> offered = s.offered(Command.ChooseLeadershipCard.class);
         if (offered.isEmpty()) {
             return Optional.empty();
+        }
+        Optional<Command.UseSubtlePlanning> defer = s.offered(Command.UseSubtlePlanning.class).stream().findFirst();
+        if (defer.isPresent()) {
+            List<Candidate> candidates = new ArrayList<>();
+            candidates.add(new Candidate(defer.get(), 1.0));
+            offered.forEach(c -> candidates.add(new Candidate(c, 0.0)));
+            return Optional.of(s.decide(defer.get(), NAME, candidates));
         }
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();

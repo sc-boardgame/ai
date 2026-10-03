@@ -3,6 +3,7 @@ package ai.sim;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.brain.journal.DecisionRecord;
 import ai.brain.router.Cluster;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,31 @@ class ArenaTest {
     void threePlayerGamesRunWithoutRejections() {
         Ladder.Result r = new Ladder(ARENA).run(ReflexFactory.standard(), RandomBot.FACTORY, 4, 900, false, 3);
         assertEquals(0, r.rejections(), () -> describe(r));
+    }
+
+    /**
+     * Subtle Planning (BW11, {@code LEAD-BW-020}): a seat holding it spends it at the Regrouping
+     * Leadership choice and still chooses a card from the deferred roster afterwards.
+     */
+    @Test
+    void reflexSpendsSubtlePlanningAndStillChoosesALeadershipCard() {
+        int used = 0;
+        for (long seed = 1; seed <= 40; seed++) {
+            GameRecord r = ARENA.play(Arena.Config.of(2, seed * 7919 + 2, true), ReflexFactory.standard());
+            assertEquals(0, r.rejections().size(), () -> r.rejections().toString());
+            List<DecisionRecord> journal = r.journal();
+            for (int i = 0; i < journal.size(); i++) {
+                DecisionRecord d = journal.get(i);
+                if (!d.command().startsWith("UseSubtlePlanning")) {
+                    continue;
+                }
+                used++;
+                boolean choseAfter = journal.subList(i + 1, journal.size()).stream()
+                        .anyMatch(e -> e.seat().equals(d.seat()) && e.command().startsWith("ChooseLeadershipCard"));
+                assertTrue(choseAfter, "seed " + r.seed() + ": deferred seat never chose a Leadership card");
+            }
+        }
+        assertTrue(used > 0, "no reflex seat spent Subtle Planning in 40 Brood War games");
     }
 
     @Test
