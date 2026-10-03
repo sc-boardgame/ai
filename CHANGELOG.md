@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/sc-boardgame/ai/compare/v0.1.7...v0.2.0) (2026-10-03)
+
+
+### Features
+
+* bots spend Subtle Planning at the Leadership choice ([#20](https://github.com/sc-boardgame/ai/issues/20)) ([3bcc5f7](https://github.com/sc-boardgame/ai/commit/3bcc5f71229f7a54279ca6bb3a848a618e58870a))
+
+
+### Bug Fixes
+
+* bot order placement and reveal order (ui-browser[#88](https://github.com/sc-boardgame/ai/issues/88), [#89](https://github.com/sc-boardgame/ai/issues/89)) ([39028a2](https://github.com/sc-boardgame/ai/commit/39028a2025d90c09b3fe532d3b603209f6084012))
+* claim with units held on a Leadership card during a Mobilize ([798eeb5](https://github.com/sc-boardgame/ai/commit/798eeb50f33e5fafbfce5e59228b920bf6b77c5c))
+* **deps:** pin server to v0.3.16 (e1823b0) ([#22](https://github.com/sc-boardgame/ai/issues/22)) ([318f79d](https://github.com/sc-boardgame/ai/commit/318f79da0d642938fc5872d52890889501db2a9e))
+* **deps:** pin server to v0.3.17 (ffc6c5f) ([#26](https://github.com/sc-boardgame/ai/issues/26)) ([8925c98](https://github.com/sc-boardgame/ai/commit/8925c98cae545424335394616ae66fa89238d4cc))
+* **deps:** update rulesengine pin to 41fbf06 ([#7](https://github.com/sc-boardgame/ai/issues/7)) ([f8a24ba](https://github.com/sc-boardgame/ai/commit/f8a24ba27d453a2059f0fb4955f050e9bf02e8c4))
+* **deps:** update rulesEngine pin to 42a5e5d (Collateral Damage after all skirmishes) ([#25](https://github.com/sc-boardgame/ai/issues/25)) ([4581c73](https://github.com/sc-boardgame/ai/commit/4581c73ab53af848b6d2bc025e4327bcb8d8ee0e))
+* never place an expansion's Build over our own Mobilize (ui-browser[#88](https://github.com/sc-boardgame/ai/issues/88)) ([cc10d80](https://github.com/sc-boardgame/ai/commit/cc10d80b3a00bffb553c08705113f34b10446195))
+* reveal an attack after the Builds that can feed it (ui-browser[#89](https://github.com/sc-boardgame/ai/issues/89)) ([ba320c7](https://github.com/sc-boardgame/ai/commit/ba320c7420e0e4b329776d575935bd588e8fa68a))
+
 ## [0.1.7](https://github.com/sc-boardgame/ai/compare/v0.1.6...v0.1.7) (2026-10-03)
 
 
