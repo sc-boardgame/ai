@@ -88,7 +88,7 @@ sets one temperature per decision family.
 |---|---|
 | `SetupPolicy` | faction (uniform), Leadership card (strength; the Special Victory card under a Special-Victory doctrine), planet placement (planet worth, away from enemy bases), base placement (place now only if the planet in hand is not better; best area by worth and unit limit), z-axis route (reach from home, no road for enemies), starting forces (cover valuable areas, keep the base garrisoned, transport toward the best neighbour), installation area |
 | `PlanningPolicy` | delegates `PlaceOrder` to the `OrderPlanner` (§6) and labels the decision with the play instance |
-| `ExecutionPolicy` | which own top-of-stack order to reveal (type known from memory; a gold token the Special Order Pool has no room for is revealed last, since it can only be traded for a card), execute vs. Event-card option (a Build with no workers takes the card) |
+| `ExecutionPolicy` | which own top-of-stack order to reveal (type known from memory; a token with our own order below it is revealed a little earlier; an attack — a Mobilize onto an enemy-held planet where we have nothing — waits while one of our Builds on an adjacent base planet is still to come, since that Build can add units and a transport to it (ui-browser#89); a gold token the Special Order Pool has no room for is revealed last, since it can only be traded for a card), execute vs. Event-card option (a Build with no workers takes the card) |
 | `BuildPolicy` | units first by strength and targeting coverage into safe areas — a flyer scores up while a flyers-only area (`UNIT-BW-015`) on this planet or on a base planet of ours is still unheld — workers up to what the Resource cards can employ, a transport toward areas worth taking, a building before a module, the building worth the units it newly unlocks (`UNIT-BG-040`: their strength, a flyer while a flyers-only area waits, anti-air when the enemy flies and nothing of ours shoots up; a level that unlocks nothing new is worth its floor), the base where the most units stand; every loop is bounded by the engine or by a target each purchase moves toward |
 | `MobilizePolicy` | attack the enemy area the temperament's margin allows (up to the limit + 2), otherwise claim the empty areas a unit earns something by standing in (`Board.standingWorth`: conquest points and strategic areas always, a resource area only where no sole base of ours collects its card anyway, `REGR-BG-080`/`040`) one unit at a time — most valuable first, skipping any none of the movable units may enter — keep a garrison, pass; a unit that alone holds a paying area is charged that worth for leaving and never leaves it for an area worth less; recomputed from the view each call so `movedThisOrder` makes it converge |
 | `ResearchPolicy` | always draw the Combat cards; buy the priciest affordable technology with the most copies among those for units we field now (`TechnologyFit`: a technology for units we could only build ranks below, one for units we can neither field nor build — Cloaking Field without an Arbiter, Charon Boosters without a Goliath — below every usable one); special capability: the extra Event card |
@@ -115,7 +115,11 @@ An `OrderPlanner` ranks the offered `PlaceOrder`s for one placement and returns
 - `PlaybookOrderPlanner` (playbook) grounds every `Play` against the view with `PlayFinder`,
   continues plays already in progress this round (their remaining steps rank first), then takes the
   highest-priority feasible plays under the doctrine. A step's score is scaled by how well the
-  current cycle fits its timing (`EARLY` in cycles 1–2, `LATE` in 3–4).
+  current cycle fits its timing (`EARLY` in cycles 1–2, `LATE` in 3–4). A step that must stay
+  below a later one (`OrderSpec.mustStayBelow`: the expansion's Build under its Mobilize) is not
+  offered once our own token of that later type already sits on the planet
+  (`PlayFinder.wouldCoverLaterStep`, `PLAN-BG-080`): it would land on top and execute first. The
+  plan-aware planner reports such a plan step as an `ILLEGAL` deviation (ui-browser#88).
 
 The Planning-phase search (§7a) takes the planner's ranking one placement per (type, planet), the
 variant the planner ranked higher: the ordinary and the gold token for the same order are the same

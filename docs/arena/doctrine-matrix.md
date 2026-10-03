@@ -6,8 +6,8 @@ playbook, the doctrines or the reflex policies.
 
 | row wins vs → | CP_RACE | ECONOMY_BOOM | SPECIAL_VICTORY_RUSH | TURTLE | DENIAL |
 |---|---|---|---|---|---|
-| CP_RACE | 50% | 40% | 45% | 55% | 50% |
-| ECONOMY_BOOM | 50% | 50% | 50% | 55% | 45% |
-| SPECIAL_VICTORY_RUSH | 60% | 60% | 50% | 65% | 55% |
-| TURTLE | 50% | 40% | 50% | 50% | 45% |
-| DENIAL | 65% | 50% | 65% | 60% | 50% |
+| CP_RACE | 50% | 55% | 60% | 65% | 60% |
+| ECONOMY_BOOM | 60% | 50% | 50% | 45% | 50% |
+| SPECIAL_VICTORY_RUSH | 65% | 55% | 50% | 65% | 55% |
+| TURTLE | 45% | 35% | 50% | 50% | 40% |
+| DENIAL | 85% | 55% | 75% | 75% | 50% |
