@@ -1,4 +1,4 @@
 # The rulesEngine revision this repository builds against. settings.gradle.kts finds the engine as
 # a sibling checkout and builds whatever is there; CI (.github/workflows/ci.yml) checks this ref out
 # beside the repository first. One non-comment line: a branch, tag or SHA in sc-boardgame/rulesEngine.
-0d606a1c3586a880453e0da6154b335c73c1e759
+aac95e28e006be52d31bdaf381f83c7c30c79184
