@@ -3,13 +3,17 @@ package ai.sim;
 import ai.brain.profile.Doctrine;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.profile.Temperament;
+import java.util.List;
 import java.util.Map;
 
 /**
- * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board]} where
+ * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board] [--strict]} where
  * {@code a}/{@code b} name a bot: {@code random}, {@code reflex}, {@code easy}, {@code tactical},
  * {@code tactical:<samples>[:<battle>[:<planning>]]}, {@code hard}, {@code hard-seat} (the Hard seat with a null strategist), {@code commander}, or
  * {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
+ *
+ * <p>{@code --strict} is for CI: the exit status is 1 when any game stalled, threw inside the
+ * engine, hit the step cap, or had a command refused, and 0 otherwise. Win rates never fail it.
  */
 public final class ArenaMain {
 
@@ -27,6 +31,7 @@ public final class ArenaMain {
         boolean perGame = false;
         boolean journal = false;
         boolean board = false;
+        boolean strict = false;
         int positional = 0;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -37,6 +42,7 @@ public final class ArenaMain {
                 case "--games" -> perGame = true;
                 case "--journal" -> journal = true;
                 case "--board" -> board = true;
+                case "--strict" -> strict = true;
                 default -> {
                     switch (positional++) {
                         case 0 -> games = Integer.parseInt(args[i]);
@@ -89,6 +95,36 @@ public final class ArenaMain {
             }
         }
         stalls.forEach((frame, n) -> System.out.println("stalls in " + frame + ": " + n));
+        if (strict) {
+            List<String> defects = defects(result.records());
+            defects.forEach(d -> System.out.println("DEFECT " + d));
+            if (!defects.isEmpty()) {
+                System.out.println("FAILED: " + defects.size() + " of " + result.records().size() + " games hit a defect");
+                System.exit(1);
+            }
+        }
+    }
+
+    /**
+     * One line per game that did not finish cleanly: an engine stall or exception, the step cap (a
+     * loop), or a refused command. Each names the seed, which replays the game exactly.
+     */
+    static List<String> defects(List<GameRecord> records) {
+        List<String> defects = new java.util.ArrayList<>();
+        for (GameRecord r : records) {
+            String where = "seed=" + r.seed() + " players=" + r.seats().size() + " broodWar=" + r.ruleset().broodWar()
+                    + " bots=" + r.botNames().values();
+            if (!r.finished()) {
+                defects.add(where + " " + r.outcome() + " after " + r.commands() + " commands"
+                        + r.stallFrame().map(f -> ": " + f).orElse(""));
+            }
+            if (!r.rejections().isEmpty()) {
+                GameRecord.RejectionRecord first = r.rejections().get(0);
+                defects.add(where + " REJECTED " + r.rejections().size() + " command(s), first: "
+                        + first.command() + " -> " + first.rejection());
+            }
+        }
+        return defects;
     }
 
     public static Arena.BotFactory factory(String spec) {

@@ -287,6 +287,14 @@ same classpath: `PriorsMain` (order priors), `TechValueMain` (tech value table),
 doctrine × doctrine table, `docs/arena/doctrine-matrix.md`) and `tune.TuneMain` (`Tuner`: coordinate
 hill-climbing over `Weights`, tactical challenger vs. incumbent, accepted above 56 %).
 
+**The nightly soak** (`.github/workflows/arena-soak.yml`) runs `ArenaMain --strict` over a few
+hundred games every night, against the pinned engine (`.engine-ref`) and against `rulesEngine`'s
+`main`. `--strict` exits 1 when any game stalled, threw inside the engine, hit the step cap or had
+a command refused; win rates never fail it. Seeds start at the run's date (`YYYYMMDD000`), so each
+night plays new games and any failure replays from the seed it prints. A failing night opens or
+updates one `arena-soak` issue rather than blocking a merge. A build failure against engine `main`
+is reported the same way: it means this repository has fallen behind the engine's contract.
+
 **Position tests** (`ai.sim.position`): a `Position` JSON file names a seed, ruleset, frame to
 stop at, command cap, seat, bot tier and the expected decision (command kind; for a placement the
 order type and planet; provider or play-instance prefix). `PositionSuiteTest` replays every file
