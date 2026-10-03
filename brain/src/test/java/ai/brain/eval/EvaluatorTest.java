@@ -38,7 +38,7 @@ class EvaluatorTest {
         Player richer = new Player(me.id(), me.faction(), me.conquestPoints() + 5, me.workerPool(), me.buildingLevels(),
                 me.moduleCounts(), me.combatCardDrawPile(), me.hand(), me.discardPile(), me.technologyDeck(),
                 me.playAreaTechnologies(), me.eliminated(), me.resourceTokens(), me.chosenLeadershipCards(),
-                me.leadershipCardsInPlayArea(), me.specialOrderPool());
+                me.leadershipCardsInPlayArea(), me.specialOrderPool(), me.armedLeadershipCards());
         GameState next = withPlayers(s, s.players().plus(Games.P1, richer));
         Board b2 = new Board(Games.ENGINE.viewFor(next, Games.P1), Games.CATALOG);
         double after = e.score(b2, Games.P1).total();
@@ -54,7 +54,7 @@ class EvaluatorTest {
         Player gone = new Player(me.id(), me.faction(), me.conquestPoints(), me.workerPool(), me.buildingLevels(),
                 me.moduleCounts(), me.combatCardDrawPile(), me.hand(), me.discardPile(), me.technologyDeck(),
                 me.playAreaTechnologies(), true, me.resourceTokens(), me.chosenLeadershipCards(),
-                me.leadershipCardsInPlayArea(), me.specialOrderPool());
+                me.leadershipCardsInPlayArea(), me.specialOrderPool(), me.armedLeadershipCards());
         GameState next = withPlayers(s, s.players().plus(Games.P1, gone));
         Board b2 = new Board(Games.ENGINE.viewFor(next, Games.P1), Games.CATALOG);
         assertTrue(new Evaluator().score(b2, Games.P1).total() < -500);
@@ -123,12 +123,12 @@ class EvaluatorTest {
     private static GameState withUnits(GameState s, org.pcollections.PMap<UnitId, Unit> units) {
         return new GameState(s.flow(), s.rng(), s.ruleset(), s.players(), s.planets(), s.routes(), units, s.orders(),
                 s.orderStacks(), s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(),
-                s.eventDeck(), s.guardTokens());
+                s.eventDeck(), s.guardTokens(), s.conquestPointTokens(), s.transportImmunity());
     }
 
     private static GameState withPlayers(GameState s, org.pcollections.PMap<PlayerId, Player> players) {
         return new GameState(s.flow(), s.rng(), s.ruleset(), players, s.planets(), s.routes(), s.units(), s.orders(),
                 s.orderStacks(), s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(),
-                s.eventDeck(), s.guardTokens());
+                s.eventDeck(), s.guardTokens(), s.conquestPointTokens(), s.transportImmunity());
     }
 }

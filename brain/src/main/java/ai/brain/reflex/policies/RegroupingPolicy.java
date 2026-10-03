@@ -11,10 +11,14 @@ import engine.catalog.EventCardEffect;
 import engine.command.Command;
 import engine.command.EventCardResolution;
 import engine.query.EventCardTurnQuery;
+import engine.query.UnitQuery;
 import engine.state.CardId;
 import engine.state.EventCardId;
+import engine.state.PlanetId;
+import engine.state.PlayerId;
 import engine.state.ResourceCard;
 import engine.state.ResourceCardId;
+import engine.state.Unit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -27,7 +31,9 @@ import java.util.Set;
  * Regrouping's decisions ({@code REGR-BG-140}…{@code 180}): play the Event card whose printed
  * effect is worth most for us, resolved toward our own base planets and opponents' resources;
  * discard the weakest Combat cards down to the hand limit (a composed command — the engine offers
- * one canonical subset, {@code docs/architecture.md §6.2}); take the rest by their defaults.
+ * one canonical subset, {@code docs/architecture.md §6.2}); resolve a Stage III Leadership card's
+ * own decision toward what we hold and against what opponents hold ({@code LEAD-BW-050}); take the
+ * rest by their defaults.
  */
 public final class RegroupingPolicy implements Policy {
 
@@ -38,6 +44,7 @@ public final class RegroupingPolicy implements Policy {
         return switch (s.cluster()) {
             case REGROUPING_PLAY_EVENT_CARD -> eventCards(s);
             case DISCARD_TO_HAND_LIMIT -> discard(s);
+            case REGROUPING_LEADERSHIP_EFFECT -> leadershipEffect(s);
             default -> Optional.empty();
         };
     }
@@ -103,6 +110,8 @@ public final class RegroupingPolicy implements Policy {
                 case EventCardEffect.DiscardsOpponentsEventCard e -> 2;
                 case EventCardEffect.StealsAndExecutesOpponentsEventCard e -> 4;
                 case EventCardEffect.DrawsAndExecutesTopEventCard e -> 3;
+                case EventCardEffect.ExecutesRevealedSpecialOrderOutsidePool e -> 3;
+                case EventCardEffect.GrantsResourceTokensThenOffersFreeRaceTechnology e -> 6;
             };
         }
         return value;
@@ -165,5 +174,86 @@ public final class RegroupingPolicy implements Policy {
             case CardDef.TechnologyCard t -> 7;
             case null -> 0;
         };
+    }
+
+    /**
+     * The Stage III Leadership cards' Regrouping decisions (BW11, {@code LEAD-BW-050}). None of them
+     * can be declined, so every offered command is scored and the best one taken: Tactical Mastery's
+     * token where we already stand, Scorched Earth Policy's unit into a safe area, Psi-Disruptor on the
+     * planet holding most enemy strength and its retreat where fewest units are lost, Return To Aiur's
+     * option that leaves the most transports, Ultimate Sacrifice where it kills the most for the least.
+     */
+    private Optional<Decision> leadershipEffect(Situation s) {
+        Board b = s.board();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command c : s.input().legal()) {
+            Double score = switch (c) {
+                case Command.PlaceConquestPointToken t -> conquestTokenValue(b, t.planet(), t.areaIndex());
+                case Command.PlaceFreeLeadershipUnit u -> b.strength(b.def(u.unit()))
+                        + (b.baseIn(u.planet(), u.areaIndex()).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 1 : 0)
+                        - b.enemyUnitsIn(u.planet(), u.areaIndex()).size() * 2.0
+                        + b.areaValue(u.planet(), u.areaIndex()) * 0.2;
+                case Command.ChoosePsiDisruptorPlanet p -> b.enemyUnitsOn(p.planet()).stream()
+                        .mapToDouble(unit -> b.strength(unit.id())).sum() + b.planetValue(p.planet()) * 0.1;
+                case Command.RetreatFromPsiDisruptor r -> retreatValue(b, r);
+                case Command.UseReturnToAiur a -> a.routes().size() - a.destroyedFirst().size() * 0.9;
+                case Command.UseUltimateSacrifice u -> sacrificeValue(b, u);
+                default -> null;
+            };
+            if (score != null) {
+                candidates.add(new Candidate(c, score));
+            }
+        }
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** A token pays whoever controls its area: ours now, then empty areas where we stand on the planet. */
+    static double conquestTokenValue(Board b, PlanetId planet, int areaIndex) {
+        if (b.controls(b.me(), planet, areaIndex)) {
+            return 10 + (b.baseOf(b.me(), planet).isPresent() ? 2 : 0);
+        }
+        for (PlayerId other : b.opponents()) {
+            if (b.controls(other, planet, areaIndex)) {
+                return -5 - (b.hasEnemyBaseOn(planet) ? 2 : 0);
+            }
+        }
+        double v = b.hasPresence(b.me(), planet) ? 4 : 0;
+        v += b.baseOf(b.me(), planet).isPresent() ? 2 : 0;
+        v -= b.enemyUnitsOn(planet).size() * 0.5;
+        return v;
+    }
+
+    /** {@code BTL-BG-300}/{@code 310}: units past the destination's limit die; a friendly base there helps. */
+    static double retreatValue(Board b, Command.RetreatFromPsiDisruptor r) {
+        PlanetId far = b.routePlanets(r.route()).stream()
+                .filter(p -> b.unitsOn(p).stream().noneMatch(u -> r.units().contains(u.id())))
+                .findFirst().orElse(null);
+        if (far == null) {
+            return 0;
+        }
+        int room = b.area(far, r.destAreaIndex()).unitLimit() - b.unitsIn(far, r.destAreaIndex()).size();
+        int lost = Math.max(0, r.units().size() - Math.max(0, room));
+        return -lost * 3.0 + (b.baseOf(b.me(), far).isPresent() ? 2 : 0) + b.areaValue(far, r.destAreaIndex()) * 0.1;
+    }
+
+    /** Every non-hero unit in the area dies, the sacrificed one too: enemy strength killed minus our own lost. */
+    static double sacrificeValue(Board b, Command.UseUltimateSacrifice u) {
+        Unit sacrificed = b.state().units().get(u.sacrificed());
+        if (sacrificed == null || sacrificed.inArea().isEmpty()) {
+            return Double.NEGATIVE_INFINITY;
+        }
+        PlanetId planet = sacrificed.inArea().get().planet();
+        double v = -b.strength(u.sacrificed());
+        for (Unit unit : b.unitsIn(planet, u.areaIndex())) {
+            if (unit.id().equals(u.sacrificed()) || UnitQuery.isHero(unit)) {
+                continue;
+            }
+            double strength = b.strength(unit.id());
+            v += UnitQuery.controllerOf(unit).equals(b.me()) ? -strength : strength;
+        }
+        return v;
     }
 }

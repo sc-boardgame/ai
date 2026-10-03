@@ -19,6 +19,12 @@ public final class DecisionRouter {
     private DecisionRouter() {
     }
 
+    /** The Stage III Leadership cards' own Regrouping decisions (BW11, {@code LEAD-BW-050}). */
+    private static final List<Class<? extends Command>> LEADERSHIP_EFFECT_KINDS = List.of(
+            Command.PlaceConquestPointToken.class, Command.PlaceFreeLeadershipUnit.class,
+            Command.ChoosePsiDisruptorPlanet.class, Command.RetreatFromPsiDisruptor.class,
+            Command.UseReturnToAiur.class, Command.UseUltimateSacrifice.class);
+
     public static DecisionContext classify(PlayerView view, List<Command> offered) {
         Set<Class<? extends Command>> kinds = new LinkedHashSet<>();
         for (Command c : offered) {
@@ -70,7 +76,8 @@ public final class DecisionRouter {
                 if (kinds.contains(Command.UseDefendOrder.class)) {
                     yield Cluster.PLANNING_DEFEND_ORDER;
                 }
-                if (kinds.contains(Command.UsePreemptiveAction.class) || kinds.contains(Command.UseUnexpectedAction.class)) {
+                if (kinds.contains(Command.UsePreemptiveAction.class) || kinds.contains(Command.UseUnexpectedAction.class)
+                        || kinds.contains(Command.RotateOrderStack.class)) {
                     yield Cluster.PLANNING_CLOSE_CHOICE;
                 }
                 yield Cluster.UNKNOWN;
@@ -80,7 +87,8 @@ public final class DecisionRouter {
                 if (kinds.contains(Command.RevealOrder.class)) {
                     yield Cluster.EXECUTION_REVEAL;
                 }
-                if (kinds.contains(Command.ExecuteOrder.class) || kinds.contains(Command.TakeEventCardOption.class)) {
+                if (kinds.contains(Command.ExecuteOrder.class) || kinds.contains(Command.TakeEventCardOption.class)
+                        || kinds.contains(Command.UseDesperateMeasures.class)) {
                     yield Cluster.EXECUTION_EXECUTE_OR_EVENT;
                 }
                 if (kinds.contains(Command.DeclineOrderRevealReaction.class) || kinds.contains(Command.UseMaelstromReaction.class)) {
@@ -102,6 +110,9 @@ public final class DecisionRouter {
                 }
                 if (kinds.contains(Command.PlaceInstallation.class)) {
                     yield Cluster.SETUP_PLACE_INSTALLATION;
+                }
+                if (LEADERSHIP_EFFECT_KINDS.stream().anyMatch(kinds::contains)) {
+                    yield Cluster.REGROUPING_LEADERSHIP_EFFECT;
                 }
                 yield Cluster.REGROUPING_CHOICE;
             }

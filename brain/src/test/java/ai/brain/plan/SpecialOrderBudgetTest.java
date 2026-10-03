@@ -145,9 +145,18 @@ class SpecialOrderBudgetTest {
      */
     @Test
     void aStrategicAreaMakesTheGoldTokenRedundantRatherThanDead() {
-        Games.Position pos = firstPlanning(true);
+        // The first seeded Brood War galaxy with a free strategic area: which planets a seed deals
+        // moves whenever the engine's Setup consumes its Rng differently (BW11's Event deck did).
+        Games.Position pos = null;
+        GameState holding = null;
+        for (long seed = 11; seed < 60 && holding == null; seed++) {
+            pos = Games.playUntil(seed, true, st -> Games.topIs(st, Frame.PlanningFrame.class));
+            holding = withUnitOnAStrategicArea(pos.state(), pos.whoMayAct()).orElse(null);
+        }
+        if (holding == null) {
+            throw new AssertionError("no seeded galaxy has a free strategic area");
+        }
         PlayerId actor = pos.whoMayAct();
-        GameState holding = withUnitOnAStrategicArea(pos.state(), actor);
         Situation s = situation(new Games.Position(holding, pos.memories(), pos.commands()), actor,
                 pos.memories().get(actor));
         Command.PlaceOrder gold = s.offered(Command.PlaceOrder.class).stream()
@@ -176,7 +185,7 @@ class SpecialOrderBudgetTest {
      * The same state with one of {@code seat}'s units moved onto a strategic area
      * ({@code SPO-BW-037}), so he controls it.
      */
-    private static GameState withUnitOnAStrategicArea(GameState state, PlayerId seat) {
+    private static java.util.Optional<GameState> withUnitOnAStrategicArea(GameState state, PlayerId seat) {
         for (PlanetDef def : Games.CATALOG.planets().values()) {
             PlanetId planet = new PlanetId(def.id().name());
             if (!state.planets().containsKey(planet) || state.planets().get(planet).inPlayerHand().isPresent()) {
@@ -192,17 +201,17 @@ class SpecialOrderBudgetTest {
                         continue;
                     }
                     Unit moved = new Unit(unit.id(), planet, area);
-                    return withUnits(state, state.units().plus(unit.id(), moved));
+                    return java.util.Optional.of(withUnits(state, state.units().plus(unit.id(), moved)));
                 }
             }
         }
-        throw new AssertionError("no strategic area free in this galaxy");
+        return java.util.Optional.empty();
     }
 
     private static GameState withUnits(GameState state, PMap<UnitId, Unit> units) {
         return new GameState(state.flow(), state.rng(), state.ruleset(), state.players(), state.planets(),
                 state.routes(), units, state.orders(), state.orderStacks(), state.bases(), state.installations(),
-                state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(), state.guardTokens());
+                state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(), state.guardTokens(), state.conquestPointTokens(), state.transportImmunity());
     }
 
     /** The same state with one built R&D module for {@code seat} — one Special Order Pool slot. */
@@ -211,10 +220,10 @@ class SpecialOrderBudgetTest {
         Player withModule = new Player(p.id(), p.faction(), p.conquestPoints(), p.workerPool(), p.buildingLevels(),
                 p.moduleCounts().plus(ModuleType.RESEARCH_AND_DEVELOPMENT, 1), p.combatCardDrawPile(), p.hand(),
                 p.discardPile(), p.technologyDeck(), p.playAreaTechnologies(), p.eliminated(), p.resourceTokens(),
-                p.chosenLeadershipCards(), p.leadershipCardsInPlayArea(), p.specialOrderPool());
+                p.chosenLeadershipCards(), p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards());
         return new GameState(state.flow(), state.rng(), state.ruleset(), state.players().plus(seat, withModule),
                 state.planets(), state.routes(), state.units(), state.orders(), state.orderStacks(), state.bases(),
                 state.installations(), state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(),
-                state.guardTokens());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity());
     }
 }

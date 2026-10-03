@@ -43,6 +43,12 @@ public enum Cluster {
     REGROUPING_LEADERSHIP,
     REGROUPING_PLAY_EVENT_CARD,
     REGROUPING_STRATEGY_CHOICE,
+    /**
+     * A Stage III Leadership card's own decision at Regrouping Step 5 ({@code LEAD-BW-050}): place
+     * Tactical Mastery's conquest-point tokens, Scorched Earth Policy's free units, Psi-Disruptor's
+     * planet and its retreats, Return To Aiur's transports, Ultimate Sacrifice's wipe.
+     */
+    REGROUPING_LEADERSHIP_EFFECT,
     DISCARD_TO_HAND_LIMIT,
     REGROUPING_CHOICE,
 

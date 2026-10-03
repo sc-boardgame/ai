@@ -27,7 +27,9 @@ import java.util.Optional;
  * BLD-BG-150}), the building worth the units it newly unlocks ({@code UNIT-BG-040}), then a base
  * where our units stand ({@code BLD-BG-120}). Every loop
  * is bounded by the engine (unit build limit, one upgrade each, one base) or by a worker target that
- * each purchase moves toward.
+ * each purchase moves toward. Make Do With Little's free worker or transport (BW10.11, {@code
+ * LEAD-BW-050}) is always claimed: a transport where a paid one would have been worth building, a
+ * worker otherwise.
  */
 public final class BuildPolicy implements Policy {
 
@@ -62,21 +64,15 @@ public final class BuildPolicy implements Policy {
         PlanetId planet = frame.planet();
         java.util.List<engine.state.RouteId> ownRoutes = b.transportRoutesOf(b.me(), planet);
         for (Command.BuildTransport c : s.offered(Command.BuildTransport.class)) {
-            if (ownRoutes.contains(c.route()) || b.unitsOf(b.me(), planet).size() < 2) {
-                continue;
-            }
-            PlanetId other = b.routePlanets(c.route()).stream().filter(p -> !p.equals(planet)).findFirst().orElse(planet);
-            // A road is worth building toward conquest points we do not hold, or an enemy we can reach;
-            // a second road from the same planet only when the first one leads somewhere worse.
-            double worth = HeuristicOrderPlannerBridge.unclaimedOrContestedValue(b, other);
-            if (worth < 8 && ownRoutes.isEmpty()) {
-                worth = Math.max(worth, b.planetValue(other) * 0.5);
-            }
-            if (worth < 4) {
-                continue;
-            }
-            double score = 2 + worth * 0.3 - (b.hasEnemyBaseOn(other) ? 1 : 0) - ownRoutes.size() * 2;
-            candidates.add(new Candidate(c, score));
+            transportScore(b, planet, ownRoutes, c.route()).ifPresent(score -> candidates.add(new Candidate(c, score)));
+        }
+        // Make Do With Little: free, so it outranks every paid purchase and is never passed up.
+        for (Command.BuildFreeWorker c : s.offered(Command.BuildFreeWorker.class)) {
+            candidates.add(new Candidate(c, workersOwned < workersTarget ? FREE_BUILD + 1 : FREE_BUILD - 1));
+        }
+        for (Command.BuildFreeTransport c : s.offered(Command.BuildFreeTransport.class)) {
+            transportScore(b, planet, ownRoutes, c.route())
+                    .ifPresent(score -> candidates.add(new Candidate(c, FREE_BUILD + score)));
         }
         boolean haveAntiAir = false;
         boolean haveAntiGround = false;
@@ -117,6 +113,28 @@ public final class BuildPolicy implements Policy {
             return pass(s);
         }
         return Optional.of(recomposed(s, s.choose(candidates, s.profile().temperature().tactical(), NAME)));
+    }
+
+    /** Above any paid purchase's score: a free build costs nothing. */
+    private static final double FREE_BUILD = 20;
+
+    /** A transport's worth on {@code route} out of {@code planet}, or empty where it is not worth building. */
+    private static Optional<Double> transportScore(Board b, PlanetId planet, List<engine.state.RouteId> ownRoutes,
+                                                   engine.state.RouteId route) {
+        if (ownRoutes.contains(route) || b.unitsOf(b.me(), planet).size() < 2) {
+            return Optional.empty();
+        }
+        PlanetId other = b.routePlanets(route).stream().filter(p -> !p.equals(planet)).findFirst().orElse(planet);
+        // A road is worth building toward conquest points we do not hold, or an enemy we can reach;
+        // a second road from the same planet only when the first one leads somewhere worse.
+        double worth = HeuristicOrderPlannerBridge.unclaimedOrContestedValue(b, other);
+        if (worth < 8 && ownRoutes.isEmpty()) {
+            worth = Math.max(worth, b.planetValue(other) * 0.5);
+        }
+        if (worth < 4) {
+            return Optional.empty();
+        }
+        return Optional.of(2 + worth * 0.3 - (b.hasEnemyBaseOn(other) ? 1 : 0) - ownRoutes.size() * 2);
     }
 
     /** Prefer the base area, then areas with fewer own units and no enemies. */

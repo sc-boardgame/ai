@@ -69,13 +69,22 @@ public final class ExecutionPolicy implements Policy {
 
     /**
      * Execute when the order can do something; take the Event card when a Build has no workers to
-     * spend or the temperament prefers cards over a weak order.
+     * spend or the temperament prefers cards over a weak order. A gold order the pool cannot take is
+     * executed through Desperate Measures when we hold it.
      */
     private Optional<Decision> executeOrEvent(Situation s) {
         Board b = s.board();
         List<Command.ExecuteOrder> executes = s.offered(Command.ExecuteOrder.class);
         List<Command.TakeEventCardOption> events = s.offered(Command.TakeEventCardOption.class);
         if (executes.isEmpty()) {
+            // EXEC-BW-055: a gold order the full Special Order Pool would forfeit; Desperate Measures
+            // (BW11) executes it anyway, which is what the card is for. With room in the pool the card
+            // is kept and the order executed the ordinary way.
+            Optional<Command.UseDesperateMeasures> desperate =
+                    s.offered(Command.UseDesperateMeasures.class).stream().findFirst();
+            if (desperate.isPresent()) {
+                return Optional.of(s.decide(desperate.get(), NAME));
+            }
             return events.isEmpty() ? Optional.empty() : Optional.of(s.decide(events.get(0), NAME));
         }
         // The view blanks every order, so the revealed token's planet comes from our own memory of the

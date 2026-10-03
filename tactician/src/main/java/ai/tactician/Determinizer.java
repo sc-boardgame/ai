@@ -119,7 +119,7 @@ public final class Determinizer {
                     p.buildingLevels(), p.moduleCounts(), TreePVector.from(pile),
                     isMe ? p.hand() : HashTreePSet.from(hand), p.discardPile(), p.technologyDeck(),
                     p.playAreaTechnologies(), p.eliminated(), p.resourceTokens(), p.chosenLeadershipCards(),
-                    p.leadershipCardsInPlayArea(), p.specialOrderPool()));
+                    p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards()));
         }
 
         // --- the flow stack: battle placeholders and leadership commitments -----------------------
@@ -176,7 +176,7 @@ public final class Determinizer {
                 state.resourceCards(),
                 eventCards,
                 deck,
-                state.guardTokens());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity());
     }
 
     // --- orders ---------------------------------------------------------------------------------------

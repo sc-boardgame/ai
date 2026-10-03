@@ -14,13 +14,20 @@ import ai.brain.seat.SeatInput;
 import ai.sim.postmortem.JournalReplay;
 import ai.tactician.TacticalBot;
 import engine.catalog.CardDef;
+import engine.catalog.Catalog;
+import engine.catalog.CatalogFixtures;
+import engine.catalog.ComponentAvailability;
+import engine.catalog.EventCardDef;
+import engine.state.EventCardId;
 import engine.command.Command;
 import engine.state.CardId;
 import engine.state.PlayerId;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -44,7 +51,7 @@ class BugReportReplayTest {
     @Test
     void uiBrowser71TheMediumBotLandsOnPridewater() {
         JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-71.jsonl"));
-        Arena arena = new Arena();
+        Arena arena = new Arena(asRecorded(CatalogFixtures.m1Stub()));
         // The seat's profile in the container: SC_PROFILE=random, SC_SEED = the game's seed.
         PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));
         List<Integer> passes = new ArrayList<>();
@@ -77,7 +84,7 @@ class BugReportReplayTest {
     @Test
     void uiBrowser71TheMediumBotBuysATechnologyItsUnitsCanUse() {
         JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-71.jsonl"));
-        Arena arena = new Arena();
+        Arena arena = new Arena(asRecorded(CatalogFixtures.m1Stub()));
         PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));
         int index = -1;
         for (int i = 0; i < game.commands().size(); i++) {
@@ -103,6 +110,27 @@ class BugReportReplayTest {
         }
         assertNotEquals(TechnologyFit.UNREACHABLE, fit, () -> "bought " + bought + " via " + d.provider() + "; " + d.candidates());
         assertNotEquals("Cloaking Field", bought);
+    }
+
+    /**
+     * The catalog the reported game ran on. ui-browser#71 was played before rulesEngine's BW11 Event
+     * cards (58b31f1, {@code SET-BW-009}/{@code SET-BW-065}): its Brood War Event deck was the 70 base
+     * cards with {@code SET-BG-060}'s removal counts, so the same seed dealt a different galaxy than
+     * it does today. A replay has to shuffle the deck the game actually shuffled, or the journal's
+     * first {@code PlacePlanet} names a planet the seat was never dealt.
+     */
+    private static Catalog asRecorded(Catalog c) {
+        Map<EventCardId, EventCardDef> eventCards = new LinkedHashMap<>();
+        c.eventCards().forEach((id, def) -> {
+            if (def.availability() != ComponentAvailability.BROOD_WAR_ONLY) {
+                eventCards.put(id, def);
+            }
+        });
+        return new Catalog(c.cards(), c.units(), c.planets(), c.buildings(), c.workers(), c.transports(), c.bases(),
+                c.modules(), c.resourceCards(), c.permanentResources(), eventCards, c.ordersPerRound(),
+                c.factionCardPool(), c.eventDeckRemovalCounts(), c.specialVictoryObjectives(), c.factionSheets(),
+                c.broodWarFactionSheets(), c.broodWarUnitOverlays(), c.installations(), c.leadershipCards(),
+                c.guardTokenComponentLimit(), c.eventDeckRemovalCounts());
     }
 
     private static Path journal(String name) {

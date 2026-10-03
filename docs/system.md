@@ -605,9 +605,11 @@ Recorded as `STALLED`/`ENGINE_ERROR` outcomes, never as bot failures:
 
 - Base game: a stall at `RegroupingFrame[step=PLAY_EVENT_CARDS]` with nothing pending, in a few
   percent of seeds (architecture Appendix B-2).
-- Brood War, over 40 two-player reflex seeds: 16 stall at the Stage III Leadership choice
-  (`pendingLeadershipChoice stage=III`, no `ChooseLeadershipCard` offered) — Stage III cards are a
-  later engine milestone (Appendix B-3); 9 stall in Setup at
+- Brood War, over 40 two-player reflex seeds (before rulesEngine BW11): 16 stalled at the Stage III
+  Leadership choice (`pendingLeadershipChoice stage=III`, no `ChooseLeadershipCard` offered) — the
+  Stage III cards were a later engine milestone (Appendix B-3). Against rulesEngine `401b8b1`
+  (Stage III cards, Khala Devotee's rotation, the BW Event cards) `sim 40 reflex reflex --bw --seed
+  1000` finishes 39 of 40 with zero rejections; the one stall is at a `BattleFrame`. Earlier: 9 stall in Setup at
   `SetupFrame[step=PLACE_STARTING_FORCES]` with nothing pending; 1 stalls at
   `BattleFrame[step=RESOLVE_RETREATS, awaiting=DEFENDER]`. In every case no seat is offered a
   command. The other 14 seeds play to a finish; the stalling ones run rejection-free up to the
@@ -634,7 +636,7 @@ directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain
 
 **Pipelines.** `.github/workflows/ci.yml` verifies on GitHub — the wire-manifest gate, then
 compile and the whole suite against the `.engine-ref`/`.server-ref` checkouts — and
-`push-to-gitea.yml` mirrors every branch and tag to the self-hosted Gitea, because Harbor is
+`push-to-gitea.yml` mirrors the default branch, `deploy/**` and tags to the self-hosted Gitea, because Harbor is
 reachable only from the cluster's own runner. There,
 [`.gitea/workflows/build-publish.yml`](../.gitea/workflows/build-publish.yml) verifies again, lints
 and golden-renders the chart, and builds both images with kaniko at `<sha8>`. **On a tag** it also

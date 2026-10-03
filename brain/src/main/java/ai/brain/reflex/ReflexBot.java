@@ -91,6 +91,7 @@ public final class ReflexBot implements Bot {
                 Map.entry(Cluster.BATTLE_RETREAT, List.of(battle)),
                 Map.entry(Cluster.REGROUPING_LEADERSHIP, List.of(setup)),
                 Map.entry(Cluster.REGROUPING_PLAY_EVENT_CARD, List.of(regrouping)),
+                Map.entry(Cluster.REGROUPING_LEADERSHIP_EFFECT, List.of(regrouping)),
                 Map.entry(Cluster.DISCARD_TO_HAND_LIMIT, List.of(regrouping)));
     }
 

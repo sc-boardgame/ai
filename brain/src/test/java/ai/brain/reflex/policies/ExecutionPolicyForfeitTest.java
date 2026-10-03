@@ -60,11 +60,11 @@ class ExecutionPolicyForfeitTest {
                 p.moduleCounts(), p.combatCardDrawPile(), p.hand(), p.discardPile(), p.technologyDeck(),
                 p.playAreaTechnologies(), p.eliminated(),
                 mineralTokens == 0 ? HashTreePMap.empty() : HashTreePMap.singleton(ResourceType.MINERAL, mineralTokens),
-                p.chosenLeadershipCards(), p.leadershipCardsInPlayArea(), p.specialOrderPool());
+                p.chosenLeadershipCards(), p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards());
         return new GameState(state.flow(), state.rng(), state.ruleset(), state.players().plus(seat, edited),
                 state.planets(), state.routes(), state.units(), state.orders(), state.orderStacks(), state.bases(),
                 state.installations(), state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(),
-                state.guardTokens());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity());
     }
 
     private static Decision decide(At at, GameState state) {

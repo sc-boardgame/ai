@@ -54,6 +54,8 @@ public final class CommandKinds {
             case Command.DeclineRecharge c -> Preference.DECLINE;
             case Command.DeclinePreemptiveAction c -> Preference.DECLINE;
             case Command.DeclineUnexpectedAction c -> Preference.DECLINE;
+            case Command.DeclineOrderStackRotation c -> Preference.DECLINE;
+            case Command.DeclineBonusOrderPlacement c -> Preference.DECLINE;
 
             case Command.UnpairSkirmish c -> Preference.UNDO;
             case Command.UnassignSupport c -> Preference.UNDO;
@@ -135,6 +137,16 @@ public final class CommandKinds {
             case Command.UsePreemptiveAction c -> Preference.ACT;
             case Command.UseUnexpectedAction c -> Preference.ACT;
             case Command.UseDoubleTime c -> Preference.ACT;
+            case Command.UseDesperateMeasures c -> Preference.ACT;
+            case Command.RotateOrderStack c -> Preference.ACT;
+            case Command.BuildFreeWorker c -> Preference.ACT;
+            case Command.BuildFreeTransport c -> Preference.ACT;
+            case Command.PlaceConquestPointToken c -> Preference.ACT;
+            case Command.PlaceFreeLeadershipUnit c -> Preference.ACT;
+            case Command.ChoosePsiDisruptorPlanet c -> Preference.ACT;
+            case Command.RetreatFromPsiDisruptor c -> Preference.ACT;
+            case Command.UseReturnToAiur c -> Preference.ACT;
+            case Command.UseUltimateSacrifice c -> Preference.ACT;
         };
     }
 

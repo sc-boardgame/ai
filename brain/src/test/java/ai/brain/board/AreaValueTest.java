@@ -42,20 +42,28 @@ class AreaValueTest {
 
     @Test
     void aBroodWarStrategicAreaIsWorthMoreThanNothing() {
-        Games.Position pos = Games.playUntil(11, true, s -> Games.topIs(s, Frame.PlanningFrame.class));
-        PlayerId seat = pos.whoMayAct();
-        Board b = boardOf(pos, seat);
-        List<PlanetId> planets = List.copyOf(b.placedPlanets());
-        List<int[]> strategic = strategicAreasOf(pos.state(), planets);
-        assertTrue(!strategic.isEmpty(), "this galaxy has no strategic area to check");
+        // The first seeded Brood War galaxy that has a strategic area at all: which planets a seed
+        // deals moves whenever the engine's Setup consumes its Rng differently (BW11's Event deck did).
+        Board b = null;
+        List<PlanetId> planets = List.of();
+        List<int[]> strategic = List.of();
+        for (long seed = 11; seed < 60 && strategic.isEmpty(); seed++) {
+            Games.Position pos = Games.playUntil(seed, true, s -> Games.topIs(s, Frame.PlanningFrame.class));
+            b = boardOf(pos, pos.whoMayAct());
+            planets = List.copyOf(b.placedPlanets());
+            strategic = strategicAreasOf(pos.state(), planets);
+        }
+        assertTrue(!strategic.isEmpty(), "no seeded galaxy has a strategic area to check");
+        final Board board = b;
+        final List<PlanetId> placed = planets;
 
         for (int[] at : strategic) {
-            PlanetId planet = planets.get(at[0]);
-            AreaDef def = b.area(planet, at[1]);
-            int printed = def.conquestPoints() * 8 + b.resourceOf(planet, at[1]).map(r -> r.capacity()).orElse(0);
-            assertEquals(printed + Board.STRATEGIC_AREA_VALUE, b.areaValue(planet, at[1]),
+            PlanetId planet = placed.get(at[0]);
+            AreaDef def = board.area(planet, at[1]);
+            int printed = def.conquestPoints() * 8 + board.resourceOf(planet, at[1]).map(r -> r.capacity()).orElse(0);
+            assertEquals(printed + Board.STRATEGIC_AREA_VALUE, board.areaValue(planet, at[1]),
                     () -> "strategic area " + planet.name() + "/" + at[1]);
-            assertTrue(b.areaValue(planet, at[1]) > 0,
+            assertTrue(board.areaValue(planet, at[1]) > 0,
                     () -> "a strategic area the bot would never claim: " + planet.name() + "/" + at[1]);
         }
     }

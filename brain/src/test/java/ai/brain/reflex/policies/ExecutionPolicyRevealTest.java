@@ -111,10 +111,10 @@ class ExecutionPolicyRevealTest {
         Player withModule = new Player(p.id(), p.faction(), p.conquestPoints(), p.workerPool(), p.buildingLevels(),
                 p.moduleCounts().plus(ModuleType.RESEARCH_AND_DEVELOPMENT, 1), p.combatCardDrawPile(), p.hand(),
                 p.discardPile(), p.technologyDeck(), p.playAreaTechnologies(), p.eliminated(), p.resourceTokens(),
-                p.chosenLeadershipCards(), p.leadershipCardsInPlayArea(), p.specialOrderPool());
+                p.chosenLeadershipCards(), p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards());
         return new GameState(state.flow(), state.rng(), state.ruleset(), state.players().plus(seat, withModule),
                 state.planets(), state.routes(), state.units(), state.orders(), state.orderStacks(), state.bases(),
                 state.installations(), state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(),
-                state.guardTokens());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity());
     }
 }
