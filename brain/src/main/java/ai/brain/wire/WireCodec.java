@@ -45,6 +45,13 @@ public final class WireCodec {
     public static final String TYPE_KEY = "@type";
     public static final String KIND_KEY = "@kind";
 
+    /**
+     * The few engine record components that are documented as nullable rather than {@code Optional}
+     * ({@code Type.component}); every other component still refuses a JSON {@code null}.
+     * {@code PlayerView.eventDeckTopStage} is {@code null} once the Event deck is empty (rulesEngine #56).
+     */
+    private static final Set<String> NULLABLE_COMPONENTS = Set.of("PlayerView.eventDeckTopStage");
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
@@ -339,6 +346,11 @@ public final class WireCodec {
             if (value == null) {
                 require(optional, "missing field \"" + component.getName() + "\" for " + type.getSimpleName());
                 args[i] = Optional.empty();
+                continue;
+            }
+            if (value.isNull() && !optional
+                    && NULLABLE_COMPONENTS.contains(type.getSimpleName() + "." + component.getName())) {
+                args[i] = null;
                 continue;
             }
             require(!value.isNull() || optional,

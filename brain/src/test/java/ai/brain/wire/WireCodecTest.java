@@ -89,6 +89,19 @@ class WireCodecTest {
     }
 
     @Test
+    void anEmptyEventDeckDecodesToANullTopStageButOtherNullsStayRefused() {
+        Games.Position pos = Games.playUntil(21, false, s -> false, 0);
+        PlayerView view = Games.ENGINE.viewFor(pos.state(), Games.P1);
+        ObjectNode emptyDeck = (ObjectNode) WireCodec.encode(view);
+        emptyDeck.putNull("eventDeckTopStage");
+        PlayerView decoded = (PlayerView) WireCodec.decode(PlayerView.class, emptyDeck);
+        assertEquals(null, decoded.eventDeckTopStage());
+        ObjectNode nullPlayer = (ObjectNode) WireCodec.encode(view);
+        nullPlayer.putNull("player");
+        assertThrows(WireCodec.WireError.class, () -> WireCodec.decode(PlayerView.class, nullPlayer));
+    }
+
+    @Test
     void idsAreBareScalarsAndCompositeIdsAreObjects() {
         Command c = new Command.DeclineEventCards(new PlayerId("player1"));
         assertEquals("{\"@type\":\"DeclineEventCards\",\"player\":\"player1\"}", WireCodec.encodeCommand(c).toString());
