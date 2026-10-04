@@ -308,20 +308,40 @@ public final class BattlePolicy implements Policy {
         return Optional.of(s.choose(candidates, 0.0, NAME));
     }
 
-    /** {@code BTL-BG-300}/{@code 310}: the destination with our base, then own units, then room. */
+    /** What a unit destroyed by its own retreat costs ({@code BTL-BG-310}), on top of its strength. */
+    static final double LOST_IN_RETREAT = 30;
+
+    /**
+     * {@code BTL-BG-300}/{@code 310}: first, the destination where the most of the retreating units
+     * survive ({@link Board#retreatSurvivors}: a unit the area cannot hold is destroyed, and each
+     * costs {@link #LOST_IN_RETREAT}, more than any area is worth, so no point is bought with a unit
+     * another destination would keep); then what the survivors take by standing there — an area we
+     * do not control yet is worth its {@link Board#standingWorth} (a conquest point, a strategic
+     * area), which the retreat gets for free; then a little for staying on the active planet,
+     * guarding our own base, or joining our own units. A base area used to outrank everything, so a
+     * Wraith retreated onto its full base area instead of the empty conquest point beside it
+     * (ui-browser#102).
+     */
     private Optional<Decision> retreat(Situation s, Frame.BattleFrame battle) {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
         for (Command.Retreat c : s.offered(Command.Retreat.class)) {
             PlanetId planet = c.route().flatMap(r -> b.routePlanets(r).stream()
                     .filter(p -> !p.equals(battle.planet())).findFirst()).orElse(battle.planet());
+            int area = c.destAreaIndex();
+            List<UnitId> survivors = b.retreatSurvivors(planet, area, c.units());
             double score = 0;
-            score += b.baseIn(planet, c.destAreaIndex()).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 6 : 0;
-            score += b.unitsOf(b.me(), planet, c.destAreaIndex()).isEmpty() ? 0 : 3;
-            score += planet.equals(battle.planet()) ? 2 : 0;
-            int room = b.area(planet, c.destAreaIndex()).unitLimit() - b.unitsIn(planet, c.destAreaIndex()).size();
-            score += Math.min(room, c.units().size());
-            score -= b.enemyUnitsIn(planet, c.destAreaIndex()).size() * 5;
+            for (UnitId unit : c.units()) {
+                if (!survivors.contains(unit)) {
+                    score -= LOST_IN_RETREAT + b.strength(unit);
+                }
+            }
+            if (!survivors.isEmpty()) {
+                score += b.controls(b.me(), planet, area) ? 0 : b.standingWorth(planet, area);
+                score += planet.equals(battle.planet()) ? 2 : 0;
+                score += b.baseIn(planet, area).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 2 : 0;
+                score += b.unitsOf(b.me(), planet, area).isEmpty() ? 0 : 1;
+            }
             candidates.add(new Candidate(c, score));
         }
         if (candidates.isEmpty()) {

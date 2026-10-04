@@ -17,9 +17,14 @@ import ai.brain.seat.Decision;
 import ai.brain.seat.DecisionRng;
 import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
+import ai.brain.wire.WireCodec;
 import ai.playbook.PlaybookOrderPlanner;
 import ai.sim.postmortem.JournalReplay;
 import ai.tactician.TacticalBot;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import engine.ReduceResult;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
@@ -36,6 +41,8 @@ import engine.state.OrderType;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.view.EventRedactor;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -225,6 +232,79 @@ class BugReportReplayTest {
         int attack = indexOf(p2Commands, c -> c instanceof Command.TransportUnit t && t.route().index() == 0);
         assertTrue(build >= 0, () -> "the Helios Build bought nothing: " + p2Commands);
         assertTrue(attack > build, () -> "no unit went in over the Helios–Hydrax route after the Build: " + p2Commands);
+    }
+
+    /**
+     * ui-browser#102 (Brood War): player2's three Wraiths won the battle for Avernus Station's
+     * flying-only area 1 (unit limit 2), so one had to retreat ({@code BTL-BG-260}). Over its
+     * transport to Hydrax it could reach area 1 — empty, flying-only, a conquest point — or area 2,
+     * its base, already full but for the Assist module's slot. The bot took the base: the retreat
+     * scorer gave a base area +6 and own units +3, and a conquest point nothing, so the free point
+     * never had a chance. The reported state is the one after the retreat; the position before it
+     * is that state with the Wraith back in the contested area and the battle's Step 9 reopened.
+     */
+    @Test
+    void uiBrowser102TheRetreatingWraithTakesTheFreeConquestPoint() {
+        Arena arena = new Arena(CatalogFixtures.m1Stub());
+        GameState state = beforeTheRetreat();
+        long seed = state.rng().seed();
+        List<Command> legal = arena.engine().legalCommands(state, P2);
+        assertTrue(legal.stream().anyMatch(c -> c instanceof Command.Retreat r && r.destAreaIndex() == 1),
+                () -> "the engine offers the retreat onto Hydrax area 1: " + legal);
+        SeatInput input = new SeatInput(arena.engine().viewFor(state, P2), legal, 686);
+        List<Bot> bots = List.of(
+                new ReflexBot(P2, arena.catalog(), PolicyProfile.DEFAULT, seed, new PlaybookOrderPlanner()),
+                new TacticalBot(P2, arena.catalog(), PolicyProfile.random(DecisionRng.of(seed, P2, -1)), seed,
+                        TacticalBot.Budget.MEDIUM));
+        for (Bot bot : bots) {
+            Decision d = bot.decide(input, SeatMemory.fresh(P2));
+            Command.Retreat retreat = assertInstanceOf(Command.Retreat.class, d.command());
+            assertTrue(retreat.destAreaIndex() == 1 && retreat.route().isPresent(),
+                    () -> bot.getClass().getSimpleName() + " retreated to " + retreat + " via " + d.provider()
+                            + "; candidates " + d.candidates());
+        }
+    }
+
+    /**
+     * The issue's state with Wraith #0 back in Avernus Station's area 1, player2's special Mobilize
+     * back on the planet's stack (out of the Special Order Pool it returned to), and a Step 9
+     * {@code BattleFrame} owing player2 a one-unit retreat ({@code BTL-BG-260}) on top.
+     */
+    private static GameState beforeTheRetreat() {
+        try {
+            ObjectMapper mapper = new ObjectMapper();
+            ObjectNode root = (ObjectNode) mapper.readTree(BugReportReplayTest.class.getResourceAsStream("/states/ui-browser-102.json"));
+            String order = "{\"owner\":\"player2\",\"type\":\"MOBILIZE\",\"special\":true,\"index\":0}";
+            for (JsonNode u : root.get("units")) {
+                if (u.get("key").get("type").asText().equals("terran_wraith") && u.get("key").get("index").asInt() == 0) {
+                    ((ObjectNode) u.get("value")).set("location",
+                            mapper.readTree("{\"@kind\":\"InArea\",\"planet\":\"avernus_station\",\"areaIndex\":1}"));
+                }
+            }
+            ((ArrayNode) root.get("orders")).add(mapper.readTree(
+                    "{\"key\":" + order + ",\"value\":{\"id\":" + order + ",\"planet\":\"avernus_station\"}}"));
+            for (JsonNode s : root.get("orderStacks")) {
+                if (s.get("key").asText().equals("avernus_station")) {
+                    ((ArrayNode) s.get("value")).add(mapper.readTree(order));
+                }
+            }
+            for (JsonNode p : root.get("players")) {
+                if (p.get("key").asText().equals("player2")) {
+                    ((ObjectNode) p.get("value")).set("specialOrderPool", mapper.createArrayNode());
+                }
+            }
+            ArrayNode stack = (ArrayNode) root.get("flow").get("stack");
+            stack.insert(0, mapper.readTree("{\"@kind\":\"BattleFrame\",\"step\":\"RESOLVE_RETREATS\",\"awaiting\":\"ATTACKER\","
+                    + "\"order\":" + order + ",\"planet\":\"avernus_station\",\"areaIndex\":1,"
+                    + "\"attacker\":\"player2\",\"defender\":\"player1\",\"skirmishes\":[],"
+                    + "\"pending\":{\"@kind\":\"Retreat\",\"side\":\"ATTACKER\",\"requiredCount\":1},"
+                    + "\"battleWideDetector\":[],\"triggeredSplash\":[],\"battleWideBonus\":[],\"guardTokenHealthBonus\":[],"
+                    + "\"heroBattleWideBonus\":[],\"mustPlayCardsFirstFaceUp\":null,\"pendingAdaptiveDraw\":null,"
+                    + "\"defensiveModuleUsed\":false,\"triggeredCollateralDamage\":[]}"));
+            return (GameState) WireCodec.decode(GameState.class, root);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static int indexOf(List<Command> commands, java.util.function.Predicate<Command> p) {

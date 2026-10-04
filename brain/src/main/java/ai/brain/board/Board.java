@@ -7,6 +7,7 @@ import engine.catalog.PlanetDef;
 import engine.catalog.PlanetDefId;
 import engine.catalog.ResourceCardDef;
 import engine.catalog.UnitDef;
+import engine.query.AreaRestrictionQuery;
 import engine.query.ConstructionQuery;
 import engine.query.OrderPlacementQuery;
 import engine.query.RegroupingQuery;
@@ -273,6 +274,27 @@ public final class Board {
      */
     public boolean canBuildUnitType(PlayerId player, engine.catalog.UnitDefId type) {
         return ConstructionQuery.unitTypeUnlocked(state(), catalog, player, type);
+    }
+
+    /**
+     * {@code RuleId.BTL_BG_310}: which of {@code units}, retreating together to {@code areaIndex}
+     * of {@code planet} in the order listed, arrive there rather than being destroyed — exactly the
+     * engine's own admission rule for a {@code Command.Retreat}: a unit the area's restriction
+     * forbids ({@code RuleId.UNIT_BW_015}) never fits, and the rest fill the area's printed unit
+     * limit less what already stands there ({@link ConstructionQuery#effectiveUnitCountInArea},
+     * Assist modules included) in order.
+     */
+    public List<UnitId> retreatSurvivors(PlanetId planet, int areaIndex, List<UnitId> units) {
+        AreaDef dest = area(planet, areaIndex);
+        int capacity = Math.max(0, dest.unitLimit()
+                - ConstructionQuery.effectiveUnitCountInArea(state(), catalog, me(), planet, areaIndex));
+        List<UnitId> out = new ArrayList<>();
+        for (UnitId unit : units) {
+            if (out.size() < capacity && AreaRestrictionQuery.permitsUnit(dest, def(unit).type())) {
+                out.add(unit);
+            }
+        }
+        return out;
     }
 
     /** A proxy for a unit's fighting worth: its printed cost plus one. */
