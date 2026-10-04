@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/sc-boardgame/ai/compare/v0.2.0...v0.2.1) (2026-10-04)
+
+
+### Bug Fixes
+
+* **brain:** retreat onto a free conquest point, never lose units to a retreat ([#29](https://github.com/sc-boardgame/ai/issues/29)) ([688a4f5](https://github.com/sc-boardgame/ai/commit/688a4f563717da9f864bb855214eccb4eeabd7a7))
+* **deps:** update rulesEngine pin to c97ca3f and server to v0.3.18 ([#32](https://github.com/sc-boardgame/ai/issues/32)) ([ae84122](https://github.com/sc-boardgame/ai/commit/ae841221a35a286dedf0ae507449adbd64703786))
+
 ## [0.2.0](https://github.com/sc-boardgame/ai/compare/v0.1.7...v0.2.0) (2026-10-03)
 
 
