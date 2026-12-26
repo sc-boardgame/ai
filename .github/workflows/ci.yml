@@ -17,10 +17,9 @@ name: CI
 #     rulesEngine/   <- the engine, at .engine-ref
 #     server/        <- the game server, at .server-ref (wire-contract only; never a runtime dep)
 #
-# ── Required GitHub configuration (Settings -> Secrets and variables -> Actions) ──────────────
-#   Secret    SIBLING_REPO_TOKEN   a token that can READ sc-boardgame/rulesEngine and
-#                                  sc-boardgame/server. The default GITHUB_TOKEN is scoped to THIS
-#                                  repository only and cannot read a second private repo.
+# ── GitHub configuration (Settings -> Secrets and variables -> Actions) ──────────────
+#   Secret    SIBLING_REPO_TOKEN   optional; reads the sibling repo while it is private. Pull
+#                                  requests from forks do not get it and use the default token.
 #   Variable  RULES_ENGINE_REPO    optional; defaults to sc-boardgame/rulesEngine
 #   Variable  RULES_ENGINE_REF     optional; overrides .engine-ref for a one-off build
 #   Variable  SERVER_REPO          optional; defaults to sc-boardgame/server
@@ -58,19 +57,6 @@ jobs:
         with:
           path: ai
 
-      - name: Check the sibling-repo token is configured
-        env:
-          SIBLING_REPO_TOKEN: ${{ secrets.SIBLING_REPO_TOKEN }}
-        run: |
-          set -euo pipefail
-          [ -n "${SIBLING_REPO_TOKEN}" ] || {
-            echo "::error::SIBLING_REPO_TOKEN is not set. This repo cannot compile without a" \
-                 "checkout of the private sc-boardgame/rulesEngine beside it, and the default" \
-                 "GITHUB_TOKEN cannot read another repository. Add a read-scoped token as the" \
-                 "SIBLING_REPO_TOKEN secret."
-            exit 1
-          }
-
       - name: Resolve the sibling revisions
         id: refs
         run: |
@@ -93,7 +79,7 @@ jobs:
         with:
           repository: ${{ vars.RULES_ENGINE_REPO || 'sc-boardgame/rulesEngine' }}
           ref: ${{ steps.refs.outputs.ENGINE }}
-          token: ${{ secrets.SIBLING_REPO_TOKEN }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
           path: rulesEngine
 
       - name: Checkout server (wire-contract tests only)
@@ -101,7 +87,7 @@ jobs:
         with:
           repository: ${{ vars.SERVER_REPO || 'sc-boardgame/server' }}
           ref: ${{ steps.refs.outputs.SERVER }}
-          token: ${{ secrets.SIBLING_REPO_TOKEN }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
           path: server
 
       - name: Set up the JDK

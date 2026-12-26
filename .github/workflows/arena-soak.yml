@@ -66,7 +66,7 @@ jobs:
         with:
           repository: ${{ vars.RULES_ENGINE_REPO || 'sc-boardgame/rulesEngine' }}
           ref: ${{ steps.refs.outputs.ENGINE }}
-          token: ${{ secrets.SIBLING_REPO_TOKEN }}
+          token: ${{ secrets.SIBLING_REPO_TOKEN || github.token }}
           path: rulesEngine
 
       - name: Set up the JDK
