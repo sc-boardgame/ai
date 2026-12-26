@@ -52,12 +52,11 @@ public final class SdkTransport implements ClaudeTransport {
         try {
             message = client.messages().create(params, options);
         } catch (AnthropicServiceException e) {
-            throw new ProviderException(e.type().map(Object::toString).orElse("api error") + ": " + e.getMessage(),
-                    e.statusCode(), e);
+            throw new ProviderException(said(e), e.statusCode(), e);
         } catch (AnthropicIoException e) {
             throw new ProviderException("connection: " + e.getMessage(), 0, e);
         } catch (RuntimeException e) {
-            throw new ProviderException(e.getClass().getSimpleName() + ": " + e.getMessage(), 0, e);
+            throw new ProviderException(e.getClass().getSimpleName() + ": " + withoutKey(String.valueOf(e.getMessage())), 0, e);
         }
         StringBuilder text = new StringBuilder();
         for (ContentBlock block : message.content()) {
@@ -68,6 +67,18 @@ public final class SdkTransport implements ClaudeTransport {
                 u.cacheCreationInputTokens().orElse(0L), u.outputTokens());
         String stop = message.stopReason().map(s -> s.asString()).orElse("end_turn");
         return new ClaudeResult(stop, text.toString(), usage, message.id());
+    }
+
+    /** What the API gives as the reason, such as a key it does not know or an account without credit. */
+    private static String said(AnthropicServiceException e) {
+        Map<?, ?> body = e.body().convert(Map.class);
+        return body != null && body.get("error") instanceof Map<?, ?> error && error.get("message") instanceof String message
+                ? message : withoutKey(String.valueOf(e.getMessage()));
+    }
+
+    /** The HTTP client quotes a header it cannot send, and that header is the key. */
+    static String withoutKey(String message) {
+        return message.replaceAll("(?s)(x-api-key value: ).*|sk-ant-\\S+", "$1***");
     }
 
     /** The request as the SDK sends it; separated so it can be checked without a network. */

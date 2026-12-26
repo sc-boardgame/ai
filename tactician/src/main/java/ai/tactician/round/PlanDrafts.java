@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * Round plans written by rule: one per goal the board offers — found a base next door, take an
@@ -117,6 +118,13 @@ public final class PlanDrafts {
         Order build = new Order(OrderKind.BUILD, home.name(), "Spend the workers at home", List.of(), List.of());
 
         out.add(plan("Build up at home", List.of(build, research), b, home));
+        for (Base base : bases) {
+            if (!base.planet().equals(home)) {
+                String at = base.planet().name();
+                out.add(plan("Build up on " + at, List.of(new Order(OrderKind.BUILD, at, "Units for the base here", List.of(), List.of()),
+                        research), b, home));
+            }
+        }
         for (PlanetId target : b.placedPlanets()) {
             boolean base = b.baseOf(b.me(), target).isPresent();
             if (!base && !b.unitsOf(b.me(), target).isEmpty()) {
@@ -130,8 +138,11 @@ public final class PlanDrafts {
                 if (from.planet().equals(target) || !b.adjacent(from.planet()).contains(target)) {
                     continue;
                 }
-                expand(b, from, target).ifPresent(orders ->
-                        out.add(plan("Found a base on " + target.name(), orders, b, from.planet())));
+                expand(b, from, target).ifPresent(orders -> {
+                    out.add(plan("Found a base on " + target.name(), orders, b, from.planet()));
+                    fannedOut(b, from.planet(), target, orders).ifPresent(wide ->
+                            out.add(plan("Found a base on " + target.name() + " and hold the areas around it", wide, b, from.planet())));
+                });
             }
             for (int a = 0; a < b.areaCount(target); a++) {
                 if (!b.enemyUnitsIn(target, a).isEmpty() || b.baseIn(target, a).filter(x -> !x.id().owner().equals(b.me())).isPresent()) {
@@ -212,6 +223,37 @@ public final class PlanDrafts {
         orders.add(new Order(OrderKind.MOBILIZE, target.name(), "Land together where the base will stand", moves, List.of()));
         orders.add(new Order(OrderKind.BUILD, target.name(), "Found the base", List.of(), List.of(new Buy("base", 1, area, ""))));
         return Optional.of(orders);
+    }
+
+    /**
+     * The same expansion with one unit under the base and the others one each on the areas around it
+     * that will pay: a base brings in only the resources of areas we stand in (REGR-BG-070).
+     */
+    private static Optional<List<Order>> fannedOut(Board b, PlanetId from, PlanetId target, List<Order> orders) {
+        int landing = orders.size() - 2;
+        int base = orders.get(landing).moves().get(0).toArea();
+        List<Integer> around = new ArrayList<>(IntStream.range(0, b.areaCount(target))
+                .filter(a -> a != base && b.isEmpty(target, a) && b.standingWorth(target, a) > 0).boxed().toList());
+        around.sort(Comparator.comparingDouble(a -> -b.standingWorth(target, a)));
+        List<Move> moves = new ArrayList<>();
+        boolean guarded = false;
+        for (Move m : orders.get(landing).moves()) {
+            for (int i = 0; i < m.count(); i++) {
+                Optional<Unit> unit = b.unitsOf(b.me(), from, m.fromArea()).stream().filter(u -> u.id().type().key().equals(m.unit())).findFirst();
+                Optional<Integer> area = !guarded ? Optional.empty()
+                        : around.stream().filter(a -> unit.isPresent() && mayEnter(b, unit.get(), target, a)).findFirst();
+                area.ifPresent(around::remove);
+                moves.add(new Move(m.unit(), 1, m.from(), m.fromArea(), area.orElse(base)));
+                guarded = true;
+            }
+        }
+        if (moves.stream().allMatch(m -> m.toArea() == base)) {
+            return Optional.empty();
+        }
+        List<Order> out = new ArrayList<>(orders);
+        out.set(landing, new Order(OrderKind.MOBILIZE, target.name(), "One unit where the base will stand, one on each area that will pay",
+                moves, List.of()));
+        return Optional.of(out);
     }
 
     /** The enemy-free area a base would stand in: room for guards first, then what the area is worth. */

@@ -51,6 +51,30 @@ class PlanTrialTest {
         assertFalse(end.unitsOf(ME, target).isEmpty(), "and units guard it");
     }
 
+    /** A base brings in only the resources of areas we stand in (REGR-BG-070). */
+    @Test
+    void anExpansionCanHoldTheAreasAroundItsBase() {
+        int seen = 0;
+        for (long seed = 11; seed < 40 && seen < 3; seed++) {
+            Games.Position pos = Games.playUntil(seed, true, x -> Games.topIs(x, Frame.PlanningFrame.class));
+            PlayerId me = pos.whoMayAct();
+            SeatInput input = pos.inputFor(me);
+            Board b = new Board(input.view(), Games.CATALOG);
+            PlanTrial trial = new PlanTrial(me, Games.CATALOG, seed, new Evaluator());
+            for (RoundPlan plan : PlanDrafts.drafts(b).stream().filter(p -> p.goal().endsWith("hold the areas around it")).toList()) {
+                PlanTrial.Rehearsal r = trial.rehearse(plan, input, pos.memories().get(me));
+                if (r.problems().isEmpty()) {
+                    Board end = new Board(Games.ENGINE.viewFor(r.end(), me), Games.CATALOG);
+                    PlanetId target = new PlanetId(plan.orders().stream().filter(o -> o.type() == OrderKind.MOBILIZE).findFirst().orElseThrow().planet());
+                    assertTrue(end.baseOf(me, target).isPresent());
+                    assertTrue(end.unitsOf(me, target).stream().map(end::areaIndexOf).distinct().count() > 1, plan.toString());
+                    seen++;
+                }
+            }
+        }
+        assertTrue(seen > 0, "no opening offered such a plan");
+    }
+
     /** ui-browser#88: the Build ran before anyone had landed. */
     @Test
     void aBuildBeforeTheLandingIsReported() {

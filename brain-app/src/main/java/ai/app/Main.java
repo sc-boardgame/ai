@@ -1,5 +1,6 @@
 package ai.app;
 
+import ai.api.Json;
 import ai.brain.journal.Journal;
 import ai.brain.journal.JsonLinesJournal;
 import ai.brain.seat.Bot;
@@ -19,6 +20,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * The brain container's entry point (docs/architecture.md §7.2). Environment:
@@ -52,14 +55,15 @@ public final class Main {
         PlayerId seat = new PlayerId(require(env, "SC_SEAT"));
         String token = tokenFor(env, seat);
         long seed = env.containsKey("SC_SEED") ? Long.parseLong(env.get("SC_SEED")) : seat.leader().hashCode();
-        Bot bot = bot(seat, seed, env);
+        AtomicReference<PlanSeat.Chosen> planned = new AtomicReference<>();
+        Bot bot = bot(seat, seed, env, planned);
         Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
                 : Journal.NONE);
         Pacing pacing = Pacing.named(env.get("SC_PACING"));
 
         try (SeatClient client = new SeatClient(base, token, bot, journal, pacing, Duration.ofMillis(1500))) {
-            HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client);
+            HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get);
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
             // The seat can be filled before the game server has a ready endpoint, so a refused
@@ -78,15 +82,18 @@ public final class Main {
      * The strategist is asked over HTTP; a seat without one (no {@code SC_STRATEGIST_URL}) plays
      * every round from the best plan written by rule.
      */
-    static Bot bot(PlayerId seat, long seed, Map<String, String> env) {
+    static Bot bot(PlayerId seat, long seed, Map<String, String> env, AtomicReference<PlanSeat.Chosen> planned) {
         String url = env.get("SC_STRATEGIST_URL");
         StrategistClient strategist = env.containsKey("SC_PLAN_DESK") ? DeskGame.strategist(Path.of(env.get("SC_PLAN_DESK")), CatalogFixtures.m1Stub())
                 : url == null || url.isBlank() ? StrategistClient.NONE : new HttpStrategistClient(URI.create(url));
         String patience = env.get("SC_PLAN_WAIT");
         return new PlanSeat(seat, CatalogFixtures.m1Stub(), seed, strategist, env.getOrDefault("SC_GAME_ID", seat.leader()),
                 Duration.ofSeconds(patience == null || patience.isBlank() ? 45L : Long.parseLong(patience.trim())),
-                c -> System.out.printf(Locale.ROOT, "round %d: %s, settled in %.1f s: %s%n", c.round(), c.source(),
-                        c.waited().toMillis() / 1000.0, c.plan().goal()));
+                c -> {
+                    planned.set(c);
+                    System.out.printf(Locale.ROOT, "round %d: %s%s, settled in %.1f s: %s%n", c.round(), c.source(),
+                            c.why().isEmpty() ? "" : " (" + c.why() + ")", c.waited().toMillis() / 1000.0, c.plan().goal());
+                });
     }
 
     /** How long a game server that is still starting is given to answer. */
@@ -117,8 +124,14 @@ public final class Main {
         return value;
     }
 
+    /** Who planned the latest round, for whoever wants to show it: null before the first one. */
+    static String planner(PlanSeat.Chosen c) {
+        return c == null ? "null" : "{\"round\":" + c.round() + ",\"claude\":" + c.byStrategist() + ",\"why\":" + Json.write(c.why())
+                + ",\"seconds\":" + c.waited().toSeconds() + "}";
+    }
+
     /** {@code GET /healthz}: 200 while the event stream is connected and fresh, 503 otherwise. */
-    static HttpServer health(int port, SeatClient client) throws IOException {
+    static HttpServer health(int port, SeatClient client, Supplier<PlanSeat.Chosen> planned) throws IOException {
         if (port <= 0) {
             return null;
         }
@@ -126,7 +139,8 @@ public final class Main {
         server.createContext("/healthz", exchange -> {
             boolean ok = client.streamConnected() && client.lastEventAge().compareTo(Duration.ofSeconds(90)) < 0;
             String body = "{\"connected\":" + client.streamConnected() + ",\"lastEventAgeMs\":" + client.lastEventAge().toMillis()
-                    + ",\"rejections\":" + client.rejections() + "}";
+                    + ",\"rejections\":" + client.rejections()
+                    + ",\"planner\":" + planner(planned.get()) + "}";
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(ok ? 200 : 503, bytes.length);

@@ -376,7 +376,7 @@ and answered with the first offered command (four in a row abort); `503` retries
 `Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_STRATEGIST_URL` (none: plans
 written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
-connection, last event age and rejections; 200 while connected and fresh; `/metrics` on the same
+connection, last event age, rejections and who planned the latest round — Claude, or why not; 200 while connected and fresh; `/metrics` on the same
 port — §15). Exit code 2 if any command was rejected.
 
 `Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
@@ -494,7 +494,7 @@ the long-poll; `Stats` feed the metrics.
 | Endpoint | Semantics |
 |---|---|
 | `POST /v1/situations` | body `SituationReport`; `202 {"status":"accepted"}`, `202 {"status":"known"}` for a key already in flight or answered, `429` when the round budget is spent, `400` for a malformed report |
-| `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `204` when the call ended without one or at the timeout (capped at 120 s) |
+| `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `404` with `{"reason"}` when the call ended without one or at the timeout (capped at 120 s) |
 | `GET /v1/plans/latest?seat=` | the newest plan of the seat, `404` if none |
 | `GET /healthz` | `200 {"ok":true}` |
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
@@ -518,7 +518,7 @@ first (`Bot.prepare`, called by `SeatClient`), so several AI seats think at the 
 time others take to place. Then it plays the round from the plan without waiting again:
 
 1. `PlanDrafts` (`ai.tactician.round`) writes plans by rule, one per goal the board offers: found a
-   base next door, take an enemy area, hold more of a planet, build up at home. Each is tried by
+   base next door, take an enemy area, hold more of a planet, build up at home or at another base. Each is tried by
    `PlanTrial`; the best is what is played when no strategist answers.
 2. The strategist is asked for a plan and shown up to three drafts that work, with their scores.
 3. `PlanTrial.rehearse` plays the answer to the round's end in the engine against opponents who do
@@ -526,7 +526,7 @@ time others take to place. Then it plays the round from the plan without waiting
    a base or transport that cannot be bought, a base left unguarded within the enemy's reach.
 4. A faulty plan goes back once, as a `repair` call whose `delta` lists exactly those faults. If it
    still does not work, or no answer came within `SC_PLAN_WAIT` seconds (45, everything above
-   included), the best draft is played.
+   included), the best draft is played, and the log and `/healthz` say why.
 
 `PlanExecutor` (`ai.playbook`) carries the plan out: tokens are placed last order first
 (`PLAN-BG-080`) and carry the plan order they stand for (`plan:<n>`), orders are revealed in the
@@ -552,7 +552,7 @@ each plan, and what every order did.
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed, as ordinary tokens while the Special Order Pool has no room; timing fit |
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, bad area indices and Mobilizes without moves; the assumptions rule |
 | `strategist` | the AI seat over a scripted strategist: a plan that works is played as written, a faulty one goes back once with the reason, one that stays broken or never comes is replaced by the best draft; the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close) |
-| `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, 204 on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
+| `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, the reason on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
 | `tactician` | round plans: the opening expansion founds its base, a Build before the landing and a move without a transport are reported, the best draft has no fault; determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; an opponent's revealed habits shift his sampled tokens while the sample still redacts to the view; the tactical bot plays whole games without rejections, commits a stance per order and round (the same order id is searched afresh after the next `PlanningPhaseBegan`), journals every stance it weighed and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
 | `sim` | reported games replayed from their issue's journal to the decision reported and decided again by the container's bot (ui-browser#71: the Medium bot lands on Pridewater in both rounds, and buys a technology its units can use instead of Cloaking Field; the AI seat founds its second base in the first round of #71 and #88 and uses every order of #89's second); a whole game of the AI in which almost no order does nothing; the post-mortem: arena verdicts deterministic with non-negative regret, the report and position export, and a server journal plus a bot journal rating the same decisions as the arena did; seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |

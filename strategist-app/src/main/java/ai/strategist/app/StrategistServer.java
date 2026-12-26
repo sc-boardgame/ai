@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
  * The brain ↔ strategist API of docs/architecture.md §7.5 on the JDK's HTTP server:
  * {@code POST /v1/situations} (202; idempotent on seat, seq and call kind; a newer situation
  * cancels an older one of the same kind; urgent pre-empts background), {@code GET
- * /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=} (the long-poll: 200 with the plan or 204),
+ * /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=} (the long-poll: 200 with the plan, or 404 with the reason there is none),
  * {@code GET /v1/plans/latest?seat=} (200 or 404), {@code GET /healthz} and {@code GET /metrics}.
  * Handlers run on virtual threads so long-polls do not starve each other. Inside a pod there is no
  * auth (§7.5).
@@ -95,15 +95,15 @@ public final class StrategistServer implements AutoCloseable {
             if (plan.isPresent()) {
                 respond(ex, 200, "application/json", Json.write(plan.get()));
             } else {
-                ex.sendResponseHeaders(204, -1);
-                ex.close();
+                String why = scheduler.whyNoPlan(seat, seq, kind);
+                System.out.println("ai-strategist: no " + kind.wire() + " plan for " + seat + ": " + why);
+                respond(ex, 404, "application/json", "{\"reason\":" + Json.write(why) + "}");
             }
         } catch (IllegalArgumentException e) {
             respond(ex, 400, "application/json", "{\"error\":" + Json.write(e.getMessage()) + "}");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            ex.sendResponseHeaders(204, -1);
-            ex.close();
+            respond(ex, 404, "application/json", "{\"reason\":\"the planner is stopping\"}");
         }
     }
 

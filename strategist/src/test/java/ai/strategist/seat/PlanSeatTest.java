@@ -46,20 +46,10 @@ class PlanSeatTest {
         }
 
         @Override
-        public boolean submit(SituationReport report) {
-            asked.add(report);
-            return true;
-        }
-
-        @Override
-        public Optional<Plan> await(String seat, long seq, CallKind kind, Duration timeout) {
-            SituationReport r = asked.get(asked.size() - 1);
-            return answer.apply(r).map(p -> new Plan(seat, seq, kind, r.assumptions(), p, Usage.NONE, ""));
-        }
-
-        @Override
-        public Optional<Plan> latest(String seat) {
-            return Optional.empty();
+        public Answer ask(SituationReport r, Duration patience) {
+            asked.add(r);
+            return answer.apply(r).map(p -> Answer.of(new Plan(r.seat(), r.seq(), r.callKind(), r.assumptions(), p, Usage.NONE, "")))
+                    .orElse(Answer.none("no credit"));
         }
     }
 
@@ -126,7 +116,8 @@ class PlanSeatTest {
         Answers client = new Answers(r -> Optional.of(impossible()));
         PlanSeat seat = seat(client);
         first(seat);
-        assertEquals("draft, the strategist's plan does not work", seat.history().get(0).source());
+        assertEquals("draft", seat.history().get(0).source());
+        assertTrue(seat.history().get(0).why().startsWith("its plan does not work: "), seat.history().get(0).why());
         assertEquals(seat.history().get(0).drafts().get(0).plan(), seat.history().get(0).plan());
         assertEquals(2, client.asked.size());
     }
@@ -136,6 +127,7 @@ class PlanSeatTest {
         PlanSeat seat = seat(new Answers(r -> Optional.empty()));
         first(seat);
         assertEquals("draft", seat.history().get(0).source());
+        assertEquals("no credit", seat.history().get(0).why());
     }
 
     @Test

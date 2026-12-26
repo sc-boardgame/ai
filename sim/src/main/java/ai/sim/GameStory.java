@@ -139,7 +139,7 @@ public final class GameStory {
     }
 
     private static void describe(List<String> lines, PlayerId seat, PlanSeat.Chosen chosen) {
-        lines.add("  plan " + seat.leader() + " [" + chosen.source() + ", " + chosen.waited().toMillis() + " ms] " + chosen.plan().goal());
+        lines.add("  plan " + seat.leader() + " [" + chosen.source() + (chosen.why().isEmpty() ? "" : " (" + chosen.why() + ")") + ", " + chosen.waited().toMillis() + " ms] " + chosen.plan().goal());
         for (RoundPlan.Order o : chosen.plan().orders()) {
             lines.add("     " + o.type() + "@" + o.planet() + " " + o.purpose() + " "
                     + o.moves().stream().map(m -> m.count() + " " + m.unit() + " " + m.from() + "/" + m.fromArea() + ">" + m.toArea()).toList()

@@ -16,10 +16,12 @@ import ai.strategist.Recording;
 import ai.strategist.TokenMeter;
 import ai.strategist.plan.Scheduler;
 import ai.strategist.fixtures.Reports;
+import ai.strategist.client.HttpStrategistClient;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -83,13 +85,16 @@ class StrategistServerTest {
         assertEquals(decoded, Json.read(latest.body(), Plan.class));
         assertEquals(404, get("v1/plans/latest?seat=player2").statusCode());
 
-        // A situation the recording answers with a refusal: the long-poll ends with 204, tokens are metered.
+        // A situation the recording answers with a refusal: the long-poll says so, tokens are metered.
         SituationReport refused = Reports.report("player1", 43, CallKind.REPAIR).withPriority(Priority.URGENT, 8000);
         assertEquals(202, post("v1/situations", Json.write(refused)).statusCode());
-        assertEquals(204, get("v1/plans/wait?seat=player1&seq=43&callKind=repair&timeoutMs=2000").statusCode());
-        // Never posted: 204 at the timeout.
+        HttpResponse<String> none = get("v1/plans/wait?seat=player1&seq=43&callKind=repair&timeoutMs=2000");
+        assertEquals(404, none.statusCode());
+        assertEquals("{\"reason\":\"refusal\"}", none.body());
+        assertEquals("refusal", new HttpStrategistClient(server.uri()).ask(refused, Duration.ofSeconds(2)).why());
+        // Never posted: an answer all the same.
         long t0 = System.nanoTime();
-        assertEquals(204, get("v1/plans/wait?seat=player1&seq=99&callKind=deep&timeoutMs=50").statusCode());
+        assertEquals(404, get("v1/plans/wait?seat=player1&seq=99&callKind=deep&timeoutMs=50").statusCode());
         assertTrue(System.nanoTime() - t0 < 2_000_000_000L);
 
         assertEquals(200, get("healthz").statusCode());

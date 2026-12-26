@@ -1285,7 +1285,7 @@ when they are ready. By default neither call blocks a game decision; when the su
 |---|---|---|---|
 | `POST /v1/situations` | brain → strategist | `SituationReport{seat, seq, callKind: draft \| deep \| stance \| reflection, phase, board (rendered text), panels, hand, eventCardsHeld, beliefs, candidates[], profile, lastPlan, deviations[], budget, priority: background \| urgent, deadlineMs, delta (what changed since lastPlan, for urgent reports)}` | `202 Accepted`; idempotent on `(seat, seq, callKind)`; a newer situation for the same seat and kind cancels an older in-flight one; an `urgent` report pre-empts `background` work for that seat |
 | `POST /v1/plans` | strategist → brain | `Plan{seat, basedOnSeq, callKind, assumptions, plan (the §5.6 schema), usage, providerRequestId}` | the brain validates against the current view and stores it in the plan cache; `409` if the seat is unknown |
-| `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | brain → strategist | — | long-poll for one specific plan; returns it as soon as it exists or `204` at the timeout — the blocking primitive of §5.11 |
+| `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | brain → strategist | — | long-poll for one specific plan; returns it as soon as it exists or `404` with the reason there is none — the blocking primitive of §5.11 |
 | `GET /v1/plans/latest?seat=` | brain → strategist (fallback) | — | for a brain that restarted and lost its cache |
 | `GET /healthz`, `GET /metrics` | both | — | liveness and Prometheus metrics |
 

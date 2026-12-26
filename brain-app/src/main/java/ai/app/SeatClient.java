@@ -27,10 +27,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.UnaryOperator;
 
 /**
  * The seat client (docs/architecture.md §5.2): the only part that speaks to the server, and
@@ -42,6 +44,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * first offered command so the game keeps moving.
  */
 public final class SeatClient implements AutoCloseable {
+
+    /** How long the stream may trail behind a view before what it owes is given up. */
+    private static final Duration STREAM_LAG = Duration.ofSeconds(15);
 
     /** How a run ended. */
     public record Outcome(String phase, int commands, int rejections, long lastSeq) {
@@ -63,6 +68,8 @@ public final class SeatClient implements AutoCloseable {
     private Thread streamThread;
     private SeatMemory memory;
     private long appliedSeq = -1;
+    /** Events that arrived before one that comes ahead of them. */
+    private final TreeMap<Long, WireCodec.EventEnvelope> early = new TreeMap<>();
     private int preparedRound;
     private int commands;
     private int rejections;
@@ -115,6 +122,17 @@ public final class SeatClient implements AutoCloseable {
 
     /** Plays until the game is over (or the client is closed). */
     public Outcome run() throws IOException, InterruptedException {
+        try {
+            return play();
+        } catch (IOException e) {
+            if (closed.get()) {
+                return new Outcome("CLOSED", commands, rejections, appliedSeq); // closing cut the request short
+            }
+            throw e;
+        }
+    }
+
+    private Outcome play() throws IOException, InterruptedException {
         while (!closed.get()) {
             drainEvents();
             String phase = getJson("api/status", false).get("phase").textValue();
@@ -126,11 +144,12 @@ public final class SeatClient implements AutoCloseable {
                 prepare();
                 WireCodec.EventEnvelope woke = events.poll(pollInterval.toMillis(), TimeUnit.MILLISECONDS);
                 if (woke != null) {
-                    apply(woke);
+                    receive(woke);
                 }
                 continue;
             }
             WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
+            catchUp(snapshot.seq());
             SeatInput input = new SeatInput(snapshot.view(), legal, snapshot.seq());
             long t0 = System.nanoTime();
             Decision decision = bot.decide(input, memory);
@@ -148,6 +167,7 @@ public final class SeatClient implements AutoCloseable {
             return;
         }
         WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
+        catchUp(snapshot.seq());
         var stack = snapshot.view().state().flow().stack();
         if (!stack.isEmpty() && stack.get(0) instanceof Frame.PlanningFrame) {
             preparedRound = memory.round();
@@ -156,9 +176,8 @@ public final class SeatClient implements AutoCloseable {
     }
 
     private void submit(Decision decision, List<Command> legal) throws IOException, InterruptedException {
-        Optional<Rejection> rejection = post(decision.command());
+        Optional<Rejection> rejection = post(decision.command(), m -> m.afterDecision(decision));
         if (rejection.isEmpty()) {
-            memory = memory.afterDecision(decision);
             commands++;
             consecutiveRejections = 0;
             return;
@@ -170,14 +189,18 @@ public final class SeatClient implements AutoCloseable {
             throw new IllegalStateException("the server refused four commands in a row; last: " + rejection.get());
         }
         Command safe = legal.get(0);
-        if (!safe.equals(decision.command()) && post(safe).isEmpty()) {
-            memory = memory.afterCommand(safe);
+        if (!safe.equals(decision.command()) && post(safe, m -> m.afterCommand(safe)).isEmpty()) {
             commands++;
         }
     }
 
-    /** {@code POST /api/commands}: empty on success (events applied), the rejection on {@code 422}. */
-    private Optional<Rejection> post(Command command) throws IOException, InterruptedException {
+    /**
+     * {@code POST /api/commands}: empty on success, the rejection on {@code 422}. On success the
+     * memory takes in the command before the events it caused, the order {@link SeatMemory} is
+     * written for: a reveal's event read first would pass for somebody else's doing, and the
+     * command would then take the next order off the same stack.
+     */
+    private Optional<Rejection> post(Command command, UnaryOperator<SeatMemory> remember) throws IOException, InterruptedException {
         String body = WireCodec.encodeCommand(command).toString();
         for (int attempt = 0; ; attempt++) {
             HttpRequest request = HttpRequest.newBuilder(base.resolve("api/commands"))
@@ -190,9 +213,14 @@ public final class SeatClient implements AutoCloseable {
             switch (response.statusCode()) {
                 case 200 -> {
                     JsonNode envelope = WireCodec.mapper().readTree(response.body());
+                    memory = remember.apply(memory);
+                    long last = appliedSeq;
                     for (JsonNode e : envelope.get("events")) {
-                        apply(WireCodec.decodeEventEnvelope(e));
+                        WireCodec.EventEnvelope event = WireCodec.decodeEventEnvelope(e);
+                        receive(event);
+                        last = Math.max(last, event.seq());
                     }
+                    catchUp(last);
                     return Optional.empty();
                 }
                 case 422 -> {
@@ -222,18 +250,43 @@ public final class SeatClient implements AutoCloseable {
     private void drainEvents() {
         List<WireCodec.EventEnvelope> batch = new ArrayList<>();
         events.drainTo(batch);
-        for (WireCodec.EventEnvelope e : batch) {
-            apply(e);
+        batch.forEach(this::receive);
+    }
+
+    /** Takes an event from the stream or a command response and applies every event that is next in line. */
+    private void receive(WireCodec.EventEnvelope envelope) {
+        if (envelope.seq() > appliedSeq) {
+            early.put(envelope.seq(), envelope);
+        }
+        while (!early.isEmpty() && early.firstKey() == appliedSeq + 1) {
+            applyNext();
         }
     }
 
-    private void apply(WireCodec.EventEnvelope envelope) {
-        if (envelope.seq() >= 0 && envelope.seq() <= appliedSeq) {
-            return; // seen already, via the stream or the command response
-        }
-        memory = memory.afterEvent(envelope.event());
-        if (envelope.seq() >= 0) {
-            appliedSeq = envelope.seq();
+    private void applyNext() {
+        WireCodec.EventEnvelope next = early.pollFirstEntry().getValue();
+        memory = memory.afterEvent(next.event());
+        appliedSeq = next.seq();
+    }
+
+    /**
+     * Brings the memory up to {@code seq}. The view and a command's response can be ahead of the
+     * stream; deciding on one with a memory that lags, or skipping what the stream still owes,
+     * loses a round's start and with it the round's plan.
+     */
+    private void catchUp(long seq) throws InterruptedException {
+        long deadline = System.nanoTime() + STREAM_LAG.toNanos();
+        while (appliedSeq < seq) {
+            WireCodec.EventEnvelope next = events.poll(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            if (next != null) {
+                receive(next);
+            } else if (!early.isEmpty() && early.firstKey() <= seq) {
+                System.err.println("events " + (appliedSeq + 1) + " to " + (early.firstKey() - 1) + " never arrived");
+                applyNext();
+            } else {
+                System.err.println("events " + (appliedSeq + 1) + " to " + seq + " never arrived");
+                appliedSeq = seq;
+            }
         }
     }
 
@@ -354,6 +407,7 @@ public final class SeatClient implements AutoCloseable {
         if (streamThread != null) {
             streamThread.interrupt();
         }
+        http.shutdownNow();
     }
 
     /** A view the health endpoint can report. */

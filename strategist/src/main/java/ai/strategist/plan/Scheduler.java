@@ -196,7 +196,7 @@ public final class Scheduler implements AutoCloseable {
             } else if (response instanceof PlanResponse.NoPlan n) {
                 noPlan++;
                 noPlanReasons.merge(n.reason().split(":")[0].trim(), 1L, Long::sum);
-                answered.put(key, "no plan: " + n.reason());
+                answered.put(key, n.reason());
             }
             lock.notifyAll();
         }
@@ -237,6 +237,12 @@ public final class Scheduler implements AutoCloseable {
         synchronized (lock) {
             return Optional.ofNullable(answered.get(key));
         }
+    }
+
+    /** Why {@link #await} came back without a plan, in words a player can be shown. */
+    public String whyNoPlan(String seat, long seq, CallKind kind) {
+        String key = seat + "#" + seq + "#" + kind.wire();
+        return outcomeOf(key).orElse(inFlight(key) ? "no answer in time" : "never asked");
     }
 
     public boolean inFlight(String key) {

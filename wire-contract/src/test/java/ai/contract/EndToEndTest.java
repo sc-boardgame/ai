@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.app.Pacing;
 import ai.app.SeatClient;
+import ai.brain.board.Board;
 import ai.brain.journal.InMemoryJournal;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.reflex.ReflexBot;
@@ -16,15 +17,21 @@ import ai.playbook.PlaybookOrderPlanner;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.seat.PlanSeat;
 import engine.catalog.CatalogFixtures;
+import engine.command.Command;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import scboardgame.server.ServerMain;
 import scboardgame.server.bootstrap.GameConfig;
@@ -37,6 +44,21 @@ import scboardgame.server.persistence.PersistenceConfig;
  */
 class EndToEndTest {
 
+    /** Stopped together at the end: a stopped server's open streams go on failing, loudly, for as long as the JVM runs. */
+    private static final List<ServerMain.Running> SERVERS = new CopyOnWriteArrayList<>();
+
+    @AfterAll
+    static void stopServers() {
+        SERVERS.forEach(ServerMain.Running::stop);
+    }
+
+    private static ServerMain.Running start(long seed, Map<String, String> env) {
+        ServerMain.Running running = ServerMain.start(0, seed, 64, PersistenceConfig.fromMap(Map.of()),
+                GameConfig.fromMap(env), new BugReportConfig(Optional.empty()));
+        SERVERS.add(running);
+        return running;
+    }
+
     @Test
     void twoBotSeatsPlayAWholeGameOverHttp() throws Exception {
         Map<String, String> env = Map.of(
@@ -44,8 +66,7 @@ class EndToEndTest {
                 GameConfig.RULESET, "{\"broodWar\":false,\"variants\":[]}",
                 GameConfig.SEED, "4242",
                 GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
-        ServerMain.Running running = ServerMain.start(0, 4242, 64, PersistenceConfig.fromMap(Map.of()),
-                GameConfig.fromMap(env), new BugReportConfig(Optional.empty()));
+        ServerMain.Running running = start(4242, env);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
@@ -69,7 +90,6 @@ class EndToEndTest {
             c2.close();
         } finally {
             pool.shutdownNow();
-            running.stop();
         }
     }
 
@@ -87,8 +107,7 @@ class EndToEndTest {
                 GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[]}",
                 GameConfig.SEED, "91010",
                 GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
-        ServerMain.Running running = ServerMain.start(0, 91010, 64, PersistenceConfig.fromMap(Map.of()),
-                GameConfig.fromMap(env), new BugReportConfig(Optional.empty()));
+        ServerMain.Running running = start(91010, env);
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
@@ -103,18 +122,66 @@ class EndToEndTest {
             assertEquals(0, f1.get(300, java.util.concurrent.TimeUnit.SECONDS).rejections());
             assertEquals(0, f2.get(300, java.util.concurrent.TimeUnit.SECONDS).rejections());
             assertTrue(p1.early.get() > 0 && p2.early.get() > 0, "planned early: " + p1.early + " and " + p2.early);
+            assertEquals(List.of(), p1.lapses);
+            assertEquals(List.of(), p2.lapses);
             c1.close();
             c2.close();
         } finally {
             pool.shutdownNow();
-            running.stop();
         }
     }
 
-    /** The AI seat, counting the rounds it was asked to plan before its turn. */
+    /**
+     * The opening of a game a player lost interest in: the AI's Mobilize and Build on Hydrax both
+     * went for an Event card, because the seat had lost track of its orders. Two units and a base
+     * belong there after the first round.
+     */
+    @Test
+    void theOpeningOfALoggedGameIsPlayedAsPlanned() throws Exception {
+        PlayerId ai = new PlayerId("player2");
+        Map<String, String> env = Map.of(
+                GameConfig.PLAYERS, "player1,player2",
+                GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[]}",
+                GameConfig.SEED, Long.toString(LoggedOpening.SEED),
+                GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
+        ServerMain.Running running = start(LoggedOpening.SEED, env);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
+            Planner person = new Planner("player1");
+            Planner planner = new Planner("player2");
+            LoggedOpening scripted = LoggedOpening.person(person);
+            LoggedOpening setup = LoggedOpening.ai(planner);
+            SeatClient c1 = new SeatClient(base, "tokA", scripted, new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
+            SeatClient c2 = new SeatClient(base, "tokB", setup, new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
+            c1.bootstrap();
+            c2.bootstrap();
+            Future<SeatClient.Outcome> f1 = pool.submit(c1::run);
+            Future<SeatClient.Outcome> f2 = pool.submit(c2::run);
+            SeatInput second = planner.secondRound.get(180, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(0, scripted.left() + setup.left(), "the logged moves were all played");
+            Board board = new Board(second.view(), CatalogFixtures.m1Stub());
+            PlanetId hydrax = new PlanetId("hydrax");
+            assertTrue(board.basesOf(ai).stream().anyMatch(b -> b.planet().equals(hydrax)), "a base on Hydrax");
+            assertTrue(board.unitsOf(ai, hydrax).size() >= 2, "both units on Hydrax");
+            assertEquals(List.of(), planner.wasted, "orders given up for an Event card");
+            assertEquals(List.of(), planner.lapses);
+            c1.close();
+            c2.close();
+            f1.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            f2.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** The AI seat, watched: how often it plans before its turn, and whether it knows the round and its own orders. */
     private static final class Planner implements Bot {
         private final PlanSeat seat;
         private final AtomicInteger early = new AtomicInteger();
+        private final List<String> lapses = new CopyOnWriteArrayList<>();
+        private final List<Command> wasted = new CopyOnWriteArrayList<>();
+        private final CompletableFuture<SeatInput> secondRound = new CompletableFuture<>();
 
         private Planner(String id) {
             seat = new PlanSeat(new PlayerId(id), CatalogFixtures.m1Stub(), 1, StrategistClient.NONE, id, Duration.ofSeconds(45));
@@ -127,11 +194,29 @@ class EndToEndTest {
 
         @Override
         public Decision decide(SeatInput input, SeatMemory memory) {
-            return seat.decide(input, memory);
+            check(input, memory);
+            Decision decision = seat.decide(input, memory);
+            if (memory.round() == 1 && decision.command() instanceof Command.TakeEventCardOption) {
+                wasted.add(decision.command());
+            }
+            return decision;
+        }
+
+        private void check(SeatInput input, SeatMemory memory) {
+            input.view().state().orderStacks().forEach((planet, stack) -> {
+                long there = stack.stream().filter(o -> o.owner().equals(seat())).count();
+                if (there != memory.ownOrdersOn(planet).size()) {
+                    lapses.add("round " + memory.round() + ": " + there + " orders on " + planet.name() + ", remembers " + memory.ownOrdersOn(planet));
+                }
+            });
+            if (memory.round() == 2) {
+                secondRound.complete(input);
+            }
         }
 
         @Override
         public void prepare(SeatInput input, SeatMemory memory) {
+            check(input, memory);
             early.incrementAndGet();
             seat.prepare(input, memory);
         }

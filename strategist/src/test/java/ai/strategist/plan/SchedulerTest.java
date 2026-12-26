@@ -147,7 +147,7 @@ class SchedulerTest {
         scheduler.submit(r);
         strategist.last().future().complete(PlanResponse.NoPlan.of("refusal"));
         assertTrue(scheduler.await("player1", 10, CallKind.DEEP, Duration.ofSeconds(1)).isEmpty());
-        assertEquals(Optional.of("no plan: refusal"), scheduler.outcomeOf(r.key()));
+        assertEquals(Optional.of("refusal"), scheduler.outcomeOf(r.key()));
         assertEquals(Map1.of("refusal", 1L), scheduler.stats().noPlanReasons());
         // A plan naming an unknown planet is refused at the scheduler even if an adapter let it through.
         SituationReport draft = report(11, CallKind.REPAIR, Priority.BACKGROUND);

@@ -14,4 +14,5 @@ dependencies {
     testImplementation(project(":brain-app"))
     testImplementation(project(":playbook"))
     testImplementation(project(":strategist"))
+    testImplementation(project(":tactician"))
 }

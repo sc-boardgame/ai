@@ -47,8 +47,15 @@ import java.util.stream.Collectors;
  */
 public final class PlanSeat implements Bot {
 
-    /** What a round is played from and how it came about; {@code drafts} are the plans written by rule, best first. */
-    public record Chosen(int round, RoundPlan plan, String source, List<String> problems, Duration waited, List<PlanDrafts.Tried> drafts) {
+    /**
+     * What a round is played from and how it came about. {@code why} says why the strategist's plan
+     * is not the one, and is empty when it is; {@code drafts} are the plans written by rule, best first.
+     */
+    public record Chosen(int round, RoundPlan plan, String source, String why, List<String> problems, Duration waited,
+                         List<PlanDrafts.Tried> drafts) {
+        public boolean byStrategist() {
+            return why.isEmpty();
+        }
     }
 
     private static final int SHOWN_DRAFTS = 3;
@@ -135,14 +142,15 @@ public final class PlanSeat implements Bot {
         Set<String> lost = new TreeSet<>(bases);
         lost.removeAll(now);
         bases = now;
-        Optional<Plan> answer = ask(input, memory, CallKind.DEEP, shown, lastRound(lost, memory), start);
+        StrategistClient.Answer first = ask(input, memory, CallKind.DEEP, shown, lastRound(lost, memory), start);
+        Optional<Plan> answer = first.plan();
         List<String> problems = answer.map(a -> problems(a.plan(), input, memory)).orElse(List.of());
         String source = "strategist";
         if (answer.isPresent() && !problems.isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
             lastPlan = answer;
             Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, shown,
                     "Your plan for this round (above) was played out in the engine against opponents who do nothing, and it "
-                            + "does not work. Fix exactly this:\n- " + String.join("\n- ", problems), start);
+                            + "does not work. Fix exactly this:\n- " + String.join("\n- ", problems), start).plan();
             if (repaired.isPresent()) {
                 List<String> left = problems(repaired.get().plan(), input, memory);
                 if (left.size() < problems.size()) {
@@ -153,17 +161,19 @@ public final class PlanSeat implements Bot {
             }
         }
         boolean draftWorks = draft.map(d -> d.problems().isEmpty()).orElse(false);
+        String why = "";
         RoundPlan plan;
         if (answer.isPresent() && (problems.isEmpty() || !draftWorks)) {
             plan = answer.get().plan();
         } else {
-            source = answer.isPresent() ? "draft, the strategist's plan does not work" : "draft";
+            source = "draft";
+            why = answer.isPresent() ? "its plan does not work: " + String.join("; ", problems) : first.why();
             plan = draft.map(PlanDrafts.Tried::plan).orElse(RoundPlan.empty());
         }
         lastPlan = Optional.of(new Plan(seat.leader(), input.seq(), CallKind.DEEP,
                 answer.map(Plan::assumptions).orElseGet(() -> report(input, memory, CallKind.DEEP, List.of(), "", 0).assumptions()),
                 plan, answer.map(Plan::usage).orElse(ai.api.Usage.NONE), ""));
-        history.add(new Chosen(memory.round(), plan, source, problems, Duration.ofNanos(System.nanoTime() - start), drafts));
+        history.add(new Chosen(memory.round(), plan, source, why, problems, Duration.ofNanos(System.nanoTime() - start), drafts));
         return plan;
     }
 
@@ -171,17 +181,13 @@ public final class PlanSeat implements Bot {
         return trial.rehearse(plan, input, memory).problems();
     }
 
-    private Optional<Plan> ask(SeatInput input, SeatMemory memory, CallKind kind, List<SituationReport.Candidate> shown,
+    private StrategistClient.Answer ask(SeatInput input, SeatMemory memory, CallKind kind, List<SituationReport.Candidate> shown,
                                String delta, long start) {
         Duration left = patience.minusNanos(System.nanoTime() - start);
         if (left.isNegative() || left.isZero()) {
-            return Optional.empty();
+            return StrategistClient.Answer.none("no time left to ask");
         }
-        if (!client.submit(report(input, memory, kind, shown, delta, left.toMillis()))) {
-            return Optional.empty();
-        }
-        left = patience.minusNanos(System.nanoTime() - start);
-        return left.isNegative() ? Optional.empty() : client.await(seat.leader(), input.seq(), kind, left);
+        return client.ask(report(input, memory, kind, shown, delta, left.toMillis()), left);
     }
 
     private SituationReport report(SeatInput input, SeatMemory memory, CallKind kind, List<SituationReport.Candidate> shown,

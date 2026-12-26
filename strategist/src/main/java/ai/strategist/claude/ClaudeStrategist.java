@@ -62,7 +62,7 @@ public final class ClaudeStrategist implements Strategist, AutoCloseable {
         try {
             result = transport.send(wire);
         } catch (ClaudeTransport.ProviderException e) {
-            return PlanResponse.NoPlan.of("provider error" + (e.status() > 0 ? " " + e.status() : "") + ": " + e.getMessage());
+            return PlanResponse.NoPlan.of((e.status() > 0 ? "the Claude API refused (" + e.status() + "): " : "the Claude API could not be reached: ") + e.getMessage());
         } catch (RuntimeException e) {
             return PlanResponse.NoPlan.of("provider failure: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }

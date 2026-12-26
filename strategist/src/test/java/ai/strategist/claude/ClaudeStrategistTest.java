@@ -121,7 +121,7 @@ class ClaudeStrategistTest {
         t.failure = new ClaudeTransport.ProviderException("overloaded_error: try later", 529);
         PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.REPAIR));
         PlanResponse.NoPlan n = assertInstanceOf(PlanResponse.NoPlan.class, r);
-        assertTrue(n.reason().startsWith("provider error 529"), n.reason());
+        assertTrue(n.reason().startsWith("the Claude API refused (529)"), n.reason());
         assertEquals(Usage.NONE, n.usage());
     }
 
