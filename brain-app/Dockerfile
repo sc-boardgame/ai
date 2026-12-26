@@ -21,9 +21,8 @@ WORKDIR /workspace
 # **Every module `brain-app` reaches, directly or not.** It pulls in `strategist` for the seat
 # itself and `api` through `playbook`, which
 # re-exports it — `api(project(":api"))`, so `RoundPlan` is on playbook's own
-# compile classpath. A module missing from this list still *configures*, because
-# settings.gradle.kts includes it either way; it fails later, at `installDist`, as "package
-# RoundPlan does not exist", which reads like a source error rather than a missing COPY.
+# compile classpath. `strategist-app` isn't one of them, but settings.gradle.kts includes it and
+# Gradle 9 refuses to configure a project whose directory doesn't exist.
 COPY ai/gradlew                     ai/gradlew
 COPY ai/gradle                      ai/gradle
 COPY ai/settings.gradle.kts         ai/build.gradle.kts   ai/gradle.properties   ai/
@@ -32,6 +31,7 @@ COPY ai/brain/build.gradle.kts      ai/brain/build.gradle.kts
 COPY ai/playbook/build.gradle.kts   ai/playbook/build.gradle.kts
 COPY ai/tactician/build.gradle.kts  ai/tactician/build.gradle.kts
 COPY ai/strategist/build.gradle.kts ai/strategist/build.gradle.kts
+COPY ai/strategist-app/build.gradle.kts ai/strategist-app/build.gradle.kts
 COPY ai/sim/build.gradle.kts        ai/sim/build.gradle.kts
 COPY ai/brain-app/build.gradle.kts  ai/brain-app/build.gradle.kts
 COPY rulesEngine/gradlew             rulesEngine/gradlew
