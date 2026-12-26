@@ -5,8 +5,8 @@
 # The owner of a running game can hand seat 3 to a bot without touching seat 2's pod or the game
 # server, and two seats of one game may run two different `ai` releases.
 #
-# Defaults target the COPJO single-node OpenShift cluster (api.example.com): Harbor at
-# registry.example.com, `restricted-v2` SCC (arbitrary UID), OpenShift's CoreDNS. Everything
+# Defaults target a single-node OpenShift cluster with the
+# `restricted-v2` SCC (arbitrary UID), OpenShift's CoreDNS. Everything
 # cluster-specific is a value, so the same chart renders on vanilla Kubernetes.
 #
 # THE MANAGER SETS THESE PROGRAMMATICALLY. It builds `spec.sources[0].helm.valuesObject` on an
