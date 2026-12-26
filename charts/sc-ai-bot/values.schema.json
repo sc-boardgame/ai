@@ -11,7 +11,7 @@
 
     "seat": {
       "type": "object",
-      "required": ["gameId", "player", "tier", "profile"],
+      "required": ["gameId", "player"],
       "additionalProperties": false,
       "properties": {
         "gameId": {
@@ -24,22 +24,14 @@
           "pattern": "^[a-zA-Z0-9_-]{1,32}$",
           "description": "The engine PlayerId, e.g. player2. Also the key the seat's token is stored under."
         },
-        "tier": {
-          "enum": ["easy", "medium", "hard", "commander"],
-          "description": "SC_TIER. Only `hard` runs the strategist sidecar — see the usesStrategist helper."
-        },
-        "profile": {
-          "type": "string",
-          "pattern": "^(random|[A-Z][A-Z_]*:[A-Z][A-Z_]*)$",
-          "description": "SC_PROFILE: `random`, or a pinned DOCTRINE:TEMPERAMENT the brain's valueOf accepts."
-        },
+        "tier": { "type": "string", "description": "Ignored: there is one AI. Accepted because older managers still send it." },
+        "profile": { "type": "string", "description": "Ignored, as `tier` is." },
         "seed": {
           "type": "string",
           "pattern": "^(|-?[0-9]{1,19})$",
           "description": "int64 as a string, or empty. A number here would lose precision through Argo CD's valuesObject."
         },
-        "pacing": { "enum": ["off", "brisk", "normal"] },
-        "thinking": { "enum": ["", "fast", "normal", "deliberate"] }
+        "pacing": { "enum": ["off", "brisk", "normal"] }
       }
     },
 
@@ -132,13 +124,13 @@
         "models": {
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 },
-          "propertyNames": { "enum": ["deep", "draft", "stance", "reflection"] },
+          "propertyNames": { "enum": ["deep", "repair"] },
           "description": "SC_MODEL_<KIND> overrides, by the strategist's own call kinds."
         },
         "effort": {
           "type": "object",
           "additionalProperties": { "enum": ["none", "low", "medium", "high"] },
-          "propertyNames": { "enum": ["deep", "draft", "stance", "reflection"] },
+          "propertyNames": { "enum": ["deep", "repair"] },
           "description": "SC_EFFORT_<KIND> overrides — the API's output_config.effort. Checked here as well as in the container, because the container's check costs a CrashLoopBackOff to read."
         },
         "llm": {
@@ -148,7 +140,7 @@
           "properties": {
             "existingSecret": {
               "type": "string",
-              "description": "The Secret holding the provider key. Required for a hard seat in claude mode — the template says so with a message."
+              "description": "The Secret holding the provider key. Empty in claude mode means no strategist."
             },
             "apiKeyKey": { "type": "string", "minLength": 1 },
             "apiKey": {

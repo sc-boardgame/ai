@@ -9,8 +9,6 @@ import java.util.Optional;
  * candidates — so no engine type crosses the boundary and the container is testable with recorded
  * reports. {@code universe} lists the ids a plan may reference; {@link PlanValidator} rejects a plan
  * naming anything else. {@code assumptions} is what a plan computed from this report assumes.
- * {@code memo} is the strategist's own reflection on the round before (a {@code reflection} call's
- * notes), handed back so the next plan can read it; empty until one has been written.
  */
 public record SituationReport(
         String gameId,
@@ -30,8 +28,6 @@ public record SituationReport(
         List<Candidate> candidates,
         ProfileSummary profile,
         Optional<Plan> lastPlan,
-        String memo,
-        List<Deviation> deviations,
         Budget budget,
         String delta,
         Universe universe,
@@ -41,9 +37,7 @@ public record SituationReport(
         hand = List.copyOf(hand);
         eventCardsHeld = List.copyOf(eventCardsHeld);
         candidates = List.copyOf(candidates);
-        deviations = List.copyOf(deviations);
         delta = delta == null ? "" : delta;
-        memo = memo == null ? "" : memo;
     }
 
     /** One card in our hand, with its printed text from the catalog. */
@@ -61,11 +55,6 @@ public record SituationReport(
     public record ProfileSummary(String doctrine, String temperament, String persona) {
     }
 
-    /** How the lower layers departed from the last plan (docs/architecture.md §5.6 "Contract"). */
-    public record Deviation(Kind kind, String intent, String reason) {
-        public enum Kind { ILLEGAL, DOMINATED, ABORTED }
-    }
-
     /** The per-game token budget and what is spent (docs/architecture.md §5.6.1). */
     public record Budget(long tokenCap, long tokensUsed) {
     }
@@ -75,10 +64,9 @@ public record SituationReport(
     }
 
     /** The ids a plan may reference, and where in the round we are. */
-    public record Universe(List<PlanetInfo> planets, List<String> plays, List<String> players, int round, int cycle) {
+    public record Universe(List<PlanetInfo> planets, List<String> players, int round, int cycle) {
         public Universe {
             planets = List.copyOf(planets);
-            plays = List.copyOf(plays);
             players = List.copyOf(players);
         }
 
@@ -94,13 +82,7 @@ public record SituationReport(
 
     public SituationReport withPriority(Priority p, long deadline) {
         return new SituationReport(gameId, seat, seq, callKind, p, deadline, faction, broodWar, phase, board, panels,
-                hand, eventCardsHeld, beliefs, candidates, profile, lastPlan, memo, deviations, budget, delta, universe,
-                assumptions);
-    }
-
-    public SituationReport withCallKind(CallKind kind) {
-        return new SituationReport(gameId, seat, seq, kind, priority, deadlineMs, faction, broodWar, phase, board, panels,
-                hand, eventCardsHeld, beliefs, candidates, profile, lastPlan, memo, deviations, budget, delta, universe,
+                hand, eventCardsHeld, beliefs, candidates, profile, lastPlan, budget, delta, universe,
                 assumptions);
     }
 }

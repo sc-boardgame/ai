@@ -14,7 +14,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player3"
-    sc-boardgame.io/tier: "medium"
 spec:
   podSelector:
     matchLabels:
@@ -63,7 +62,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player3"
-    sc-boardgame.io/tier: "medium"
 # A bot never calls the Kubernetes API, so its pods get no token to lose.
 automountServiceAccountToken: false
 ---
@@ -82,7 +80,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player3"
-    sc-boardgame.io/tier: "medium"
 spec:
   # Nothing routes gameplay traffic TO a bot — it dials the game server, never the other way
   # round. This Service exists so `/metrics` and `/healthz` have a stable name to scrape.
@@ -113,7 +110,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player3"
-    sc-boardgame.io/tier: "medium"
 spec:
   # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
   # would submit commands the first did not expect and each would see the other's as its own.
@@ -138,7 +134,6 @@ spec:
         sc-boardgame.io/component: ai-player
         sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
         sc-boardgame.io/seat: "player3"
-        sc-boardgame.io/tier: "medium"
     spec:
       imagePullSecrets:
         - name: registry-pull
@@ -172,10 +167,6 @@ spec:
               value: "player3"
             - name: SC_GAME_ID
               value: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
-            - name: SC_TIER
-              value: "medium"
-            - name: SC_PROFILE
-              value: "random"
             - name: SC_PACING
               value: "brisk"
 

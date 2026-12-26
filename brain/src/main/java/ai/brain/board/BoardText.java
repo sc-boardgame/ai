@@ -34,12 +34,21 @@ public final class BoardText {
                 }
                 out.append("]");
             }
+            out.append("  next to: ").append(String.join(", ", b.adjacent(planet).stream().map(PlanetId::name).sorted().toList()));
             out.append('\n');
             for (int a = 0; a < b.areaCount(planet); a++) {
                 AreaDef def = b.area(planet, a);
                 out.append("  area ").append(a).append(" limit=").append(def.unitLimit());
                 if (def.conquestPoints() > 0) {
                     out.append(" cp=").append(def.conquestPoints());
+                }
+                switch (def.restriction()) {
+                    case FLYING_ONLY -> out.append(" flyers-only");
+                    case GROUND_ONLY -> out.append(" ground-only");
+                    default -> { }
+                }
+                if (def.strategic()) {
+                    out.append(" strategic");
                 }
                 b.resourceOf(planet, a).ifPresent(r -> out.append(' ').append(r.type().name().toLowerCase()).append(r.capacity()));
                 Map<String, Integer> byOwner = new TreeMap<>();

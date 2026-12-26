@@ -1,11 +1,6 @@
 {{- $strategist := eq (include "sc-ai-bot.usesStrategist" .) "true" -}}
 {{- $seat := include "sc-ai-bot.requiredSeat" . -}}
 {{- $tokenSecret := required "tokens.existingSecret is required — the bot reads the SAME per-game Secret the game server does; a pod started without it sits in CreateContainerConfigError" .Values.tokens.existingSecret -}}
-{{- if and $strategist (eq .Values.strategist.mode "claude") -}}
-{{- /* Bound to a variable rather than emitted: `required` RETURNS the value, and a bare call
-       prints it into the manifest ahead of `apiVersion`. */}}
-{{- $_ := required "strategist.llm.existingSecret is required for a hard seat in claude mode — either the per-seat Secret the manager mints from the owner's key or a shared one; set strategist.mode=null for a seat that must run without a provider" .Values.strategist.llm.existingSecret -}}
-{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -79,10 +74,6 @@ spec:
               value: {{ $seat | quote }}
             - name: SC_GAME_ID
               value: {{ required "seat.gameId is required — it ties this pod to its game" .Values.seat.gameId | quote }}
-            - name: SC_TIER
-              value: {{ .Values.seat.tier | quote }}
-            - name: SC_PROFILE
-              value: {{ .Values.seat.profile | quote }}
             {{- with .Values.seat.seed }}
             - name: SC_SEED
               # Quoted through toString for the same reason the game's seed is: an int64 near the
@@ -91,10 +82,6 @@ spec:
             {{- end }}
             - name: SC_PACING
               value: {{ .Values.seat.pacing | quote }}
-            {{- with .Values.seat.thinking }}
-            - name: SC_THINKING
-              value: {{ . | quote }}
-            {{- end }}
 
             # ── the seat's bearer token (minted by the manager, never by this container) ────
             - name: SCBG_SEAT_TOKENS

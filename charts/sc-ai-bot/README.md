@@ -1,7 +1,7 @@
 # `sc-ai-bot` — one AI player
 
 One Helm release is **one AI seat of one game**: a `Deployment` running the `ai-brain` container,
-plus an `ai-strategist` sidecar on the `hard` tier, a `ServiceAccount`, a metrics `Service` and an
+plus an `ai-strategist` sidecar when the seat has a provider key, a `ServiceAccount`, a metrics `Service` and an
 egress `NetworkPolicy`.
 
 The manager installs it as an Argo CD `Application` named `game-<shortId>-bot-<player>`, beside the
@@ -29,12 +29,10 @@ thing to bury inside another release for three concrete reasons:
 |---|---|
 | `seat.gameId` | the game's uuid — the `sc-boardgame.io/game-id` label and `SC_GAME_ID` |
 | `seat.player` | the engine `PlayerId` (`player2`) — the seat played AND the key its token lives under |
-| `seat.tier` | `easy` \| `medium` \| `hard` \| `commander` → `SC_TIER` |
-| `seat.profile` | `random`, or `DOCTRINE:TEMPERAMENT` → `SC_PROFILE` |
 | `seat.seed` | the game's seed, **as a string** → `SC_SEED` |
 | `game.url` | the game server's in-cluster Service → `SC_BASE` |
 | `tokens.existingSecret` | the game's token Secret; the packed `seatTokens` key → `SCBG_SEAT_TOKENS` |
-| `strategist.llm.existingSecret` | the Secret holding `ANTHROPIC_API_KEY`, for a `hard` seat |
+| `strategist.llm.existingSecret` | the Secret holding `ANTHROPIC_API_KEY`; empty means no strategist |
 | `strategist.models` / `.effort` | `SC_MODEL_<KIND>` / `SC_EFFORT_<KIND>`, per call kind |
 | `strategist.tokenCap` | `SC_TOKEN_CAP` — what this seat may spend on planning, whole game |
 | `brain.waitForGameSeconds` | how long a game server that is still starting is given to answer → `SC_WAIT_FOR_GAME` |
@@ -58,17 +56,11 @@ seat is not playing yet — and nothing routes to a bot, so nothing is affected 
 
 Set it to `0` for a deployment that would rather fail fast than wait.
 
-### Only `hard` runs the strategist
+### The strategist follows the key
 
-The sidecar is rendered from the tier and there is no separate switch, because the tier is the
-whole statement: `ai.app.Main` wires `HardTier` — the only code that dials `SC_STRATEGIST_URL` —
-for `hard`, and gives `commander` a plain tactical bot at a larger search budget. A chart that
-started a strategist beside a `commander` seat would pay for a container nothing talks to and
-demand an LLM credential the seat never reads; one with an `enabled: false` knob would let a
-`hard` seat render as a quietly downgraded bot.
-
-A `hard` seat that must run without a provider is `strategist.mode: "null"` — a real mode, not a
-degradation: the strategist answers "no plan" and the seat falls back to its tactical layers.
+There is one AI. With a provider key its strategist sidecar plans each round; without one, or
+whenever a plan does not arrive in time, the seat plays from the plans written by rule.
+`seat.tier` and `seat.profile` are accepted and ignored, because older managers still send them.
 
 ### The provider key is never a value
 
@@ -78,18 +70,11 @@ either; only a Secret **name** belongs here. The manager writes the seat owner's
 `game-<shortId>-bot-<player>-llm` and passes that name — there is no shared, operator-provided
 credential anywhere in the system.
 
-### `models` and `effort` are per call kind, and usually name only `deep`
+### `models` and `effort`
 
-The strategist makes four kinds of call and the ladder puts each on a different model: the round
-plan on Opus at high effort, the quick draft and the battle stance on Sonnet at low, the
-end-of-round memo on Haiku with no effort at all. A seat that names `{ deep: … }` changes the plan
-it acts on and leaves the rest where they are, which is what the manager emits and what somebody
-choosing a cheaper planner in a UI actually means.
-
-A kind that is not named sends no override, so the seat follows the ladder — and keeps following it
-when the ladder moves. An effort the strategist's own enum does not know is rejected here *and* in
-the container; the container's check costs a CrashLoopBackOff to read, which is why the schema has
-one too.
+The strategist makes one call a round, `deep`, and at most one more, `repair`, when the plan does not
+work in the rehearsal. A kind that is not named keeps the strategist's default; the repair uses the
+plan's model unless it is named itself.
 
 ### Why the seat token is one packed key
 
@@ -112,8 +97,8 @@ during a game's first minute.
 the game's own server pods (selected by the `game-id` label its chart sets), DNS on **53 and
 5353** — 5353 is the pod port OpenShift's CoreDNS listens on, and a policy naming only 53 blocks
 every lookup on this cluster — and, for a `claude` strategist seat, 443 to everything outside the
-private ranges. Kubernetes policies select pods rather than containers, so the brain of a hard
-seat shares that last allowance; it holds no credential to use it with, and an easy or medium pod
+private ranges. Kubernetes policies select pods rather than containers, so the brain
+shares that last allowance; it holds no credential to use it with, and a pod without a strategist
 has no route out at all.
 
 ## Testing
@@ -125,6 +110,6 @@ bash charts/sc-ai-bot/tests/render.sh             # regenerate after a template 
 ```
 
 `tests/golden/` is the real guard: it is what catches a dropped `SCBG_SEAT_TOKENS`, a strategist
-that appears for the wrong tier, an `SC_TOKEN_CAP` that renders as `2e+06`, or a bot pod that
-starts carrying labels the *game's* Service would select. `tests/invalid/` holds the three values
+that appears without a key, an `SC_TOKEN_CAP` that renders as `2e+06`, or a bot pod that
+starts carrying labels the *game's* Service would select. `tests/invalid/` holds the values
 files the schema must refuse. Never hand-edit a golden — regenerate it and read the diff.

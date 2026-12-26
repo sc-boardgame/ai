@@ -7,7 +7,6 @@
 seat:
   gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
   player: player2
-  tier: hard
 game:
   url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
 tokens:

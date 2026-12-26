@@ -29,7 +29,7 @@ import java.util.function.Predicate;
  */
 public final class Rollout {
 
-    public record Result(double score, int steps, boolean completed) {
+    public record Result(double score, int steps, boolean completed, GameState end) {
     }
 
     /** Where a playout stops. */
@@ -107,7 +107,9 @@ public final class Rollout {
                     }
                     ReduceResult.Reduced reduced = (ReduceResult.Reduced) result;
                     state = reduced.state();
-                    SeatMemory next = mem.getOrDefault(seat, SeatMemory.fresh(seat)).afterCommand(command);
+                    SeatMemory before = mem.getOrDefault(seat, SeatMemory.fresh(seat));
+                    // afterDecision keeps the plan order a token stands for with the token.
+                    SeatMemory next = command == decision.command() ? before.afterDecision(decision) : before.afterCommand(command);
                     mem.put(seat, next);
                     for (Event e : reduced.events()) {
                         for (Map.Entry<PlayerId, SeatMemory> m : mem.entrySet()) {
@@ -130,7 +132,7 @@ public final class Rollout {
             completed = false;
         }
         double score = evaluator.score(new Board(engine.viewFor(state, me), catalog), me).total();
-        return new Result(score, steps, completed);
+        return new Result(score, steps, completed, state);
     }
 
     /** The evaluator's score of {@code state} for {@code me}, as a rollout would report it at its horizon. */

@@ -1,0 +1,151 @@
+package ai.tactician.round;
+
+import ai.api.RoundPlan;
+import ai.brain.board.Board;
+import ai.brain.eval.Evaluator;
+import ai.brain.profile.PolicyProfile;
+import ai.brain.reflex.ReflexBot;
+import ai.brain.router.Cluster;
+import ai.brain.router.DecisionRouter;
+import ai.brain.seat.Bot;
+import ai.brain.seat.Decision;
+import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
+import ai.playbook.PlaybookOrderPlanner;
+import ai.playbook.PlanExecutor;
+import ai.tactician.Determinizer;
+import ai.tactician.Rollout;
+import engine.EngineImpl;
+import engine.catalog.Catalog;
+import engine.command.Command;
+import engine.state.Base;
+import engine.state.GameState;
+import engine.state.PlanetId;
+import engine.state.PlayerId;
+import engine.state.RouteId;
+import engine.state.Unit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Plays a {@link RoundPlan} to the end of the round in the real engine before a token is placed.
+ * {@link #rehearse} plays it against opponents who do nothing, so whatever goes wrong is the
+ * plan's own fault: orders that cannot do what they are for, purchases that cannot be paid, a base
+ * left without a unit. {@link #score} plays it against opponents who do act.
+ */
+public final class PlanTrial {
+
+    /** {@code problems} is empty for a plan whose every order does what it is for; {@code shortfalls} are lesser misses. */
+    public record Rehearsal(List<String> problems, List<String> shortfalls, GameState end, boolean completed) {
+    }
+
+    private static final int STEP_CAP = 400;
+
+    private final PlayerId seat;
+    private final Catalog catalog;
+    private final long gameSeed;
+    private final Rollout rollout;
+    private final EngineImpl engine;
+
+    public PlanTrial(PlayerId seat, Catalog catalog, long gameSeed, Evaluator evaluator) {
+        this.seat = seat;
+        this.catalog = catalog;
+        this.gameSeed = gameSeed;
+        this.engine = new EngineImpl(catalog);
+        this.rollout = new Rollout(engine, catalog, evaluator);
+    }
+
+    public Rehearsal rehearse(RoundPlan plan, SeatInput input, SeatMemory memory) {
+        GameState start = Determinizer.sample(input.view(), catalog, memory, gameSeed ^ input.seq());
+        PlanFollower me = new PlanFollower(seat, catalog, gameSeed, new PlanExecutor(plan));
+        Rollout.Result r = run(start, memory, me, false, gameSeed);
+        List<String> problems = new ArrayList<>();
+        List<String> shortfalls = new ArrayList<>();
+        for (PlanExecutor.Miss m : me.executor().misses()) {
+            (m.serious() ? problems : shortfalls).add(m.what());
+        }
+        if (r.completed()) {
+            problems.addAll(exposed(new Board(input.view(), catalog), new Board(engine.viewFor(r.end(), seat), catalog)));
+        }
+        return new Rehearsal(problems, shortfalls, r.end(), r.completed());
+    }
+
+    /** Mean evaluator score at the round's end over {@code samples} deals of the hidden information. */
+    public double score(RoundPlan plan, SeatInput input, SeatMemory memory, int samples) {
+        double sum = 0;
+        int n = 0;
+        for (int i = 0; i < samples; i++) {
+            long seed = gameSeed ^ ((input.seq() * 977 + i) * 0x9E3779B97F4A7C15L);
+            GameState start = Determinizer.sample(input.view(), catalog, memory, seed);
+            Rollout.Result r = run(start, memory, new PlanFollower(seat, catalog, gameSeed, new PlanExecutor(plan)), true, seed);
+            if (r.completed()) {
+                sum += r.score();
+                n++;
+            }
+        }
+        return n == 0 ? Double.NEGATIVE_INFINITY : sum / n;
+    }
+
+    private Rollout.Result run(GameState start, SeatMemory memory, Bot me, boolean opponentsAct, long seed) {
+        Map<PlayerId, Bot> bots = new HashMap<>();
+        Map<PlayerId, SeatMemory> memories = new HashMap<>();
+        for (PlayerId p : start.players().keySet()) {
+            Bot reflex = new ReflexBot(p, catalog, PolicyProfile.DEFAULT, seed, new PlaybookOrderPlanner());
+            bots.put(p, p.equals(seat) ? me : opponentsAct ? reflex : new Idle(reflex));
+            memories.put(p, p.equals(seat) ? memory : SeatMemory.fresh(p));
+        }
+        return rollout.play(start, seat, bots, memories, Rollout.Horizon.roundEnd(), STEP_CAP);
+    }
+
+    /** Bases the round leaves without a unit in their area while an enemy could land there. */
+    static List<String> exposed(Board before, Board after) {
+        List<String> out = new ArrayList<>();
+        for (Base base : after.basesOf(after.me())) {
+            if (!after.unitsOf(after.me(), base.planet(), base.areaIndex()).isEmpty()) {
+                continue;
+            }
+            int reach = enemiesInReach(after, base.planet());
+            if (reach > 0) {
+                out.add("the round ends with no unit guarding your base on " + base.planet().name() + "/" + base.areaIndex()
+                        + ", and " + reach + " enemy units can reach it");
+            }
+        }
+        return out;
+    }
+
+    /** Enemy units on {@code planet} or one of their own transports away from it. */
+    public static int enemiesInReach(Board b, PlanetId planet) {
+        int n = b.enemyUnitsOn(planet).size();
+        for (PlayerId o : b.opponents()) {
+            for (RouteId r : b.transportRoutesOf(o, planet)) {
+                for (PlanetId other : b.routePlanets(r)) {
+                    n += other.equals(planet) ? 0 : (int) b.unitsOf(o, other).stream().map(Unit::id).distinct().count();
+                }
+            }
+        }
+        return n;
+    }
+
+    /** Takes its turns without doing anything with them: every order becomes an Event card. */
+    private record Idle(Bot reflex) implements Bot {
+        @Override
+        public PlayerId seat() {
+            return reflex.seat();
+        }
+
+        @Override
+        public Decision decide(SeatInput input, SeatMemory memory) {
+            Cluster cluster = DecisionRouter.classify(input.view(), input.legal()).cluster();
+            if (cluster == Cluster.EXECUTION_EXECUTE_OR_EVENT) {
+                for (Command c : input.legal()) {
+                    if (c instanceof Command.TakeEventCardOption) {
+                        return Decision.of(c, cluster, "idle");
+                    }
+                }
+            }
+            return reflex.decide(input, memory);
+        }
+    }
+}

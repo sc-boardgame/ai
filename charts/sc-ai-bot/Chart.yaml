@@ -2,7 +2,7 @@ apiVersion: v2
 name: sc-ai-bot
 description: >-
   One AI player of a StarCraft board game: a brain container that plays a single seat over the
-  game server's HTTP/SSE API, plus an LLM strategist sidecar on the hard and commander tiers.
+  game server's HTTP/SSE API, plus an LLM strategist sidecar when the seat has a provider key.
   Instantiated once per AI seat by the manager, which passes the seat, the game's Service URL and
   the game's token Secret as values on an Argo CD Application.
 type: application

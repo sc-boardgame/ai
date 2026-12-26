@@ -37,12 +37,11 @@ class StaticPrefixTest {
         assertTrue(p.contains("The End Draws Near: Stage"));
         assertTrue(p.contains("# Strategy guide"));
         assertTrue(p.contains("[RCH-BG-010, EXEC-BG-050]"), "knowledge items cite rule ids");
-        assertTrue(p.contains("## The playbook"));
-        assertTrue(p.contains("- EXPAND_FOUND_BASE:"));
+        assertTrue(p.contains("# How to plan a round"));
         assertTrue(p.contains("# Kerrigan (Zerg)"));
         assertTrue(p.contains("ruthless"));
         assertTrue(p.contains("## Plan schema"));
-        assertTrue(p.contains("\"contingencies\""));
+        assertTrue(p.contains("\"orders\""));
         int tokens = TokenEstimate.of(p);
         assertTrue(tokens >= 8_000 && tokens <= 24_000, "docs/architecture.md §5.6.2 sizes the prefix at 12–18K tokens; got " + tokens);
     }

@@ -24,7 +24,7 @@ import java.util.Map;
  * <ul>
  *   <li>{@code SC_STRATEGIST_MODE} — {@code claude} (default) | {@code recorded} | {@code null}</li>
  *   <li>{@code ANTHROPIC_API_KEY} — the provider credential ({@code claude} mode; the SDK reads it)</li>
- *   <li>{@code SC_MODEL_DEEP}, {@code SC_MODEL_DRAFT}, {@code SC_MODEL_STANCE}, {@code SC_MODEL_REFLECTION} — model id overrides</li>
+ *   <li>{@code SC_MODEL_DEEP}, {@code SC_MODEL_REPAIR} — model id overrides</li>
  *   <li>{@code SC_TOKEN_CAP} — tokens per game before the seat is downgraded to no plans (default 400000; 0 = none)</li>
  *   <li>{@code SC_STRATEGIST_PORT} — the API port (default 8090)</li>
  *   <li>{@code SC_RECORDING} — a JSON-lines file: read in {@code recorded} mode, appended to in the other modes</li>

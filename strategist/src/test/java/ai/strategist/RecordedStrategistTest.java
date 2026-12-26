@@ -36,18 +36,18 @@ class RecordedStrategistTest {
         StringWriter out = new StringWriter();
         RecordingStrategist recorder = new RecordingStrategist(SCRIPTED, out);
         PlanResponse deep = recorder.plan(PlanRequest.of(Reports.report("player1", 42, CallKind.DEEP))).get();
-        PlanResponse draft = recorder.plan(PlanRequest.of(Reports.report("player2", 7, CallKind.DRAFT))).get();
-        PlanResponse failed = recorder.plan(PlanRequest.of(Reports.report("player1", 99, CallKind.DRAFT))).get();
+        PlanResponse draft = recorder.plan(PlanRequest.of(Reports.report("player2", 7, CallKind.REPAIR))).get();
+        PlanResponse failed = recorder.plan(PlanRequest.of(Reports.report("player1", 99, CallKind.REPAIR))).get();
         assertEquals(3, recorder.recordings().size());
 
         RecordedStrategist replay = RecordedStrategist.read(new StringReader(out.toString()));
         assertEquals(3, replay.size());
         assertEquals(deep, replay.plan(PlanRequest.of(Reports.report("player1", 42, CallKind.DEEP))).get());
-        assertEquals(draft, replay.plan(PlanRequest.of(Reports.report("player2", 7, CallKind.DRAFT))).get());
-        assertEquals(failed, replay.plan(PlanRequest.of(Reports.report("player1", 99, CallKind.DRAFT))).get());
+        assertEquals(draft, replay.plan(PlanRequest.of(Reports.report("player2", 7, CallKind.REPAIR))).get());
+        assertEquals(failed, replay.plan(PlanRequest.of(Reports.report("player1", 99, CallKind.REPAIR))).get());
         // Same seat and seq, other call kind: a different key.
         PlanResponse.NoPlan missing = assertInstanceOf(PlanResponse.NoPlan.class,
-                replay.plan(PlanRequest.of(Reports.report("player1", 42, CallKind.DRAFT))).get());
+                replay.plan(PlanRequest.of(Reports.report("player1", 42, CallKind.REPAIR))).get());
         assertEquals("not recorded", missing.reason());
     }
 
@@ -69,7 +69,7 @@ class RecordedStrategistTest {
         assertEquals(150, meter.seat("game-1", "player2").total());
         assertEquals(List.of(1, 1), List.of(meter.calls("game-1", "player1"), meter.calls("game-1", "player2")));
         PlanResponse.NoPlan capped = assertInstanceOf(PlanResponse.NoPlan.class,
-                s.plan(PlanRequest.of(Reports.report("player1", 3, CallKind.DRAFT))).get());
+                s.plan(PlanRequest.of(Reports.report("player1", 3, CallKind.REPAIR))).get());
         assertEquals("token cap reached for game game-1", capped.reason());
         assertEquals(300, meter.total().total(), "a capped call costs nothing");
         assertEquals(false, new TokenMeter(0).exhausted("game-1"), "no cap");

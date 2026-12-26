@@ -12,6 +12,11 @@ public record ClaudeResult(String stopReason, String text, Usage usage, String r
         return stopReason.equals("refusal");
     }
 
+    /** Whether the answer is whole: anything but the ordinary stop can leave a cut or empty text. */
+    public boolean complete() {
+        return stopReason.equals("end_turn");
+    }
+
     public boolean truncated() {
         return stopReason.equals("max_tokens");
     }

@@ -23,7 +23,7 @@ AI players for the digital *StarCraft: The Board Game* — the seat-side counter
 - [`docs/implementation-plan.md`](docs/implementation-plan.md) — the roadmap (A1–A7) with the
   status of every work package.
 - [`docs/fixing-bot-behaviour.md`](docs/fixing-bot-behaviour.md) — **how to work a behaviour bug
-  report** ("the Medium bot did X, which makes no sense"): symptom → decision cluster → code, how
+  report** ("the AI did X, which makes no sense"): symptom → decision cluster → code, how
   to reproduce a decision from a journal or a bug-report issue, what a fix may touch, and what has
   to be proven before it ships.
 - `brain/`, `playbook/`, `tactician/`, `strategist/`, `sim/`, `brain-app/`, `strategist-app/`,
@@ -40,18 +40,18 @@ submits one of the offered commands. Inside, decisions are routed by class. Mech
 (~45 % of a round) go to rule-based *reflex* policies. Tactical clusters — moving units, arranging
 skirmishes, playing Combat cards, buying things — go to a *tactician* that samples the hidden
 information (hands, decks, face-down orders) and evaluates candidate macro-actions by running the
-real `rulesEngine` in-process. Strategic decisions — the four orders of a Planning phase, which
-Event card to play, what to research — take a plan from an optional LLM *strategist* that thinks
-asynchronously on the opponents' time, publishes plans with precomputed contingencies, and never
-emits commands directly; the fast layers wait for it only when a surprise score says the board
-changed enough to be worth it, within a per-round thinking clock. Plans are expressed in named *plays* from a
+real `rulesEngine` in-process. What the round is for is planned
+once, before its first order: an LLM *strategist* writes the round's four orders with their moves and
+purchases, the plan is played through in the engine and sent back once if an order would not do its
+job, and then the fast layers carry it out exactly, without waiting again. With no model, or no
+answer in time, the seat plays the best plan written by rule. Those rules think in named *plays* from a
 playbook — multi-order procedures such as "Build below Mobilize to found a base" with their
 preconditions, stack constraints and execution scripts — which the reflex planner, the tactician and
 the strategist all share. A per-seat *policy profile*
 (doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
-temperature, persona) is chosen or randomized per game and shapes every layer. Every layer is a
-complete player without the layers above it, which is also the difficulty ladder. Deployment is
-one pod per AI seat with two containers — a JVM `brain` and, on the Hard tier, a `strategist` —
+temperature) shapes the rule-based layers; the AI seat plays the default one. Every layer is a
+complete player without the layers above it. Deployment is
+one pod per AI seat with two containers — a JVM `brain` and, with a provider key, a `strategist` —
 rendered by **this repository's own `sc-ai-bot` Helm chart**, one release per seat, created by the
 manager when an owner fills a seat and deleted when they free it or the game ends.
 
@@ -60,13 +60,13 @@ manager when an owner fills a seat and deleted when they free it or the game end
 ```
 api/            the brain <-> strategist contract: SituationReport, Plan, the plan JSON schema, validation
 brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
-playbook/       named plays as data, play grounding, the play-driven and the plan-aware order planners
-tactician/      the determinizer, rollouts on the embedded engine, the tactical (Medium) bot
+playbook/       named plays as data, play grounding, the play-driven order planner, the executor of round plans
+tactician/      the determinizer, rollouts on the embedded engine, the tactical bot, round plans written by rule and their trial
 strategist/     the Strategist port and adapters (Claude, recorded, null), context builder, knowledge base,
-                plan cache, scheduler, contingencies, surprise score, the Hard seat
+                plan cache, scheduler, the AI seat
 strategist-app/ the strategist container: the brain <-> strategist HTTP API, metrics, main, Dockerfile
-sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, the Hard factory
-brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, the Hard tier, Dockerfile
+sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, whole games as text
+brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, Dockerfile
 wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
 charts/         sc-ai-bot: one Helm release per AI seat, published to the registry on every tag
 deploy/         how a bot reaches the cluster: images, releases, prerequisites, quota, operations
@@ -78,7 +78,7 @@ A **tag of this repository is an AI release**: the two images and the `sc-ai-bot
 published together, and the chart version is what the manager's AI-version selector offers. See
 [`deploy/README.md`](deploy/README.md).
 
-Not yet done (see the plan): the strategist's battle-stance call, journals that survive a bot's
+Not yet done (see the plan): journals that survive a bot's
 pod (the post-mortem in `sim` rates a real game from the server's journal and the bot's, which are
 still collected by hand), and running any of the deployment on the cluster — the images, the chart, the manager's AI seats, `/metrics`
 and the wire-manifest gate are built and tested but unproven against a real cluster.

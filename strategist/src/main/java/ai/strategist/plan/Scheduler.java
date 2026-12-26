@@ -23,16 +23,16 @@ import java.util.function.Function;
  * The single-flight background planner of docs/architecture.md §5.10: one call in flight per seat
  * and call kind; a newer situation for the same seat and kind cancels the older; an {@code urgent}
  * report pre-empts the seat's background work; a call whose assumptions a newer situation has
- * invalidated is cancelled; at most one background deep plan and one draft per round plus a
+ * invalidated is cancelled; at most one background deep plan and one repair per round plus a
  * bounded number of urgent re-plans, so the cost ceiling of §5.10 holds. Plans that arrive are
  * validated and published into the seat's {@link PlanCache}; {@link #await} is the long-poll
  * primitive of §7.5. Thread-safe; the strategist's futures complete on their own threads.
  */
 public final class Scheduler implements AutoCloseable {
 
-    /** Per (seat, round) call limits; urgent re-plans have their own allowance. */
-    public record Limits(int backgroundDeepPerRound, int backgroundDraftPerRound, int urgentPerRound, int otherPerRound) {
-        public static final Limits DEFAULT = new Limits(1, 1, 1, 4);
+    /** Per (seat, round) call limits; urgent calls — the round's plan and its one repair — have their own allowance. */
+    public record Limits(int backgroundDeepPerRound, int backgroundRepairPerRound, int urgentPerRound) {
+        public static final Limits DEFAULT = new Limits(1, 1, 2);
     }
 
     /** The answer to {@link #submit}. */
@@ -111,9 +111,8 @@ public final class Scheduler implements AutoCloseable {
             int used = calls.getOrDefault(counter, 0);
             int allowed = switch (bucket) {
                 case "deep" -> limits.backgroundDeepPerRound();
-                case "draft" -> limits.backgroundDraftPerRound();
-                case "urgent" -> limits.urgentPerRound();
-                default -> limits.otherPerRound();
+                case "repair" -> limits.backgroundRepairPerRound();
+                default -> limits.urgentPerRound();
             };
             if (used >= allowed) {
                 rejected++;
@@ -126,11 +125,8 @@ public final class Scheduler implements AutoCloseable {
                     continue;
                 }
                 boolean sameKind = other.report.callKind() == report.callKind() && other.report.seq() < report.seq();
-                // A reflection looks back at a round that is over: no later situation can invalidate it,
-                // and it is too cheap (Haiku, 1.5 K tokens) to be worth pre-empting.
-                boolean reflection = other.report.callKind() == CallKind.REFLECTION;
-                boolean preempted = !reflection && report.priority() == Priority.URGENT && other.report.priority() == Priority.BACKGROUND;
-                boolean invalidated = !reflection && !other.report.assumptions().holdFor(report.assumptions(), List.of());
+                boolean preempted = report.priority() == Priority.URGENT && other.report.priority() == Priority.BACKGROUND;
+                boolean invalidated = !other.report.assumptions().holdFor(report.assumptions(), List.of());
                 if (sameKind || preempted || invalidated) {
                     cancel(other, sameKind ? "superseded" : preempted ? "pre-empted" : "invalidated");
                 }
@@ -159,8 +155,7 @@ public final class Scheduler implements AutoCloseable {
         }
         return switch (report.callKind()) {
             case DEEP -> "deep";
-            case DRAFT -> "draft";
-            case STANCE, REFLECTION -> "other";
+            case REPAIR -> "repair";
         };
     }
 

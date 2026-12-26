@@ -3,76 +3,55 @@ package ai.api;
 import java.util.List;
 
 /**
- * The strategist's round plan — the body of the §5.6 {@code RoundPlan} schema
- * (docs/architecture.md §5.6, §5.13). Plays are the primary intent; {@code orders} is the
- * placement the model derived from them. Everything is advice to the lower layers, never a command.
+ * One round's plan (docs/architecture.md §5.6): a goal and the four orders that reach it, listed in
+ * the order they should be <em>executed</em>, each with the exact unit moves or purchases it is
+ * for. The fast layers derive the token placement from it (the last to execute is placed first,
+ * {@code PLAN-BG-080}) and carry the moves and purchases out as written, so an order never loses
+ * its purpose between planning and execution.
  *
  * <p>This record's components are, one to one, the properties of {@code plan-schema.json}
  * ({@link PlanSchema}); a test pins the two together.
  */
-public record RoundPlan(
-        List<PlayChoice> plays,
-        List<OrderIntent> orders,
-        List<String> buildPriorities,
-        List<String> researchPriorities,
-        Aggression aggression,
-        List<AreaRef> holdAreas,
-        List<AreaRef> targetAreas,
-        List<Posture> postures,
-        RetreatPolicy retreatPolicy,
-        List<Contingency> contingencies,
-        String notes) {
+public record RoundPlan(String goal, List<Order> orders, String notes) {
+
+    /** {@code fromArea}, {@code toArea} or {@code area}: the fast layers choose. */
+    public static final int ANY_AREA = -1;
 
     public RoundPlan {
-        plays = List.copyOf(plays);
-        orders = List.copyOf(orders);
-        buildPriorities = List.copyOf(buildPriorities);
-        researchPriorities = List.copyOf(researchPriorities);
-        holdAreas = List.copyOf(holdAreas);
-        targetAreas = List.copyOf(targetAreas);
-        postures = List.copyOf(postures);
-        contingencies = List.copyOf(contingencies);
+        goal = goal == null ? "" : goal;
+        orders = orders == null ? List.of() : List.copyOf(orders);
         notes = notes == null ? "" : notes;
     }
 
-    /** A plan that says nothing: what the doctrine's scripted defaults act on. */
     public static RoundPlan empty() {
-        return new RoundPlan(List.of(), List.of(), List.of(), List.of(), Aggression.MEDIUM, List.of(), List.of(),
-                List.of(), RetreatPolicy.WHEN_OUTNUMBERED, List.of(), "");
+        return new RoundPlan("", List.of(), "");
     }
 
-    /** One chosen play with its grounding; {@code source} is empty when the play has none. */
-    public record PlayChoice(String play, String target, String source, int priority) {
-        public PlayChoice {
-            source = source == null ? "" : source;
-        }
-    }
-
-    /** One intended placement; {@code purpose} is free text for the journal and the next report. */
-    public record OrderIntent(OrderKind type, String planet, String purpose, StackPreference stackPreference) {
-        public OrderIntent {
+    /** One order: {@code moves} belong to a Mobilize, {@code buys} to a Build or a Research. */
+    public record Order(OrderKind type, String planet, String purpose, List<Move> moves, List<Buy> buys) {
+        public Order {
             purpose = purpose == null ? "" : purpose;
+            moves = moves == null ? List.of() : List.copyOf(moves);
+            buys = buys == null ? List.of() : List.copyOf(buys);
         }
     }
 
-    /** An area by planet id and index. */
-    public record AreaRef(String planet, int area) {
+    /** {@code count} units of one type from an area of {@code from} into {@code toArea} of the order's planet. */
+    public record Move(String unit, int count, String from, int fromArea, int toArea) {
+        public Move {
+            from = from == null ? "" : from;
+        }
     }
 
-    /** The round's intent for one planet (docs/architecture.md §5.12). */
-    public record Posture(String planet, PostureKind posture, List<Integer> mustHold) {
-        public Posture {
-            mustHold = List.copyOf(mustHold);
+    /**
+     * One purchase: {@code worker}, {@code transport} (to {@code toPlanet}), {@code base}, or a
+     * unit, building, module or technology by name. {@code area} places a unit or base.
+     */
+    public record Buy(String item, int count, int area, String toPlanet) {
+        public Buy {
+            toPlanet = toPlanet == null ? "" : toPlanet;
         }
     }
 
     public enum OrderKind { BUILD, MOBILIZE, RESEARCH }
-
-    public enum StackPreference { EARLY, LATE, ANY }
-
-    public enum Aggression { LOW, MEDIUM, HIGH }
-
-    public enum PostureKind { CLAIM, FORTRESS, FORWARD, BALANCED }
-
-    public enum RetreatPolicy { NEVER, WHEN_OUTNUMBERED, ALWAYS_TO_BASE }
 }

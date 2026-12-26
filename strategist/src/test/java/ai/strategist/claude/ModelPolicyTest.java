@@ -15,15 +15,11 @@ import org.junit.jupiter.api.Test;
 class ModelPolicyTest {
 
     @Test
-    void defaultsAreTheArchitecturesLadder() {
-        // §5.6.1: the deep plan on an Opus-class model at high effort, the draft and the battle
-        // stance on Sonnet at low effort, the reflection memo on Haiku with no effort at all.
+    void thePlanAndItsRepairShareAModelAndTheRepairThinksLess() {
         assertEquals(ModelPolicy.OPUS, ModelPolicy.DEFAULT.forKind(CallKind.DEEP).model());
-        assertEquals(ModelPolicy.Effort.HIGH, ModelPolicy.DEFAULT.forKind(CallKind.DEEP).effort());
-        assertEquals(ModelPolicy.SONNET, ModelPolicy.DEFAULT.forKind(CallKind.DRAFT).model());
-        assertEquals(ModelPolicy.Effort.LOW, ModelPolicy.DEFAULT.forKind(CallKind.DRAFT).effort());
-        assertEquals(ModelPolicy.HAIKU, ModelPolicy.DEFAULT.forKind(CallKind.REFLECTION).model());
-        assertEquals(ModelPolicy.Effort.NONE, ModelPolicy.DEFAULT.forKind(CallKind.REFLECTION).effort());
+        assertEquals(ModelPolicy.Effort.MEDIUM, ModelPolicy.DEFAULT.forKind(CallKind.DEEP).effort());
+        assertEquals(ModelPolicy.OPUS, ModelPolicy.DEFAULT.forKind(CallKind.REPAIR).model());
+        assertEquals(ModelPolicy.Effort.LOW, ModelPolicy.DEFAULT.forKind(CallKind.REPAIR).effort());
     }
 
     @Test
@@ -34,26 +30,27 @@ class ModelPolicyTest {
     @Test
     void modelAndEffortAreOverriddenPerKind() {
         ModelPolicy p = ModelPolicy.fromEnv(Map.of(
-                "SC_MODEL_DEEP", "claude-sonnet-5",
+                "SC_MODEL_DEEP", "claude-sonnet-5-6",
                 "SC_EFFORT_DEEP", "low"));
 
-        assertEquals("claude-sonnet-5", p.forKind(CallKind.DEEP).model());
+        assertEquals("claude-sonnet-5-6", p.forKind(CallKind.DEEP).model());
         assertEquals(ModelPolicy.Effort.LOW, p.forKind(CallKind.DEEP).effort());
-        // Everything else keeps the default, including the deep call's own timeout and token cap:
-        // choosing a cheaper planner must not quietly re-tune the calls nobody asked about.
+        // The call keeps its own timeout and token cap.
         assertEquals(ModelPolicy.DEFAULT.forKind(CallKind.DEEP).timeout(), p.forKind(CallKind.DEEP).timeout());
         assertEquals(ModelPolicy.DEFAULT.forKind(CallKind.DEEP).maxTokens(), p.forKind(CallKind.DEEP).maxTokens());
-        assertEquals(ModelPolicy.DEFAULT.forKind(CallKind.DRAFT), p.forKind(CallKind.DRAFT));
-        assertEquals(ModelPolicy.DEFAULT.forKind(CallKind.STANCE), p.forKind(CallKind.STANCE));
-        assertEquals(ModelPolicy.DEFAULT.forKind(CallKind.REFLECTION), p.forKind(CallKind.REFLECTION));
+        // The model holds for the repair too, or the repair could not read the plan's prompt cache; its effort is its own.
+        assertEquals("claude-sonnet-5-6", p.forKind(CallKind.REPAIR).model());
+        assertEquals(ModelPolicy.DEFAULT.forKind(CallKind.REPAIR).effort(), p.forKind(CallKind.REPAIR).effort());
+        assertEquals("claude-haiku-5-5", ModelPolicy.fromEnv(Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6",
+                "SC_MODEL_REPAIR", "claude-haiku-5-5")).forKind(CallKind.REPAIR).model());
     }
 
     @Test
     void effortIsCaseInsensitiveAndTrimmed() {
         // The chart writes whatever the manager stored; a stray space or a capital must not be the
         // difference between a seat that starts and one that does not.
-        ModelPolicy p = ModelPolicy.fromEnv(Map.of("SC_EFFORT_STANCE", "  Medium "));
-        assertEquals(ModelPolicy.Effort.MEDIUM, p.forKind(CallKind.STANCE).effort());
+        ModelPolicy p = ModelPolicy.fromEnv(Map.of("SC_EFFORT_REPAIR", "  Medium "));
+        assertEquals(ModelPolicy.Effort.MEDIUM, p.forKind(CallKind.REPAIR).effort());
     }
 
     @Test
@@ -76,20 +73,20 @@ class ModelPolicyTest {
     @Test
     void withModelAndWithEffortLeaveTheOriginalAlone() {
         ModelPolicy changed = ModelPolicy.DEFAULT
-                .withModel(CallKind.DEEP, ModelPolicy.HAIKU)
+                .withModel(CallKind.DEEP, "claude-haiku-5-5")
                 .withEffort(CallKind.DEEP, ModelPolicy.Effort.NONE);
 
-        assertEquals(ModelPolicy.HAIKU, changed.forKind(CallKind.DEEP).model());
+        assertEquals("claude-haiku-5-5", changed.forKind(CallKind.DEEP).model());
         assertEquals(ModelPolicy.Effort.NONE, changed.forKind(CallKind.DEEP).effort());
         assertEquals(ModelPolicy.OPUS, ModelPolicy.DEFAULT.forKind(CallKind.DEEP).model());
-        assertEquals(ModelPolicy.Effort.HIGH, ModelPolicy.DEFAULT.forKind(CallKind.DEEP).effort());
+        assertEquals(ModelPolicy.Effort.MEDIUM, ModelPolicy.DEFAULT.forKind(CallKind.DEEP).effort());
     }
 
     @Test
     void anUnknownKindIsNamedInTheError() {
         ModelPolicy sparse = new ModelPolicy(Map.of(
                 CallKind.DEEP, ModelPolicy.DEFAULT.forKind(CallKind.DEEP)));
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> sparse.forKind(CallKind.DRAFT))
-                .getMessage().contains("DRAFT"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> sparse.forKind(CallKind.REPAIR))
+                .getMessage().contains("REPAIR"));
     }
 }

@@ -7,11 +7,13 @@ dropped when a rule changes.
 - Four orders per round, one per cycle, and every placement is also a stack move: the last token
   placed on a planet executes first and delays everything under it [PLAN-BG-010, PLAN-BG-020,
   PLAN-BG-050, PLAN-BG-080].
-- Place uncontested orders early (cycles 1–2) and contested ones late (cycles 3–4), when opponents
-  can no longer cover them [PLAN-BG-080, EXEC-BG-020].
-- To take a planet and found a base in one round, place the Build first (bottom) and the Mobilize on
-  top: the units arrive, then the Build's base step finds a friendly unit there [PLAN-BG-080,
-  BLD-BG-020, BLD-BG-060].
+- Tokens are placed in reverse for you, so that your orders execute as listed. An opponent's token
+  on top of yours can still delay it [EXEC-BG-020]: do not hang a whole round on one early order
+  on a planet he also uses.
+- To take a planet and found a base in one round, let the Mobilize execute before the Build there:
+  the units arrive, then the Build's base step finds a friendly unit [BLD-BG-020, BLD-BG-060].
+- Landing late in the round leaves the enemy fewer orders to throw you out again; attacking early
+  hits him before he has built.
 - An order may only go where you have a unit or base, or on an adjacent planet [PLAN-BG-040]. A
   Research on a planet without your base is only an Event-card draw [RCH-BG-010, EXEC-BG-050] — a
   bluff that costs one order.

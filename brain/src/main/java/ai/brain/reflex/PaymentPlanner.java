@@ -87,13 +87,20 @@ public final class PaymentPlanner {
     }
 
     /** The price by resource type, read off the canonical payment's worker assignment. */
-    static Map<ResourceType, Integer> priceOf(Board b, Payment canonical) {
+    public static Map<ResourceType, Integer> priceOf(Board b, Payment canonical) {
         Map<ResourceType, Integer> price = new EnumMap<>(ResourceType.class);
         for (Map.Entry<ResourceCardId, Integer> e : canonical.workers().entrySet()) {
             ResourcePaymentQuery.typeOf(b.state(), b.catalog(), e.getKey())
                     .ifPresent(t -> price.merge(t, e.getValue(), Integer::sum));
         }
         return price;
+    }
+
+    /** How many more workers our cards of each type take this round before force-mining. */
+    public static Map<ResourceType, Integer> room(Board b) {
+        Map<ResourceType, Integer> room = new EnumMap<>(ResourceType.class);
+        sources(b).forEach(s -> room.merge(s.type(), s.capacity(), Integer::sum));
+        return room;
     }
 
     static List<Source> sources(Board b) {

@@ -48,7 +48,7 @@ class ContextBuilderTest {
         SeatMemory memory = pos.memories().get(actor);
         ReportBuilder builder = new ReportBuilder(Games.CATALOG);
         SituationReport report = builder.build(in, memory, PolicyProfile.DEFAULT,
-                new ReportBuilder.Extras("game-11", CallKind.DEEP, Priority.BACKGROUND, 45_000, Optional.empty(), "", List.of(),
+                new ReportBuilder.Extras("game-11", CallKind.DEEP, Priority.BACKGROUND, 45_000, Optional.empty(),
                         new SituationReport.Budget(400_000, 1234), "",
                         List.of(new SituationReport.Candidate("BUILD on home", 12.0, "economy"))));
 
@@ -61,7 +61,6 @@ class ContextBuilderTest {
         assertTrue(report.beliefs().contains("Event deck:"), report.beliefs());
         assertTrue(report.beliefs().contains("Conquest pace"), report.beliefs());
         assertTrue(report.universe().planets().stream().anyMatch(SituationReport.PlanetInfo::placeable));
-        assertTrue(report.universe().plays().contains("EXPAND_FOUND_BASE"));
         assertEquals(memory.round(), report.assumptions().round());
         assertEquals("CP_RACE", report.assumptions().doctrine());
         assertEquals(16, report.assumptions().planetsHash().length());
@@ -74,8 +73,7 @@ class ContextBuilderTest {
 
         Prompt prompt = new ContextBuilder(Games.CATALOG).prompt(report);
         assertEquals(StaticPrefix.forFaction(Games.CATALOG, in.view().state().players().get(actor).faction(), false), prompt.staticPrefix());
-        assertTrue(prompt.slowTier().contains("Doctrine: CP_RACE"));
-        assertTrue(prompt.volatileTier().contains("## Board") && prompt.volatileTier().contains("## Pre-evaluated candidates"));
+        assertTrue(prompt.volatileTier().contains("## Board") && prompt.volatileTier().contains("## Plans written by rule"));
         int volatileTokens = TokenEstimate.of(prompt.volatileTier()) + TokenEstimate.of(prompt.slowTier());
         assertTrue(volatileTokens <= 6_000, "docs/architecture.md §5.6.2: the volatile tail is 3–6K tokens; got " + volatileTokens);
         assertTrue(prompt.estimatedTokens() <= 30_000, "whole prompt: " + prompt.estimatedTokens());
@@ -96,43 +94,21 @@ class ContextBuilderTest {
     }
 
     @Test
-    void slowAndVolatileTiersRenderALastPlanAndDeviations() {
+    void slowAndVolatileTiersRenderTheLastPlanAndWhatHappened() {
         SituationReport base = Reports.report();
-        SituationReport report = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.DRAFT, Priority.URGENT,
+        SituationReport report = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.REPAIR, Priority.URGENT,
                 8000, base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(),
-                Optional.of(Reports.plan(base, Reports.roundPlan())), "",
-                List.of(new SituationReport.Deviation(SituationReport.Deviation.Kind.ILLEGAL, "BUILD chau-sara", "no presence")),
+                Optional.of(Reports.plan(base, Reports.roundPlan())),
                 base.budget(), "player2 placed a token on tarsonis", base.universe(), base.assumptions());
         String slow = ContextBuilder.slowTier(report);
         assertTrue(slow.contains("## Your last plan (deep, round 2)"));
         assertTrue(slow.contains("Expand over the transport."));
-        assertTrue(slow.contains("- illegal: BUILD chau-sara — no presence"));
         String vol = ContextBuilder.volatileTier(report);
-        assertTrue(vol.contains("Call: draft (urgent)"));
+        assertTrue(vol.contains("Call: repair (urgent)"));
         assertTrue(vol.endsWith("Answer with the plan JSON.\n"), vol);
-        assertFalse(slow.contains("## Your reflection"), "no memo, no section");
-        assertTrue(vol.contains("What changed since your plan: player2 placed a token on tarsonis"));
+        assertTrue(vol.contains("player2 placed a token on tarsonis"));
         assertTrue(vol.contains("Tarsonis [tarsonis], Chau Sara [chau-sara]"));
         assertTrue(PlanValidator.isValid(Reports.roundPlan(), report));
-    }
-
-    @Test
-    void aReflectionCallAsksForAMemoAndTheMemoIsRenderedNextRound() {
-        SituationReport base = Reports.report();
-        SituationReport reflection = base.withCallKind(CallKind.REFLECTION);
-        String vol = ContextBuilder.volatileTier(reflection);
-        assertTrue(vol.contains("Call: reflection."), vol);
-        assertTrue(vol.contains("This is a reflection call"), vol);
-        assertTrue(vol.contains("Leave plays, orders and contingencies empty."), vol);
-        assertFalse(vol.contains("Answer with the plan JSON."), vol);
-
-        SituationReport next = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.DEEP, base.priority(),
-                base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
-                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(),
-                "The raid on Pridewater was a waste; keep the transport home.", base.deviations(), base.budget(), base.delta(),
-                base.universe(), base.assumptions());
-        String slow = ContextBuilder.slowTier(next);
-        assertTrue(slow.contains("## Your reflection on the round before\nThe raid on Pridewater was a waste; keep the transport home.\n"), slow);
     }
 }

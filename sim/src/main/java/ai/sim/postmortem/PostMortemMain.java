@@ -115,8 +115,7 @@ public final class PostMortemMain {
             Files.createDirectories(out.get().resolve("positions"));
             Files.writeString(out.get().resolve("report.md"), report, StandardCharsets.UTF_8);
             int n = 0;
-            for (Position p : PostMortem.positions(results, top, a.startsWith("tactical") || a.equals("hard") || a.equals("commander")
-                    ? "tactical" : "reflex")) {
+            for (Position p : PostMortem.positions(results, top, a.startsWith("reflex") ? "reflex" : "tactical")) {
                 Files.writeString(out.get().resolve("positions").resolve(String.format(Locale.ROOT, "post-mortem-%02d.json", ++n)),
                         p.toJson(), StandardCharsets.UTF_8);
             }

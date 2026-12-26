@@ -14,7 +14,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player4"
-    sc-boardgame.io/tier: "hard"
 # A bot never calls the Kubernetes API, so its pods get no token to lose.
 automountServiceAccountToken: false
 ---
@@ -33,7 +32,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player4"
-    sc-boardgame.io/tier: "hard"
 spec:
   # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
   # would submit commands the first did not expect and each would see the other's as its own.
@@ -58,7 +56,6 @@ spec:
         sc-boardgame.io/component: ai-player
         sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
         sc-boardgame.io/seat: "player4"
-        sc-boardgame.io/tier: "hard"
         # Selected by the second NetworkPolicy, which is what opens 443 for the provider call.
         sc-boardgame.io/strategist: "true"
     spec:
@@ -94,14 +91,8 @@ spec:
               value: "player4"
             - name: SC_GAME_ID
               value: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
-            - name: SC_TIER
-              value: "hard"
-            - name: SC_PROFILE
-              value: "random"
             - name: SC_PACING
               value: "off"
-            - name: SC_THINKING
-              value: "fast"
 
             # ── the seat's bearer token (minted by the manager, never by this container) ────
             - name: SCBG_SEAT_TOKENS

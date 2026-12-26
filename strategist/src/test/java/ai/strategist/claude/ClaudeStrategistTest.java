@@ -73,26 +73,20 @@ class ClaudeStrategistTest {
         FakeTransport t = new FakeTransport().ok(Reports.roundPlanJson());
         ClaudeStrategist s = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run);
         s.call(request(CallKind.DEEP));
-        s.call(request(CallKind.DRAFT));
-        s.call(request(CallKind.STANCE));
-        s.call(request(CallKind.REFLECTION));
+        s.call(request(CallKind.REPAIR));
         ClaudeRequest deep = t.requests.get(0);
         assertEquals(ModelPolicy.OPUS, deep.model());
-        assertEquals(ModelPolicy.Effort.HIGH, deep.effort());
+        assertEquals(ModelPolicy.Effort.MEDIUM, deep.effort());
         assertTrue(deep.adaptiveThinking());
         assertEquals(Duration.ofSeconds(45), deep.timeout());
         assertEquals("STATIC PREFIX", deep.systemPrefix());
         assertEquals("slow\n\nvolatile", deep.userText());
         assertEquals(PlanSchema.text(), deep.schemaJson());
-        ClaudeRequest draft = t.requests.get(1);
-        assertEquals(ModelPolicy.SONNET, draft.model());
-        assertEquals(ModelPolicy.Effort.LOW, draft.effort());
-        assertEquals(Duration.ofSeconds(8), draft.timeout());
-        assertEquals(ModelPolicy.SONNET, t.requests.get(2).model());
-        ClaudeRequest reflection = t.requests.get(3);
-        assertEquals(ModelPolicy.HAIKU, reflection.model());
-        assertEquals(ModelPolicy.Effort.NONE, reflection.effort());
-        assertTrue(!reflection.adaptiveThinking());
+        ClaudeRequest repair = t.requests.get(1);
+        assertEquals(deep.model(), repair.model(), "the repair reads the prompt cache the plan wrote");
+        assertEquals(deep.systemPrefix(), repair.systemPrefix());
+        assertEquals(ModelPolicy.Effort.LOW, repair.effort());
+        assertEquals(Duration.ofSeconds(20), repair.timeout());
     }
 
     @Test
@@ -106,9 +100,17 @@ class ClaudeStrategistTest {
     }
 
     @Test
+    void anAnswerThatBrokeTheSchemaIsNoPlan() {
+        FakeTransport t = new FakeTransport();
+        t.result = new ClaudeResult("schema_enforcement_failed", Reports.roundPlanJson(), new Usage("fake", 900, 0, 0, 50), "req_s");
+        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.DEEP));
+        assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, r).reason().contains("schema_enforcement_failed"));
+    }
+
+    @Test
     void truncatedOutputIsNoPlan() {
         FakeTransport t = new FakeTransport();
-        t.result = new ClaudeResult("max_tokens", "{\"plays\":[", new Usage("fake", 900, 0, 0, 4000), "req_t");
+        t.result = new ClaudeResult("max_tokens", "{\"orders\":[", new Usage("fake", 900, 0, 0, 4000), "req_t");
         PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.DEEP));
         assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, r).reason().contains("max_tokens"));
     }
@@ -117,7 +119,7 @@ class ClaudeStrategistTest {
     void providerErrorsAreNoPlan() {
         FakeTransport t = new FakeTransport();
         t.failure = new ClaudeTransport.ProviderException("overloaded_error: try later", 529);
-        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.DRAFT));
+        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.REPAIR));
         PlanResponse.NoPlan n = assertInstanceOf(PlanResponse.NoPlan.class, r);
         assertTrue(n.reason().startsWith("provider error 529"), n.reason());
         assertEquals(Usage.NONE, n.usage());
@@ -125,21 +127,13 @@ class ClaudeStrategistTest {
 
     @Test
     void malformedAndInvalidPlansAreNoPlanWithAReason() {
-        FakeTransport t = new FakeTransport().ok("{\"plays\": \"nope\"}");
+        FakeTransport t = new FakeTransport().ok("{\"orders\": \"nope\"}");
         ClaudeStrategist s = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run);
         assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, s.call(request(CallKind.DEEP))).reason().startsWith("malformed plan"));
         t.ok(Reports.roundPlanJson().replace("\"chau-sara\"", "\"korhal\""));
         PlanResponse.NoPlan invalid = assertInstanceOf(PlanResponse.NoPlan.class, s.call(request(CallKind.DEEP)));
         assertTrue(invalid.reason().startsWith("invalid plan: "), invalid.reason());
-        assertTrue(invalid.reason().contains("unknown planet korhal"), invalid.reason());
+        assertTrue(invalid.reason().contains("unknown planet"), invalid.reason());
         assertEquals(1700, invalid.usage().total(), "tokens are billed even for a useless plan");
-    }
-
-    @Test
-    void modelPolicyReadsOverridesFromTheEnvironment() {
-        ModelPolicy p = ModelPolicy.fromEnv(java.util.Map.of("SC_MODEL_DEEP", "claude-sonnet-5", "SC_MODEL_DRAFT", " "));
-        assertEquals("claude-sonnet-5", p.forKind(CallKind.DEEP).model());
-        assertEquals(ModelPolicy.Effort.HIGH, p.forKind(CallKind.DEEP).effort());
-        assertEquals(ModelPolicy.SONNET, p.forKind(CallKind.DRAFT).model());
     }
 }

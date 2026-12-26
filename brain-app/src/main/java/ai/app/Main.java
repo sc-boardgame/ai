@@ -2,13 +2,10 @@ package ai.app;
 
 import ai.brain.journal.Journal;
 import ai.brain.journal.JsonLinesJournal;
-import ai.brain.profile.Doctrine;
-import ai.brain.profile.PolicyProfile;
-import ai.brain.profile.Temperament;
-import ai.brain.reflex.ReflexBot;
 import ai.brain.seat.Bot;
-import ai.brain.seat.DecisionRng;
-import ai.playbook.PlaybookOrderPlanner;
+import ai.strategist.client.HttpStrategistClient;
+import ai.strategist.client.StrategistClient;
+import ai.strategist.seat.PlanSeat;
 import com.sun.net.httpserver.HttpServer;
 import engine.catalog.CatalogFixtures;
 import engine.state.PlayerId;
@@ -27,9 +24,9 @@ import java.util.Map;
  *   <li>{@code SC_SEAT} — the seat to play, e.g. {@code player2}</li>
  *   <li>{@code SC_TOKEN} — that seat's bearer token; or {@code SCBG_SEAT_TOKENS} in the server's
  *       own {@code player1=tokA,player2=tokB} form, from which the seat's entry is taken</li>
- *   <li>{@code SC_TIER} — {@code easy} (reflex, hot temperatures) | {@code medium} (default; the tactical bot)
- *       | {@code commander} (tactical with ISMCTS card placement) | {@code hard} (see {@link HardTier})</li>
- *   <li>{@code SC_PROFILE} — {@code random} (default) or {@code DOCTRINE:TEMPERAMENT}</li>
+ *   <li>{@code SC_STRATEGIST_URL} — the strategist sidecar that plans each round (default: none)</li>
+ *   <li>{@code SC_PLAN_WAIT} — seconds a round's first order may wait for its plan (default 60)</li>
+ *   <li>{@code SC_GAME_ID} — the key recordings and metering use (default: the seat)</li>
  *   <li>{@code SC_SEED} — the decision seed (default: derived from the seat)</li>
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
  *   <li>{@code SC_JOURNAL} — path of a JSON-lines decision journal (default: none)</li>
@@ -50,7 +47,7 @@ public final class Main {
         PlayerId seat = new PlayerId(require(env, "SC_SEAT"));
         String token = tokenFor(env, seat);
         long seed = env.containsKey("SC_SEED") ? Long.parseLong(env.get("SC_SEED")) : seat.leader().hashCode();
-        Bot bot = bot(seat, env.getOrDefault("SC_TIER", "medium"), env.getOrDefault("SC_PROFILE", "random"), seed);
+        Bot bot = bot(seat, seed, env);
         Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
                 : Journal.NONE);
@@ -59,7 +56,7 @@ public final class Main {
         try (SeatClient client = new SeatClient(base, token, bot, journal, pacing, Duration.ofMillis(1500))) {
             HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client);
             Metrics.expose(health, journal, client);
-            System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " tier=" + env.getOrDefault("SC_TIER", "medium"));
+            System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
             // The seat can be filled before the game server has a ready endpoint, so a refused
             // connection here means "not yet", not "never".
             Startup.awaitGame(client::bootstrap, waitForGame(env), System::nanoTime, Thread::sleep, System.out::println);
@@ -72,28 +69,16 @@ public final class Main {
         }
     }
 
-    static Bot bot(PlayerId seat, String tier, String profileSpec, long seed) {
-        PolicyProfile profile;
-        if (tier.equalsIgnoreCase("easy")) {
-            profile = PolicyProfile.EASY;
-        } else if (profileSpec.equalsIgnoreCase("random")) {
-            profile = PolicyProfile.random(DecisionRng.of(seed, seat, -1));
-        } else {
-            String[] parts = profileSpec.split(":");
-            profile = new PolicyProfile(Doctrine.valueOf(parts[0].toUpperCase()),
-                    parts.length > 1 ? Temperament.valueOf(parts[1].toUpperCase()) : Temperament.BALANCED,
-                    PolicyProfile.DEFAULT.temperature());
-        }
-        if (tier.equalsIgnoreCase("hard")) {
-            return HardTier.bot(seat, profile, seed, System.getenv());
-        }
-        if (tier.equalsIgnoreCase("medium")) {
-            return new ai.tactician.TacticalBot(seat, CatalogFixtures.m1Stub(), profile, seed, ai.tactician.TacticalBot.Budget.MEDIUM);
-        }
-        if (tier.equalsIgnoreCase("commander")) {
-            return new ai.tactician.TacticalBot(seat, CatalogFixtures.m1Stub(), profile, seed, ai.tactician.TacticalBot.Budget.COMMANDER);
-        }
-        return new ReflexBot(seat, CatalogFixtures.m1Stub(), profile, seed, new PlaybookOrderPlanner());
+    /**
+     * The strategist is asked over HTTP; a seat without one (no {@code SC_STRATEGIST_URL}) plays
+     * every round from the best plan written by rule.
+     */
+    static Bot bot(PlayerId seat, long seed, Map<String, String> env) {
+        String url = env.get("SC_STRATEGIST_URL");
+        StrategistClient strategist = url == null || url.isBlank() ? StrategistClient.NONE : new HttpStrategistClient(URI.create(url));
+        String patience = env.get("SC_PLAN_WAIT");
+        return new PlanSeat(seat, CatalogFixtures.m1Stub(), seed, strategist, env.getOrDefault("SC_GAME_ID", seat.leader()),
+                Duration.ofSeconds(patience == null || patience.isBlank() ? 60L : Long.parseLong(patience.trim())));
     }
 
     /** How long a game server that is still starting is given to answer. */

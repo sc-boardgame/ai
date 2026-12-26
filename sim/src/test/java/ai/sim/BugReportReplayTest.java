@@ -20,6 +20,8 @@ import ai.brain.seat.SeatMemory;
 import ai.brain.wire.WireCodec;
 import ai.playbook.PlaybookOrderPlanner;
 import ai.sim.postmortem.JournalReplay;
+import ai.strategist.client.StrategistClient;
+import ai.strategist.seat.PlanSeat;
 import ai.tactician.TacticalBot;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,6 +35,7 @@ import engine.catalog.ComponentAvailability;
 import engine.catalog.EventCardDef;
 import engine.command.Command;
 import engine.event.Event;
+import engine.state.Base;
 import engine.state.CardId;
 import engine.state.EventCardId;
 import engine.state.Frame;
@@ -45,6 +48,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -255,7 +259,8 @@ class BugReportReplayTest {
         List<Bot> bots = List.of(
                 new ReflexBot(P2, arena.catalog(), PolicyProfile.DEFAULT, seed, new PlaybookOrderPlanner()),
                 new TacticalBot(P2, arena.catalog(), PolicyProfile.random(DecisionRng.of(seed, P2, -1)), seed,
-                        TacticalBot.Budget.MEDIUM));
+                        TacticalBot.Budget.MEDIUM),
+                planSeat(arena, seed));
         for (Bot bot : bots) {
             Decision d = bot.decide(input, SeatMemory.fresh(P2));
             Command.Retreat retreat = assertInstanceOf(Command.Retreat.class, d.command());
@@ -263,6 +268,88 @@ class BugReportReplayTest {
                     () -> bot.getClass().getSimpleName() + " retreated to " + retreat + " via " + d.provider()
                             + "; candidates " + d.candidates());
         }
+    }
+
+    /**
+     * ui-browser#71 and #88 again, for the AI as it is now: from the reported games' first placement
+     * it plans the round itself, lands and founds a second base in that same round. It neither passes
+     * a Mobilize without a move nor trades an order away.
+     */
+    @Test
+    void uiBrowser71And88TheAiFoundsItsSecondBaseInTheFirstRound() {
+        for (String name : List.of("ui-browser-71.jsonl", "ui-browser-88-89.jsonl")) {
+            Arena arena = new Arena(name.contains("71") ? asRecorded(CatalogFixtures.m1Stub()) : CatalogFixtures.m1Stub());
+            Played round = playRound(arena, JournalReplay.loadServerJournal(journal(name)), 1);
+            assertTrue(basesOf(round.end(), P2) >= 2, () -> name + ": no second base; " + round.commands());
+            assertEveryOrderWasUsed(name, round);
+        }
+    }
+
+    /** ui-browser#89's second round, planned by the AI as it is now: no attack is opened and then passed. */
+    @Test
+    void uiBrowser89TheAiUsesEveryOrderOfTheSecondRound() {
+        Arena arena = new Arena(CatalogFixtures.m1Stub());
+        assertEveryOrderWasUsed("ui-browser-88-89.jsonl round 2",
+                playRound(arena, JournalReplay.loadServerJournal(journal("ui-browser-88-89.jsonl")), 2));
+    }
+
+    private record Played(GameState end, List<Command> commands) {
+    }
+
+    private static void assertEveryOrderWasUsed(String name, Played round) {
+        assertTrue(round.commands().stream().noneMatch(c -> c instanceof Command.TakeEventCardOption),
+                () -> name + ": an order was traded for an Event card; " + round.commands());
+        int moves = -1;
+        for (Command c : round.commands()) {
+            if (c instanceof Command.RevealOrder) {
+                moves = 0;
+            } else if (c instanceof Command.MoveUnit || c instanceof Command.TransportUnit || c instanceof Command.MoveUnitsFromLeadershipCard) {
+                moves++;
+            } else if (c instanceof Command.PassMobilizeStep) {
+                assertTrue(moves > 0, () -> name + ": a Mobilize was passed without a move; " + round.commands());
+            }
+        }
+    }
+
+    /** The round from player2's first placement in it to its end: player2 is the AI, player1 the reflex bot. */
+    private static Played playRound(Arena arena, JournalReplay.Game game, int round) {
+        int index = -1;
+        for (int i = 0; i < game.commands().size() && index < 0; i++) {
+            if (game.commands().get(i) instanceof Command.PlaceOrder p && p.player().equals(P2)
+                    && JournalReplay.positionBefore(game, i, arena.engine()).memories().get(P2).round() == round) {
+                index = i;
+            }
+        }
+        JournalReplay.Position pos = JournalReplay.positionBefore(game, index, arena.engine());
+        GameState state = pos.state();
+        Map<PlayerId, SeatMemory> memories = new HashMap<>(pos.memories());
+        Map<PlayerId, Bot> bots = Map.of(P2, planSeat(arena, game.seed()),
+                P1, new ReflexBot(P1, arena.catalog(), PolicyProfile.DEFAULT, game.seed(), new PlaybookOrderPlanner()));
+        List<Command> commands = new ArrayList<>();
+        long seq = pos.seq();
+        while (!(state.flow().stack().get(0) instanceof Frame.RegroupingFrame) && seq < pos.seq() + 400) {
+            PlayerId seat = arena.engine().legalCommands(state, P2).isEmpty() ? P1 : P2;
+            SeatInput input = new SeatInput(arena.engine().viewFor(state, seat), arena.engine().legalCommands(state, seat), seq++);
+            Decision d = bots.get(seat).decide(input, memories.get(seat));
+            ReduceResult.Reduced r = assertInstanceOf(ReduceResult.Reduced.class, arena.engine().reduce(state, d.command()));
+            memories.put(seat, memories.get(seat).afterDecision(d));
+            for (Event e : r.events()) {
+                memories.replaceAll((p, m) -> m.afterEvent(EventRedactor.redact(e, p)));
+            }
+            if (seat.equals(P2)) {
+                commands.add(d.command());
+            }
+            state = r.state();
+        }
+        return new Played(state, commands);
+    }
+
+    private static PlanSeat planSeat(Arena arena, long seed) {
+        return new PlanSeat(P2, arena.catalog(), seed, StrategistClient.NONE, "replay", Duration.ZERO);
+    }
+
+    private static long basesOf(GameState state, PlayerId player) {
+        return state.bases().values().stream().map(Base::id).filter(id -> id.owner().equals(player)).count();
     }
 
     /**

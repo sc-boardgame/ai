@@ -4,7 +4,7 @@
 # The manager does not use values files at all: it builds these values inline in TypeScript as
 # `spec.sources[0].helm.valuesObject` on a per-seat Argo CD Application. This file MIRRORS that
 # output — `buildBotValues` in
-# manager/server/lib/provisioner/argocd/botApplication.ts — for the hardest case: a `hard` seat
+# manager/server/lib/provisioner/argocd/botApplication.ts — for a seat
 # whose owner typed an LLM key into the web UI, so the Secret named here is one the manager
 # minted for this seat alone.
 #
@@ -15,9 +15,6 @@
 seat:
   gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
   player: player2
-  tier: hard
-  # A pinned doctrine, in exactly the form the brain's SC_PROFILE reads.
-  profile: TURTLE:DEFENSIVE
   # The GAME's seed, as a string all the way down, so a bot's choices replay with the game they
   # were made in.
   seed: "4242"
@@ -33,16 +30,14 @@ tokens:
 strategist:
   llm:
     # Minted by the manager from the key its owner typed in, for this seat only, and deleted with
-    # the seat. It is the ONLY way a key reaches a bot: there is no shared, operator-configured
-    # Secret any more, so a hard seat without a key is refused rather than run on somebody else's.
+    # the seat. It is the ONLY way a key reaches a bot.
     existingSecret: game-9f3c1a2b-bot-player2-llm
     # Sent even though the chart defaults it: the manager writes that Secret itself, so it is the
     # authority on the key's name and the two cannot drift.
     apiKeyKey: ANTHROPIC_API_KEY
-  # Only the deep call, and only because this seat's owner chose one. A seat left on the
-  # strategist's own ladder sends neither key, so the adapter's defaults apply.
+  # Only because this seat's owner chose them; otherwise neither key is sent.
   models:
-    deep: claude-sonnet-5
+    deep: claude-sonnet-5-6
   effort:
     deep: medium
   tokenCap: 500000

@@ -2,7 +2,9 @@
 
 > **Status:** the design, September 2026. Written against `rulesEngine` `bc42b36`, `server` (S0–S6 + P1–P3 + G0–G5),
 > `ui-console` (Brood War merge), `manager` (M0–M8). What has been built from it, and how it
-> works, is described in [`system.md`](system.md); the roadmap is [`implementation-plan.md`](implementation-plan.md).
+> works, is described in [`system.md`](system.md). **Superseded December 2026:** the difficulty tiers
+> (§5.8), background planning, contingencies, surprise score and thinking clock (§5.10, §5.11). There is
+> one AI, which plans each round once and then follows the plan (`system.md` §15). The roadmap is [`implementation-plan.md`](implementation-plan.md).
 
 This document answers four questions:
 

@@ -22,7 +22,7 @@ class SdkTransportTest {
         OutputConfig output = p.outputConfig().orElseThrow();
         assertEquals(OutputConfig.Effort.HIGH, output.effort().orElseThrow());
         String schema = output.format().orElseThrow().schema().toString();
-        assertTrue(schema.contains("contingencies"), schema);
+        assertTrue(schema.contains("orders"), schema);
         assertTrue(!schema.contains("$schema"), "the meta-schema declaration is not sent");
         assertTrue(p.thinking().isPresent());
         assertTrue(p.system().isPresent());
@@ -32,8 +32,8 @@ class SdkTransportTest {
     }
 
     @Test
-    void haikuReflectionSendsNeitherEffortNorThinkingNorAnEmptySystem() {
-        ClaudeRequest req = new ClaudeRequest(ModelPolicy.HAIKU, ModelPolicy.Effort.NONE, false, "", "USER",
+    void aCallWithoutEffortOrThinkingSendsNeitherNorAnEmptySystem() {
+        ClaudeRequest req = new ClaudeRequest("claude-haiku-4-5", ModelPolicy.Effort.NONE, false, "", "USER",
                 PlanSchema.text(), 1500, Duration.ofSeconds(15));
         MessageCreateParams p = SdkTransport.params(req);
         assertTrue(p.outputConfig().orElseThrow().effort().isEmpty());

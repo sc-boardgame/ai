@@ -27,11 +27,8 @@ fullnameOverride: ""
 seat:
   gameId: ""
   player: ""
-  tier: medium
-  profile: random
   seed: ""
   pacing: brisk
-  thinking: ""
 
 game:
   url: ""

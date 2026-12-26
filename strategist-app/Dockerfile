@@ -21,7 +21,7 @@ COPY rulesEngine/gradle              rulesEngine/gradle
 COPY rulesEngine/settings.gradle.kts rulesEngine/build.gradle.kts rulesEngine/gradle.properties rulesEngine/
 
 # The strategist depends on `brain` (the situation report's rendered board and candidates come
-# from there) and on `api` (the SituationReport/Plan schemas) — everything but sim/tactician.
+# from there), `playbook`, `tactician` and `api` (the SituationReport/Plan schemas) — everything but sim.
 # Copy every module's sources rather than enumerate build scripts: the module set is Track S's.
 COPY rulesEngine/src rulesEngine/src
 COPY rulesEngine/docs/rules.md rulesEngine/docs/rules.md
@@ -45,13 +45,13 @@ EXPOSE 8090
 # at 256 Mi, so a ~128 Mi heap. The knowledge base and static prompt prefix are baked into the
 # jar's resources by the module, not mounted.
 #
-# Environment the chart sets (charts/sc-ai-bot, the `strategist` container of a hard seat) —
+# Environment the chart sets (charts/sc-ai-bot, the `strategist` container of a seat with a key) —
 # these are `ai.strategist.app.Main`'s own names, not chart names:
 #   SC_STRATEGIST_PORT  8090 (the brain reaches it as http://localhost:8090)
 #   SC_STRATEGIST_MODE  claude | recorded | null     (strategist.mode)
 #   SC_SEAT, SC_GAME_ID the seat this strategist plans for, and its game
 #   SC_TOKEN_CAP        tokens for this seat's whole game  (strategist.tokenCap)
-#   SC_MODEL_DEEP, SC_MODEL_DRAFT, SC_MODEL_STANCE, SC_MODEL_REFLECTION
+#   SC_MODEL_DEEP, SC_MODEL_REPAIR
 #                       per-call-kind model overrides     (strategist.models)
 #   ANTHROPIC_API_KEY   from the Secret named by strategist.llm.existingSecret — a per-seat one
 #                       the manager mints from the owner's key, or a shared one; never a value

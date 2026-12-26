@@ -1,7 +1,6 @@
 package ai.strategist.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,18 +75,18 @@ class SchedulerTest {
 
     @Test
     void aNewerSituationOfTheSameKindCancelsTheOlderOne() throws Exception {
-        scheduler.submit(report(10, CallKind.DRAFT, Priority.BACKGROUND));
+        scheduler.submit(report(10, CallKind.REPAIR, Priority.BACKGROUND));
         ScriptedStrategist.Call first = strategist.last();
         // The round's background draft budget is one; the newer draft is the urgent re-plan.
-        scheduler.submit(report(12, CallKind.DRAFT, Priority.URGENT));
+        scheduler.submit(report(12, CallKind.REPAIR, Priority.URGENT));
         assertTrue(first.future().isCancelled(), "older call cancelled");
         assertEquals(1, scheduler.stats().cancelled());
-        assertTrue(scheduler.await("player1", 10, CallKind.DRAFT, Duration.ofSeconds(1)).isEmpty(), "a cancelled call ends the wait");
+        assertTrue(scheduler.await("player1", 10, CallKind.REPAIR, Duration.ofSeconds(1)).isEmpty(), "a cancelled call ends the wait");
         strategist.answerLast();
-        assertEquals(12, scheduler.await("player1", 12, CallKind.DRAFT, Duration.ofSeconds(1)).orElseThrow().basedOnSeq());
+        assertEquals(12, scheduler.await("player1", 12, CallKind.REPAIR, Duration.ofSeconds(1)).orElseThrow().basedOnSeq());
         // The cancelled call's late answer (if it came) is ignored: nothing stored under seq 10.
         first.future().obtrudeValue(new PlanResponse.Planned(Reports.plan(first.report(), Reports.roundPlan())));
-        assertTrue(scheduler.cache("player1").byKey("player1", 10, CallKind.DRAFT).isEmpty());
+        assertTrue(scheduler.cache("player1").byKey("player1", 10, CallKind.REPAIR).isEmpty());
     }
 
     @Test
@@ -96,7 +95,7 @@ class SchedulerTest {
         ScriptedStrategist.Call deep = strategist.last();
         scheduler.submit(Reports.report("player2", 10, CallKind.DEEP));
         ScriptedStrategist.Call other = strategist.last();
-        scheduler.submit(report(11, CallKind.DRAFT, Priority.URGENT));
+        scheduler.submit(report(11, CallKind.REPAIR, Priority.URGENT));
         assertTrue(deep.future().isCancelled(), "the seat's background deep plan is pre-empted");
         assertTrue(!other.future().isCancelled(), "another seat's work is untouched");
         assertEquals(Optional.of("cancelled: pre-empted"), scheduler.outcomeOf(deep.report().key()));
@@ -106,31 +105,14 @@ class SchedulerTest {
     void invalidatedAssumptionsCancelTheCallInFlight() {
         scheduler.submit(report(10, CallKind.DEEP, Priority.BACKGROUND));
         ScriptedStrategist.Call deep = strategist.last();
-        SituationReport base = report(11, CallKind.STANCE, Priority.BACKGROUND);
+        SituationReport base = report(11, CallKind.REPAIR, Priority.BACKGROUND);
         SituationReport boardChanged = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
                 base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
-                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.memo(), base.deviations(),
+                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(),
                 base.budget(), base.delta(), base.universe(), new Assumptions(11, 2, "CP_RACE", "h2", List.of()));
         scheduler.submit(boardChanged);
         assertTrue(deep.future().isCancelled());
         assertEquals(Optional.of("cancelled: invalidated"), scheduler.outcomeOf(deep.report().key()));
-    }
-
-    @Test
-    void aReflectionInFlightSurvivesTheNextRoundsPlanAndAnUrgentCall() {
-        scheduler.submit(report(10, CallKind.REFLECTION, Priority.BACKGROUND));
-        ScriptedStrategist.Call reflection = strategist.last();
-        SituationReport base = report(11, CallKind.DRAFT, Priority.BACKGROUND);
-        SituationReport nextRound = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
-                base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
-                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.memo(), base.deviations(),
-                base.budget(), base.delta(), base.universe(), new Assumptions(11, 3, "CP_RACE", "h3", List.of()));
-        scheduler.submit(nextRound);
-        scheduler.submit(report(12, CallKind.DEEP, Priority.URGENT));
-        assertFalse(reflection.future().isCancelled(), "a reflection looks back at a finished round: nothing invalidates it");
-        assertTrue(scheduler.inFlight(reflection.report().key()));
-        reflection.future().complete(new ai.strategist.PlanResponse.Planned(Reports.plan(reflection.report(), RoundPlan.empty())));
-        assertEquals(Optional.of("planned"), scheduler.outcomeOf(reflection.report().key()));
     }
 
     @Test
@@ -139,22 +121,24 @@ class SchedulerTest {
         strategist.answerLast();
         Scheduler.Outcome second = scheduler.submit(report(11, CallKind.DEEP, Priority.BACKGROUND));
         assertTrue(assertInstanceOf(Scheduler.Outcome.Rejected.class, second).reason().contains("deep"));
-        assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(report(12, CallKind.DRAFT, Priority.BACKGROUND)));
+        assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(report(12, CallKind.REPAIR, Priority.BACKGROUND)));
         strategist.answerLast();
-        assertInstanceOf(Scheduler.Outcome.Rejected.class, scheduler.submit(report(13, CallKind.DRAFT, Priority.BACKGROUND)));
-        assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(report(14, CallKind.DEEP, Priority.URGENT)), "one urgent re-plan");
+        assertInstanceOf(Scheduler.Outcome.Rejected.class, scheduler.submit(report(13, CallKind.REPAIR, Priority.BACKGROUND)));
+        assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(report(14, CallKind.DEEP, Priority.URGENT)), "the round's plan");
         strategist.answerLast();
-        assertInstanceOf(Scheduler.Outcome.Rejected.class, scheduler.submit(report(15, CallKind.DRAFT, Priority.URGENT)));
+        assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(report(15, CallKind.REPAIR, Priority.URGENT)), "and its repair");
+        strategist.answerLast();
+        assertInstanceOf(Scheduler.Outcome.Rejected.class, scheduler.submit(report(16, CallKind.REPAIR, Priority.URGENT)));
         // Next round: fresh budgets.
         SituationReport base = report(20, CallKind.DEEP, Priority.BACKGROUND);
         SituationReport nextRound = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
                 base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
-                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(), base.memo(), base.deviations(),
+                base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(),
                 base.budget(), base.delta(), base.universe(), new Assumptions(20, 3, "CP_RACE", "h", List.of()));
         assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(nextRound));
         assertEquals(3, scheduler.stats().rejected());
-        assertEquals(3, scheduler.cache("player1").size());
-        assertEquals(14, scheduler.latest("player1").orElseThrow().basedOnSeq());
+        assertEquals(4, scheduler.cache("player1").size());
+        assertEquals(15, scheduler.latest("player1").orElseThrow().basedOnSeq());
     }
 
     @Test
@@ -166,15 +150,12 @@ class SchedulerTest {
         assertEquals(Optional.of("no plan: refusal"), scheduler.outcomeOf(r.key()));
         assertEquals(Map1.of("refusal", 1L), scheduler.stats().noPlanReasons());
         // A plan naming an unknown planet is refused at the scheduler even if an adapter let it through.
-        SituationReport draft = report(11, CallKind.DRAFT, Priority.BACKGROUND);
+        SituationReport draft = report(11, CallKind.REPAIR, Priority.BACKGROUND);
         scheduler.submit(draft);
-        var bad = Reports.roundPlan();
-        var body = new ai.api.RoundPlan(bad.plays(), List.of(new ai.api.RoundPlan.OrderIntent(ai.api.RoundPlan.OrderKind.BUILD, "korhal", "",
-                ai.api.RoundPlan.StackPreference.ANY)), bad.buildPriorities(), bad.researchPriorities(), bad.aggression(), bad.holdAreas(),
-                bad.targetAreas(), bad.postures(), bad.retreatPolicy(), bad.contingencies(), bad.notes());
+        var body = new RoundPlan("", List.of(new RoundPlan.Order(RoundPlan.OrderKind.BUILD, "korhal", "", List.of(), List.of())), "");
         strategist.last().future().complete(new PlanResponse.Planned(Reports.plan(draft, body)));
-        assertTrue(scheduler.await("player1", 11, CallKind.DRAFT, Duration.ofSeconds(1)).isEmpty());
-        assertTrue(scheduler.outcomeOf(draft.key()).orElseThrow().startsWith("invalid: orders.BUILD: unknown planet korhal"));
+        assertTrue(scheduler.await("player1", 11, CallKind.REPAIR, Duration.ofSeconds(1)).isEmpty());
+        assertTrue(scheduler.outcomeOf(draft.key()).orElseThrow().startsWith("invalid: order 1 (BUILD korhal): unknown planet"));
         assertEquals(2, scheduler.stats().noPlan());
     }
 

@@ -24,9 +24,9 @@ deletes all of them.
 
 | File | What it is for |
 |---|---|
-| `manager-values.yaml` | **A mirror of `buildBotValues`' output** for a hard seat with an owner-supplied LLM key, kept byte-comparable to what the manager really emits. If the chart stops rendering this correctly, the manager is broken. Keep it in sync when `buildBotValues` changes — including what it deliberately *omits*. |
-| `minimal-values.yaml` | Only the four values with no sensible default, on the default tier. Proves the claim that "anything the manager does not set must have a working default in the chart" — a claim that is otherwise just hope. |
-| `offline-values.yaml` | A hard seat with `strategist.mode: "null"`, no Service and no NetworkPolicy. Nothing here is how a real game runs; it exists so a change that quietly makes a provider credential mandatory, or the chart OpenShift-only, fails in CI rather than the next time someone tries to smoke-test a bot without an API key. |
+| `manager-values.yaml` | **A mirror of `buildBotValues`' output** for a seat with an owner-supplied LLM key, kept byte-comparable to what the manager really emits. If the chart stops rendering this correctly, the manager is broken. Keep it in sync when `buildBotValues` changes — including what it deliberately *omits*. |
+| `minimal-values.yaml` | Only the four values with no sensible default. Proves the claim that "anything the manager does not set must have a working default in the chart" — a claim that is otherwise just hope. |
+| `offline-values.yaml` | A seat with `strategist.mode: "null"`, no Service and no NetworkPolicy. Nothing here is how a real game runs; it exists so a change that quietly makes a provider credential mandatory, or the chart OpenShift-only, fails in CI rather than the next time someone tries to smoke-test a bot without an API key. |
 
 ## Keeping `manager-values.yaml` honest
 

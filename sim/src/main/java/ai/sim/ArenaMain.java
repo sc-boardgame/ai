@@ -8,9 +8,9 @@ import java.util.Map;
 
 /**
  * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board] [--strict]} where
- * {@code a}/{@code b} name a bot: {@code random}, {@code reflex}, {@code easy}, {@code tactical},
- * {@code tactical:<samples>[:<battle>[:<planning>]]}, {@code hard}, {@code hard-seat} (the Hard seat with a null strategist), {@code commander}, or
- * {@code reflex:<DOCTRINE>:<TEMPERAMENT>}.
+ * {@code a}/{@code b} name a bot: {@code ai} (the opponent people play, without a language model),
+ * {@code random}, or one of its layers alone: {@code reflex}, {@code reflex:<DOCTRINE>:<TEMPERAMENT>}, {@code tactical},
+ * {@code tactical:<samples>[:<battle>[:<planning>]]}.
  *
  * <p>{@code --strict} is for CI: the exit status is 1 when any game stalled, threw inside the
  * engine, hit the step cap, or had a command refused, and 0 otherwise. Win rates never fail it.
@@ -131,23 +131,14 @@ public final class ArenaMain {
         if (spec.equals("random")) {
             return RandomBot.FACTORY;
         }
-        if (spec.equals("easy")) {
-            return ReflexFactory.withProfile("easy", PolicyProfile.EASY);
+        if (spec.equals("ai")) {
+            return PlanSeatFactory.withoutStrategist();
         }
         if (spec.equals("reflex")) {
             return ReflexFactory.standard();
         }
         if (spec.equals("tactical")) {
             return TacticalFactory.standard();
-        }
-        if (spec.equals("hard")) {
-            return TacticalFactory.withBudget("hard", PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.HARD);
-        }
-        if (spec.equals("hard-seat")) {
-            return HardFactory.withoutStrategist(engine.catalog.CatalogFixtures.m1Stub());
-        }
-        if (spec.equals("commander")) {
-            return TacticalFactory.withBudget("commander", PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.COMMANDER);
         }
         if (spec.equals("tactical-nobattle")) {
             return TacticalFactory.withBudget(spec, PolicyProfile.DEFAULT, ai.tactician.TacticalBot.Budget.REFLEX_BATTLES);

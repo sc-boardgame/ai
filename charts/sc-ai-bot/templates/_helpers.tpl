@@ -48,7 +48,6 @@ sc-boardgame.io/component: ai-player
 sc-boardgame.io/game-id: {{ . | quote }}
 {{- end }}
 sc-boardgame.io/seat: {{ .Values.seat.player | quote }}
-sc-boardgame.io/tier: {{ .Values.seat.tier | quote }}
 {{- with .Values.commonLabels }}
 {{ toYaml . }}
 {{- end }}
@@ -68,16 +67,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Does this seat run the strategist sidecar?
-
-**`hard` and nothing else**, and that is a statement about the binary rather than a preference:
-`ai.app.Main` wires `HardTier` — the only thing that dials SC_STRATEGIST_URL — for `hard`, and
-gives `commander` a plain tactical bot at a bigger search budget. A chart that started a
-strategist beside a commander seat would pay for a container nothing talks to and demand an LLM
-credential the seat never reads.
+Does this seat run the strategist sidecar? It does when there is something behind it: a provider key
+in `claude` mode, or one of the modes that needs none. A seat without one plays from the plans
+written by rule and has no use for the container.
 */}}
 {{- define "sc-ai-bot.usesStrategist" -}}
-{{- eq .Values.seat.tier "hard" -}}
+{{- if or (ne .Values.strategist.mode "claude") .Values.strategist.llm.existingSecret -}}true{{- else -}}false{{- end -}}
 {{- end }}
 
 {{/*

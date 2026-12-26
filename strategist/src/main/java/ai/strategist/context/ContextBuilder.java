@@ -10,9 +10,7 @@ import engine.catalog.Faction;
 /**
  * Assembles the three-tier prompt of docs/architecture.md §5.6.2 from a {@link SituationReport}:
  * the static prefix for the report's faction and ruleset ({@link StaticPrefix}), the slow tier
- * (profile, last plan with its deviations, the reflection memo the strategist wrote after the
- * round before) and the
- * volatile tier (phase, board, panels, hand, Event cards, beliefs, legal options, pre-evaluated
+ * (the last plan and its notes) and the volatile tier (phase, board, panels, hand, Event cards, beliefs, legal options, pre-evaluated
  * candidates, the delta of an urgent report). Runs in the strategist container; reads nothing but
  * the report and the catalog.
  */
@@ -32,8 +30,6 @@ public final class ContextBuilder {
     /** The per-round tier, rendered from the report alone. */
     public static String slowTier(SituationReport r) {
         StringBuilder out = new StringBuilder("# This game\n");
-        out.append("Doctrine: ").append(r.profile().doctrine()).append(". Temperament: ").append(r.profile().temperament())
-                .append(". Plan within them.\n");
         if (r.budget().tokenCap() > 0) {
             out.append("Token budget: ").append(r.budget().tokensUsed()).append(" of ").append(r.budget().tokenCap()).append(" used.\n");
         }
@@ -45,15 +41,6 @@ public final class ContextBuilder {
                 out.append("Your notes then: ").append(last.plan().notes()).append('\n');
             }
         }
-        if (!r.memo().isEmpty()) {
-            out.append("\n## Your reflection on the round before\n").append(r.memo()).append('\n');
-        }
-        if (!r.deviations().isEmpty()) {
-            out.append("\n## Where the seat deviated from it\n");
-            for (SituationReport.Deviation d : r.deviations()) {
-                out.append("- ").append(d.kind().name().toLowerCase()).append(": ").append(d.intent()).append(" — ").append(d.reason()).append('\n');
-            }
-        }
         return out.toString();
     }
 
@@ -63,7 +50,7 @@ public final class ContextBuilder {
         out.append("Call: ").append(r.callKind().wire()).append(r.priority() == ai.api.Priority.URGENT ? " (urgent)" : "")
                 .append(". You are ").append(r.seat()).append(". ").append(r.phase()).append(".\n");
         if (!r.delta().isEmpty()) {
-            out.append("What changed since your plan: ").append(r.delta()).append('\n');
+            out.append(r.delta()).append('\n');
         }
         out.append("\n## Board\n").append(r.board());
         out.append("\n## Players\n").append(r.panels());
@@ -97,25 +84,15 @@ public final class ContextBuilder {
             out.append(p.name()).append(" [").append(p.id()).append("] ").append(p.areas()).append(" areas, ");
         }
         out.setLength(out.length() - 2);
-        out.append(".\nPlays: ").append(String.join(", ", r.universe().plays())).append(".\n");
+        out.append(".\n");
         if (!r.candidates().isEmpty()) {
-            out.append("\n## Pre-evaluated candidates (score by the evaluator; higher is better)\n");
+            out.append("\n## Plans written by rule that work (score at the round's end against simple opponents; higher is better)\n");
             for (SituationReport.Candidate c : r.candidates()) {
-                out.append("- ").append(c.command()).append(": ").append(String.format(java.util.Locale.ROOT, "%.1f", c.score()));
-                if (!c.note().isEmpty()) {
-                    out.append(" — ").append(c.note());
-                }
-                out.append('\n');
+                out.append("- ").append(c.note()).append(" (").append(String.format(java.util.Locale.ROOT, "%.1f", c.score())).append("): ")
+                        .append(c.command()).append('\n');
             }
         }
-        if (r.callKind() == ai.api.CallKind.REFLECTION) {
-            out.append("\nThis is a reflection call: the round is over and nothing you answer now is executed. ")
-                    .append("In notes, write the memo your next round's plan will read — what your plan expected, what actually ")
-                    .append("happened (above, under what changed), and what to do differently — in two to four sentences. ")
-                    .append("Leave plays, orders and contingencies empty.\n");
-        } else {
-            out.append("\nAnswer with the plan JSON.\n");
-        }
+        out.append("\nAnswer with the plan JSON.\n");
         return out.toString();
     }
 }

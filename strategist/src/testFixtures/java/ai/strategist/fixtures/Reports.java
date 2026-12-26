@@ -2,15 +2,11 @@ package ai.strategist.fixtures;
 
 import ai.api.Assumptions;
 import ai.api.CallKind;
-import ai.api.Contingency;
-import ai.api.Directive;
 import ai.api.Json;
 import ai.api.Plan;
 import ai.api.Priority;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
-import ai.api.Trigger;
-import ai.api.TriggerKind;
 import ai.api.Usage;
 import java.util.List;
 import java.util.Optional;
@@ -32,11 +28,10 @@ public final class Reports {
                 "threats: tarsonis 0; chau-sara 3",
                 List.of(new SituationReport.Candidate("BUILD tarsonis", 12.5, "economy")),
                 new SituationReport.ProfileSummary("CP_RACE", "BALANCED", "Kerrigan: ruthless"),
-                Optional.empty(), "", List.of(), new SituationReport.Budget(400_000, 0), "",
+                Optional.empty(), new SituationReport.Budget(400_000, 0), "",
                 new SituationReport.Universe(
                         List.of(new SituationReport.PlanetInfo("tarsonis", "Tarsonis", 3, true),
                                 new SituationReport.PlanetInfo("chau-sara", "Chau Sara", 2, true)),
-                        List.of("EXPAND_FOUND_BASE", "CLAIM_AREAS", "ECONOMY_TURN", "ASSAULT", "REINFORCE"),
                         List.of("player1", "player2"), 2, 1),
                 new Assumptions(seq, 2, "CP_RACE", "h1", List.of()));
     }
@@ -46,16 +41,11 @@ public final class Reports {
     }
 
     public static RoundPlan roundPlan() {
-        return new RoundPlan(
-                List.of(new RoundPlan.PlayChoice("EXPAND_FOUND_BASE", "chau-sara", "tarsonis", 1)),
-                List.of(new RoundPlan.OrderIntent(RoundPlan.OrderKind.BUILD, "chau-sara", "found a base", RoundPlan.StackPreference.EARLY),
-                        new RoundPlan.OrderIntent(RoundPlan.OrderKind.MOBILIZE, "chau-sara", "land", RoundPlan.StackPreference.LATE)),
-                List.of("worker"), List.of(), RoundPlan.Aggression.MEDIUM,
-                List.of(new RoundPlan.AreaRef("tarsonis", 0)), List.of(),
-                List.of(new RoundPlan.Posture("tarsonis", RoundPlan.PostureKind.FORTRESS, List.of(0))),
-                RoundPlan.RetreatPolicy.WHEN_OUTNUMBERED,
-                List.of(new Contingency(Trigger.onPlanet(TriggerKind.ENEMY_ORDER_PLACED_ON_PLANET, "tarsonis"),
-                        Directive.order("BUILD", "tarsonis", "cover the token"))),
+        return new RoundPlan("Found a base on Chau Sara.",
+                List.of(new RoundPlan.Order(RoundPlan.OrderKind.MOBILIZE, "chau-sara", "land",
+                                List.of(new RoundPlan.Move("zerg_zergling", 2, "tarsonis", 0, 1)), List.of()),
+                        new RoundPlan.Order(RoundPlan.OrderKind.BUILD, "chau-sara", "found a base", List.of(),
+                                List.of(new RoundPlan.Buy("base", 1, 1, "")))),
                 "Expand over the transport.");
     }
 

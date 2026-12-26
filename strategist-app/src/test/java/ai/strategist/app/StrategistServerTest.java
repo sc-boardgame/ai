@@ -41,7 +41,7 @@ class StrategistServerTest {
                 new Usage("claude-opus-5", 9000, 12000, 0, 800), "req_rec");
         RecordedStrategist strategist = new RecordedStrategist(List.of(
                 new Recording("game-1", "player1", 42, CallKind.DEEP, Optional.of(plan), "", plan.usage()),
-                new Recording("game-1", "player1", 43, CallKind.DRAFT, Optional.empty(), "refusal", new Usage("claude-sonnet-5", 500, 0, 0, 3))));
+                new Recording("game-1", "player1", 43, CallKind.REPAIR, Optional.empty(), "refusal", new Usage("claude-sonnet-5", 500, 0, 0, 3))));
         meter = new TokenMeter(1_000_000);
         Scheduler scheduler = new Scheduler(new BudgetedStrategist(strategist, meter), PlanRequest::of);
         server = new StrategistServer(scheduler, new Metrics(scheduler, meter), 0);
@@ -84,9 +84,9 @@ class StrategistServerTest {
         assertEquals(404, get("v1/plans/latest?seat=player2").statusCode());
 
         // A situation the recording answers with a refusal: the long-poll ends with 204, tokens are metered.
-        SituationReport refused = Reports.report("player1", 43, CallKind.DRAFT).withPriority(Priority.URGENT, 8000);
+        SituationReport refused = Reports.report("player1", 43, CallKind.REPAIR).withPriority(Priority.URGENT, 8000);
         assertEquals(202, post("v1/situations", Json.write(refused)).statusCode());
-        assertEquals(204, get("v1/plans/wait?seat=player1&seq=43&callKind=draft&timeoutMs=2000").statusCode());
+        assertEquals(204, get("v1/plans/wait?seat=player1&seq=43&callKind=repair&timeoutMs=2000").statusCode());
         // Never posted: 204 at the timeout.
         long t0 = System.nanoTime();
         assertEquals(204, get("v1/plans/wait?seat=player1&seq=99&callKind=deep&timeoutMs=50").statusCode());

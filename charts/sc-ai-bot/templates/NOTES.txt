@@ -1,4 +1,4 @@
-{{ .Values.seat.player }} of game {{ .Values.seat.gameId }} is now played by an AI ({{ .Values.seat.tier }}).
+{{ .Values.seat.player }} of game {{ .Values.seat.gameId }} is now played by an AI.
 
   Deployment  {{ include "sc-ai-bot.fullname" . }}
   Brain       {{ include "sc-ai-bot.brainImage" . }}

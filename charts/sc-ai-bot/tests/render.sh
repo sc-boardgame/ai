@@ -6,8 +6,8 @@
 #
 # WHY THIS EXISTS
 # `helm lint` proves the templates parse. It does not prove that SCBG_SEAT_TOKENS is still wired
-# to the game's own Secret key, that the strategist container still appears for `hard` and only
-# for `hard`, that SC_TOKEN_CAP is still an integer rather than `2e+06`, that the egress policy
+# to the game's own Secret key, that the strategist container still appears with a key and only
+# with one, that SC_TOKEN_CAP is still an integer rather than `2e+06`, that the egress policy
 # still names port 5353, or that a bot pod still carries labels the GAME's Service cannot select.
 # Every one of those is a well-meaning edit away from being dropped, and every one fails as
 # something that does not look like a chart problem — a bot that starts and never moves, a seat

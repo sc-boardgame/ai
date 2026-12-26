@@ -18,9 +18,9 @@ WORKDIR /workspace
 
 # Wrapper + build scripts first, so dependency resolution caches independently of sources.
 #
-# **Every module `brain-app` reaches, directly or not.** It pulls in `strategist` for the Hard tier
-# (`HardTier` is the only thing that dials SC_STRATEGIST_URL) and `api` through `playbook`, which
-# re-exports it — `api(project(":api"))`, so `RoundPlan` and `Deviation` are on playbook's own
+# **Every module `brain-app` reaches, directly or not.** It pulls in `strategist` for the seat
+# itself and `api` through `playbook`, which
+# re-exports it — `api(project(":api"))`, so `RoundPlan` is on playbook's own
 # compile classpath. A module missing from this list still *configures*, because
 # settings.gradle.kts includes it either way; it fails later, at `installDist`, as "package
 # RoundPlan does not exist", which reads like a source error rather than a missing COPY.

@@ -1,8 +1,6 @@
 package ai.strategist.context;
 
 import ai.api.PlanSchema;
-import ai.playbook.Play;
-import ai.playbook.Playbook;
 import engine.catalog.BuildingDef;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
@@ -33,8 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * ruleset from the rules text and the {@link Catalog}: the rules digest, the faction sheet (units
  * with type, targeting, support, cost and the building that unlocks them; buildings; modules;
  * starting forces; the Special Victory text), the faction's Technology cards and the Combat deck's
- * composition, the Event card reference, the strategy knowledge base with the playbook's play
- * descriptions, and the output rules with the plan schema. Byte-stable: the same inputs always give
+ * composition, the Event card reference, the strategy knowledge base and
+ * the output rules with the plan schema. Byte-stable: the same inputs always give
  * the same text, so the prompt cache hits from the second call on.
  */
 public final class StaticPrefix {
@@ -55,15 +53,14 @@ public final class StaticPrefix {
         out.append("You are the strategist of one seat in StarCraft: The Board Game (Fantasy Flight, 2007")
                 .append(broodWar ? ", with the Brood War expansion" : "").append("). You play ").append(display(faction))
                 .append(". ").append(KnowledgeBase.persona(faction)).append('\n')
-                .append("You never act yourself: the seat's fast layers place orders, move units and fight from your plan, ")
-                .append("and report where they deviated. Plan in named plays; derive the four orders from them; ")
-                .append("precompute contingencies for the surprises you expect.\n\n");
+                .append("You plan one round at a time. Your plan is carried out exactly as written: the orders in your order, ")
+                .append("the units you name to the areas you name, the purchases you list. Battles, cards and payments are ")
+                .append("handled for you.\n\n");
         out.append(RulesDigest.extract(rulesMarkdown, broodWar)).append('\n');
         factionSheet(out, catalog, faction, broodWar);
         technology(out, catalog, faction, broodWar);
         eventCards(out, catalog, broodWar);
         out.append("# Strategy guide\n\n").append(KnowledgeBase.general()).append('\n');
-        playbook(out);
         out.append(KnowledgeBase.faction(faction)).append('\n');
         outputRules(out);
         return out.toString();
@@ -259,31 +256,28 @@ public final class StaticPrefix {
         return stop > 40 && stop < t.length() - 1 ? t.substring(0, stop + 1) : (t.length() > 160 ? t.substring(0, 157) + "…" : t);
     }
 
-    private static void playbook(StringBuilder out) {
-        out.append("## The playbook (plays a plan may name; the fast layers know how to run them)\n");
-        for (Play p : Playbook.ALL) {
-            out.append("- ").append(p.name()).append(": ").append(p.description()).append(" Orders: ");
-            for (Play.OrderSpec o : p.orders()) {
-                out.append(o.type().name().toLowerCase()).append(" on ").append(o.where().name().toLowerCase())
-                        .append(" (").append(o.timing().name().toLowerCase()).append("); ");
-            }
-            out.append("rules ").append(String.join(", ", p.rules().stream().map(r -> r.name().replace('_', '-')).toList()))
-                    .append(".\n");
-        }
-        out.append('\n');
-    }
-
     private static void outputRules(StringBuilder out) {
-        out.append("# Output rules\n")
+        out.append("# How to plan a round\n")
+                .append("1. Look at the board first: what pays conquest points each round, what is free to take, what the enemy can reach, ")
+                .append("what you would lose if you moved.\n")
+                .append("2. Pick one goal that is worth the round. Found a base next door while it is free; take or hold conquest points; ")
+                .append("break an attack before it lands; otherwise grow the economy.\n")
+                .append("3. Write the orders in the order they execute. Check for each one: will the units, the transport, the building and ")
+                .append("the workers it needs be there at that moment? An earlier Build can supply them.\n")
+                .append("4. Check the board you leave behind: every base has a guard, no single unit stands where a group can reach it.\n\n")
+                .append("# Output rules\n")
                 .append("- Answer with one JSON object matching the schema below and nothing else.\n")
-                .append("- Reference planets by the id in brackets on the board, plays by their playbook name, players by their id.\n")
-                .append("- orders lists the four placements in the order you want them placed; the first placed sits at the bottom of ")
-                .append("its stack and executes last (PLAN-BG-080). Only planets marked placeable are legal (PLAN-BG-040).\n")
-                .append("- Prefer the pre-evaluated candidates unless you have a reason; say the reason in notes.\n")
-                .append("- Contingencies use the fixed trigger vocabulary; write at most four, for the surprises the beliefs make likely.\n")
-                .append("- Plan within the doctrine and temperament you are given; notes is the commander's log, two to four sentences.\n")
-                .append("- A reflection call (Call: reflection) is answered with the same object, plays, orders and contingencies ")
-                .append("empty and notes carrying the memo your next plan will read.\n\n")
+                .append("- orders are listed in execution order, first to execute first; the token stacks are derived from that. The enemy ")
+                .append("acts between your orders.\n")
+                .append("- A Mobilize is placed on the planet the units go TO. Units come from that planet or over your own transport from a ")
+                .append("planet next to it. List every move; a unit you do not list stays where it is.\n")
+                .append("- To found a base next door: Mobilize to the planet, then Build there with a base in the area you landed in. Without a ")
+                .append("transport, a Build at home that buys it goes first.\n")
+                .append("- An area marked flyers-only takes flying units only, ground-only ground units only. limit is the most units an area holds; ")
+                .append("an attack may bring two more.\n")
+                .append("- One Mobilize may enter one enemy area.\n")
+                .append("- buys are bought in the listed order while the workers last. Leave buys empty to let them be chosen for you.\n")
+                .append("- The plans written by rule all work. Use one, change one, or write a better one.\n\n")
                 .append("## Plan schema\n").append(PlanSchema.text()).append('\n');
     }
 

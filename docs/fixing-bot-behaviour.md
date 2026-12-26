@@ -1,6 +1,6 @@
 # Fixing what the bot does — a working guide for behaviour bug reports
 
-> For the developer handed a report of the shape *"in a game against a Medium bot, the AI did X,
+> For the developer handed a report of the shape *"in a game against the AI, it did X,
 > which makes no sense because Y"*. It says where a decision like X is made, how to get the bot to
 > make it again on your machine, what a fix may and may not touch, and what has to be true before
 > the fix is committed. It assumes nothing beyond this repository and its two siblings. What the
@@ -11,8 +11,8 @@
 
 ## 0. The short version
 
-1. **Read the report for the tier and the ruleset first.** Easy is *meant* to be noisy (§2.3);
-   Hard has a layer the other tiers do not (§2.2). A "silly" Easy decision is often the design.
+1. **Find the round's plan first** (§2.2). Most senseless moves are a plan that made no sense or a
+   plan that was not carried out, and those are different places in the code.
 2. **Turn the symptom into a decision cluster** with the table in §4.2. That names the class the
    decision came from, and the provider string you will see in the journal.
 3. **Find the decision in a journal** (§3) — the pod's `/journal/decisions.jsonl` if it still
@@ -79,7 +79,7 @@ The engine's shape matters to you because the bot reads it directly:
 
 ### 2.1 The pipeline
 
-Every decision, at every tier, goes through the same spine (`system.md` §1–§4):
+Every decision goes through the same spine (`system.md` §1–§4):
 
 ```
 SeatInput(view, legal commands, seq)  +  SeatMemory
@@ -115,39 +115,26 @@ provider chain for that cluster  ──▶  Decision(command, cluster, provider,
   and `ThreadLocalRandom` do not exist in this codebase and must not start to.
 
 The reflex policies and what each decides are tabulated in `system.md` §4; the Planning-phase
-planners in §6; the tactician's searches in §7a; the Hard seat in §15.
+planners in §6; the tactician's searches in §7a; the AI seat in §15.
 
-### 2.2 The tiers: which code ran
+### 2.2 Which code ran
 
-The tier in the report tells you which classes were in the loop. This is the wiring in
-`brain-app`'s `Main.bot` (container) and `sim`'s `ArenaMain.factory` (arena):
+There is one AI, `PlanSeat` (`system.md` §15), built by `brain-app`'s `Main` and, in the arena, by
+`PlanSeatFactory` (`ai`). Its provider string tells you where a decision came from:
 
-| Tier (`SC_TIER`) | Bot | Planning placements | Move Units | Battles | Build / Research | Event cards, discard, reveal, setup, everything else |
-|---|---|---|---|---|---|---|
-| `easy` | `ReflexBot`, profile `PolicyProfile.EASY` (every temperature 1.0) | `PlaybookOrderPlanner` | `MobilizePolicy` | `BattlePolicy` | `BuildPolicy`, `ResearchPolicy` | reflex policies |
-| `medium` (default) | `TacticalBot`, `Budget.MEDIUM` | top-K of the playbook planner, re-ranked by rollout (`tactician.planning`) | stance search, then `MobilizePolicy` under the chosen stance (`tactician.mobilize[…]`) | `BattleSearch` over the reflex ranking's top K (`tactician.battle`) | reflex ranking's top K re-ranked by rollout (`tactician.shopping`) | reflex policies |
-| `commander` | `TacticalBot`, `Budget.COMMANDER` | as medium, bigger budget | as medium | as medium, plus ISMCTS for card placement (`tactician.ismcts`) | as medium | reflex policies |
-| `hard` | `HardSeat` around a `TacticalBot` (`Budget.HARD`), planner `PlanAwareOrderPlanner` | the strategist's plan and fired contingencies rank first, then the playbook (`…+plan.v<n>`) | as medium | as medium | as medium | reflex policies; strategic clusters may *wait* for a plan first |
+- **`plan…`** — `PlanExecutor` did what the round's plan says. If the move is senseless the plan was:
+  a draft (`PlanDrafts`, and `PlanTrial.score` for why it beat the others) or the strategist's (the
+  prompt: `StaticPrefix`, `KnowledgeBase`, `ReportBuilder`). A plan that could not work and was
+  played anyway is a fault `PlanTrial.rehearse` should have reported.
+- **anything else** — the plan left it open and `TacticalBot` answered: battles, cards, payments,
+  purchases the plan does not name. `BattleSearch` and the shopping search pick among the reflex
+  ranking's top candidates by rollout and `Evaluator`; if the sensible move never made that
+  shortlist, the reflex scorer is what to fix.
 
-Three consequences that decide where you look:
+`GameStory <seed> ai ai` prints a whole game with every plan and what each order did: read that
+before anything else.
 
-- **At every tier, the reflex policies are the floor.** The tactician searches over candidates
-  *the reflex ranking produced*: `BattleSearch` takes the reflex battle heuristics' top `battleTopK`,
-  the shopping search the reflex purchase ranking's top `shoppingTopK`, the Planning search the
-  planner's top `planningTopK`. If the sensible move never made the reflex shortlist, no amount of
-  search will find it. Fixing the reflex scorer often fixes Medium and Hard for free.
-- **Search picks *among* the shortlist by rollout + `Evaluator`.** If the shortlist was fine and
-  the search still chose badly, the question is what the rollout could see: the horizon
-  (`Rollout.Horizon.orderResolved` / `roundEnd`), the sample count, and whether the evaluator can
-  even tell the candidates apart. A two-sample rollout cannot read a difference the evaluator does
-  not score (the gold-token case in §4.3 was exactly this).
-- **Hard adds advice, not a new decision engine.** The plan changes the *ranking* the playbook
-  planner produces (directives +1000, plan plays +500, plan orders +200) and is dropped with a
-  recorded `Deviation` when infeasible (`ILLEGAL`) or harmful by the reflex score (`DOMINATED`).
-  "The Hard bot ignored its plan" is a `PlanAwareOrderPlanner` question; "the plan was bad" is a
-  prompt/knowledge-base question (§4.2, last rows).
-
-### 2.3 Profiles: the bot the report saw may not be `DEFAULT`
+### 2.3 Profiles
 
 `PolicyProfile(doctrine, temperament, temperatures)` shapes every layer:
 
@@ -161,18 +148,8 @@ Three consequences that decide where you look:
 - **Temperatures**: `DEFAULT` is `(tactical 0.15, strategic 0.3, cards 0.5)`; `EASY` is `1.0`
   everywhere.
 
-**In the cluster, `SC_PROFILE` defaults to `random`**: the profile is sampled by
-`PolicyProfile.random(DecisionRng.of(seed, seat, -1))` with `SC_SEED` = the game's seed (the
-manager passes the game seed through untouched, so that the choices replay). The manager's
-`game_seat.profile` column holds the `SC_PROFILE` text — `random`, or `DOCTRINE:TEMPERAMENT` if the
-owner pinned one. So before calling a decision wrong, know the doctrine and temperament it was
-made under. A `DEFENSIVE` `TURTLE` refusing a 3-vs-2 attack is behaving; a `BALANCED` `CP_RACE`
-doing it is a bug. The arena lets you pin either: `reflex:TURTLE:DEFENSIVE`.
-
-**Easy is noisy on purpose.** At temperature 1.0 the softmax picks a candidate scored 2 points
-below the best a good fraction of the time. A report against Easy needs the journal line: if the
-right option had the top score and the bot sampled another, that is the tier working. Only fix
-Easy if the *scores* were wrong.
+The AI seat always plays `PolicyProfile.DEFAULT`. The arena can pin others for the reflex bot:
+`reflex:TURTLE:DEFENSIVE`.
 
 ---
 
@@ -194,11 +171,10 @@ What the issue does **not** carry, and where to get it:
 
 | Missing | Where it is | Notes |
 |---|---|---|
-| Which seat was a bot, its tier, profile text, AI version | the manager's `game_seat` row: `controller`, `tier`, `profile`, `bot_version`; for `hard` also `bot_model`, `bot_effort`, `bot_token_cap` | `bot_version` is the `sc-ai-bot` chart version = the `ai` tag the pod ran. Check out that tag before reading code; behaviour on `main` may differ. |
+| Which seat was a bot, its AI version | the manager's `game_seat` row: `controller`, `bot_version`; with a provider key also `bot_model`, `bot_effort`, `bot_token_cap` | `bot_version` is the `sc-ai-bot` chart version = the `ai` tag the pod ran. Check out that tag before reading code; behaviour on `main` may differ. |
 | The bot's own decision journal | `/journal/decisions.jsonl` in the `brain` container: `oc -n sc-games cp game-<shortId>-bot-<player>-sc-ai-bot:/journal/decisions.jsonl …` (container `-c brain`) | **Dies with the pod.** A freed seat or a finished game loses it. Get it first. |
-| The bot's log | `oc -n sc-games logs deploy/game-<shortId>-bot-<player>-sc-ai-bot -c brain` | One `ai-brain: seat … tier=…` line at start, every `REJECTED …` (always a bug: the bot submitted a command the engine refused), the outcome at the end. Not one line per decision — the journal is that. |
-| A Hard seat's plans and prompts | the `strategist` container's log and metrics; a `SC_RECORDING` file only if recording was on | Without a recording, LLM answers are **not** reproducible. The Hard seat's behaviour *given* a plan is (§5.3). |
-| The profile actually sampled | recompute: `PolicyProfile.random(DecisionRng.of(gameSeed, seat, -1))` | Only if `profile` was `random`. If the doctrine switched mid-game, the journal provider string says so. |
+| The bot's log | `oc -n sc-games logs deploy/game-<shortId>-bot-<player>-sc-ai-bot -c brain` | One `ai-brain: seat …` line at start, every `REJECTED …` (always a bug: the bot submitted a command the engine refused), the outcome at the end. Not one line per decision — the journal is that. |
+| The strategist's plans and prompts | the `strategist` container's log and metrics; a `SC_RECORDING` file only if recording was on | Without a recording, LLM answers are **not** reproducible. The seat's behaviour *given* a plan is (§5.3). |
 
 ### 3.2 The journal line
 
@@ -221,7 +197,7 @@ guaranteed — they are in generation order), then **command**. The candidates a
   a penalty is missing, a board fact is wrong);
 - the good command is absent → **the candidate generator is wrong** (a filter, a loop that stops
   early, a shortlist too small, a `Board` predicate that says "cannot");
-- the good command has the best score but was not chosen → **temperature** (check the tier) or a
+- the good command has the best score but was not chosen → **temperature** or a
   **search override** (provider `tactician.*`: the rollout disagreed with the reflex ranking —
   then it is the evaluator/horizon question of §2.2);
 - provider `reflex.default` in a cluster that has a real policy → **that policy returned empty**
@@ -234,10 +210,9 @@ Provider strings you will meet:
 | `reflex.single` | `ReflexBot` when only one command was offered |
 | `reflex.setup`, `reflex.execution`, `reflex.build`, `reflex.mobilize`, `reflex.research`, `reflex.battle`, `reflex.regrouping`, `reflex.default` | the policy of that name (`brain/reflex/policies`) |
 | `reflex.orderPlanner` | `HeuristicOrderPlanner` (no playbook; the driving bots in `Games.playUntil` use it) |
-| `playbook.orderPlanner` | `PlaybookOrderPlanner` — the planner every real tier uses |
-| `playbook.planAware` | `PlanAwareOrderPlanner` (Hard) |
+| `playbook.orderPlanner` | `PlaybookOrderPlanner` — the planner behind the drafts' simulated opponents |
+| `plan`, `plan.mobilize`, `plan.build`, `plan.research` | `PlanExecutor`: the round's plan, as written |
 | `tactician.mobilize[<stance>]`, `tactician.battle`, `tactician.planning`, `tactician.shopping`, `tactician.ismcts` | `TacticalBot` and its searches |
-| suffix `+plan.v<n>` | `HardSeat`: a strategist plan version was in force |
 | suffix `{doctrine->NAME}` | `ReflexBot.maybeSwitchDoctrine` fired on this decision |
 
 ---
@@ -252,34 +227,30 @@ Provider strings you will meet:
 | "the AI stopped playing", "the game hangs on the AI's turn" | an engine stall (no seat has a legal command — `system.md` §18 lists the known frames), a dead seat client, or a slow human that looks the same from a seat | `manager/docs/runbook.md` "An AI seat is not playing"; `system.md` §18; `bot_stalled` metric |
 | the log shows `REJECTED` | a genuine bot bug, but of legality not judgement: the bot built a command the engine refused (a composed payment, a composed discard, a stale view) | `PaymentPlanner`, `RegroupingPolicy.discard`, `SeatClient` — the rejection text names the rule |
 | "the AI is too weak/strong overall" | a tuning question, not a bug | §8's ladder and matrix; not a single-report fix |
-| Easy did something random-looking | the tier's temperature (§2.3) | check the journal scores before changing anything |
 
 ### 4.2 Symptom → cluster → code
 
 The cluster is what `DecisionRouter` will report in the journal; the classes are where the
-decision is made at the reflex level, then what a higher tier adds.
+decision is made at the reflex level, then what the layers above it add.
 
-| The bot… | Cluster | Reflex code (always involved) | What Medium/Commander add | What Hard adds |
+| The bot… | Cluster | Reflex code | What `TacticalBot` adds | What the plan decides |
 |---|---|---|---|---|
-| places an order on a pointless planet; never expands; stacks Build above its own Mobilize; keeps placing Research; spends a gold token that can do nothing | `PLANNING_PLACE_ORDER` | `PlaybookOrderPlanner` (ranking), `PlayFinder` (which plays are feasible, their worth), `Playbook` (the plays' order patterns and timing), `Doctrine` (priorities, order mix), `SpecialOrderBudget` (gold tokens), `Board.mayPlaceOrder`/`areaValue`/`planetValue` | `TacticalBot.planPlacement`: top `planningTopK` re-ranked by rollout to round end; `preferredVariants` collapses gold/ordinary pairs | `PlanAwareOrderPlanner` boosts plan plays/orders; deviations |
-| places a Defend order oddly (Brood War) | `PLANNING_DEFEND_ORDER` | `PlanningPolicy` (declines by default) | — | may wait for a plan |
+| places an order on a pointless planet; never expands; stacks Build above its own Mobilize; keeps placing Research; spends a gold token that can do nothing | `PLANNING_PLACE_ORDER` | `PlaybookOrderPlanner` (ranking), `PlayFinder` (which plays are feasible, their worth), `Playbook` (the plays' order patterns and timing), `Doctrine` (priorities, order mix), `SpecialOrderBudget` (gold tokens), `Board.mayPlaceOrder`/`areaValue`/`planetValue` | `TacticalBot.planPlacement`: top `planningTopK` re-ranked by rollout to round end; `preferredVariants` collapses gold/ordinary pairs | all of it: the plan's orders, in its order |
+| places a Defend order oddly (Brood War) | `PLANNING_DEFEND_ORDER` | `PlanningPolicy` (declines by default) | — | — |
 | rotates the wrong order stack with Khala Devotee, or never rotates (Brood War) | `PLANNING_CLOSE_CHOICE` | `PlanningPolicy.rotation` (rotates only where our bottom token would jump an opponent's top one) | — | — |
 | reveals the wrong order first; forfeits an order for an Event card it should have executed (or the reverse) | `EXECUTION_REVEAL`, `EXECUTION_EXECUTE_OR_EVENT` | `ExecutionPolicy` (`revealValue`, the Event-card preference from `Temperament`) | — | — |
 | buys workers instead of units, or nothing; puts units in a bad area; builds a module before a building; raises the wrong building; never fields a flyer; founds the base in the wrong area; pays with the wrong cards | `BUILD_PURCHASES` | `BuildPolicy` (`units`, `upgrades`, `buildingValue` — a level is worth the units it newly unlocks — `base`, `areaSafety`, Make Do With Little's free worker/transport via `transportScore`), `PaymentPlanner` | `TacticalBot.shop`: top `shoppingTopK` + pass, rollout to the order's end | — |
 | moves nothing on an expansion; scatters units; attacks into a loss; refuses an obvious attack; strips its base; moves the wrong unit; shuffles a unit onto an area that earns nothing | `MOBILIZE_MOVE_UNITS`, `DEFEND_MOVE_UNITS` (also Fortified Position's Defend order in Regrouping) | `MobilizePolicy` (attack → claim → reinforce → pass; `Temperament.attackMargin`/`minGarrison`; `Board.areaValue` for targets, `Board.standingWorth` for what a claim or a vacated area is worth) | `TacticalBot.choose`: stance rollouts (`DEFAULT`, `HOLD`, `STAY`, `ATTACK(area)`), committed per order | — |
-| researches the wrong technology; skips the Combat cards | `RESEARCH` | `ResearchPolicy`, `TechnologyFit` (which units a technology is for, and whether we field or could build them), `TechValues` (`tech-values.json`), the profile's `techPath` | shopping search as for Build | may wait for a plan |
-| pairs skirmishes badly; supports the wrong one; plays the wrong card, or from the deck; picks casualties badly; retreats to the wrong area or not at all | `BATTLE_ARRANGEMENT`, `BATTLE_SUPPORT`, `BATTLE_CARD_PLACEMENT`, `BATTLE_RESOLVE`, `BATTLE_PENDING_CHOICE`, `BATTLE_RETREAT`, `BATTLE_START_ABILITIES` | `BattlePolicy` (one private method per cluster; `standardValue` scores cards, `SkirmishOutlook` decides when a skirmish is past turning and `armyWorth` which card to spend there) | `BattleSearch` over the reflex ranking's top `battleTopK`, played to the end of the battle; ISMCTS for cards at Commander | — |
-| plays a poor Event card, or resolves it against the wrong planet/player; discards its best cards | `REGROUPING_PLAY_EVENT_CARD`, `DISCARD_TO_HAND_LIMIT` | `RegroupingPolicy` (`eventCards` worth table by `EventCardEffect`, `resolutionValue` — incl. Fortified Position's Defend area and Inspiring Leadership's Stage II card — `discard`) | — | may wait for a plan |
+| researches the wrong technology; skips the Combat cards | `RESEARCH` | `ResearchPolicy`, `TechnologyFit` (which units a technology is for, and whether we field or could build them), `TechValues` (`tech-values.json`), the profile's `techPath` | shopping search as for Build | — |
+| pairs skirmishes badly; supports the wrong one; plays the wrong card, or from the deck; picks casualties badly; retreats to the wrong area or not at all | `BATTLE_ARRANGEMENT`, `BATTLE_SUPPORT`, `BATTLE_CARD_PLACEMENT`, `BATTLE_RESOLVE`, `BATTLE_PENDING_CHOICE`, `BATTLE_RETREAT`, `BATTLE_START_ABILITIES` | `BattlePolicy` (one private method per cluster; `standardValue` scores cards, `SkirmishOutlook` decides when a skirmish is past turning and `armyWorth` which card to spend there) | `BattleSearch` over the reflex ranking's top `battleTopK`, played to the end of the battle | — |
+| plays a poor Event card, or resolves it against the wrong planet/player; discards its best cards | `REGROUPING_PLAY_EVENT_CARD`, `DISCARD_TO_HAND_LIMIT` | `RegroupingPolicy` (`eventCards` worth table by `EventCardEffect`, `resolutionValue` — incl. Fortified Position's Defend area and Inspiring Leadership's Stage II card — `discard`) | — | — |
 | chooses a bad faction/Leadership card; places its planet or base badly; a bad z-axis route; starting forces in the wrong areas | `SETUP_*`, `REGROUPING_LEADERSHIP` | `SetupPolicy` (never spends Subtle Planning: it always chooses its card in the first roster), `OpeningBook` (`opening-book.json`) | — | — |
 | resolves a Stage III Leadership card badly: Tactical Mastery's tokens, Scorched Earth Policy's units, Psi-Disruptor's planet or retreat, Return To Aiur, Ultimate Sacrifice (Brood War) | `REGROUPING_LEADERSHIP_EFFECT` | `RegroupingPolicy.leadershipEffect` (`conquestTokenValue`, `retreatValue`, `sacrificeValue`) | — | — |
 | answers `reflex.default` in a cluster listed above, or the cluster is `UNKNOWN` | any | `DecisionRouter.byFrame` (a frame/kind combination it does not recognise), or the policy returned empty | — | — |
-| (Hard) ignores a sensible plan; follows a plan into an obviously bad placement | `PLANNING_PLACE_ORDER` | — | — | `PlanAwareOrderPlanner` (boosts, `DOMINATED`/`ILLEGAL` deviations), `HardSeat` (which plan version was current: `Assumptions.holdFor`), `PlanCache` |
-| (Hard) waits too long / never waits; re-plans on nothing | strategic clusters | — | — | `SurpriseScore` detectors and weights, `WaitMode` thresholds, `ThinkingClock` |
-| (Hard) the plan itself is bad | — | — | — | the prompt: `StaticPrefix`, `KnowledgeBase` (`strategist/src/main/resources/knowledge/*.md`), `ReportBuilder`/`ContextBuilder` (what the model was told), `PlanValidator` (what it may say) |
 | plays the same as last game / is readable | any | temperatures, `DecisionRng` seeding | — | — |
 
 The evaluator (`Evaluator`, `Weights`, `weights.json` if present, else `Weights.DEFAULT`) is behind
-every `tactician.*` decision and behind nothing at Easy. Its terms are named in the `Score` it
+every `tactician.*` decision and every draft plan's score. Its terms are named in the `Score` it
 returns — print `Evaluator.score(board, seat).terms()` for the two positions a rollout is choosing
 between and see which term moved.
 
@@ -410,17 +381,15 @@ for (JsonNode json : commandsFromTheIssue) {                   // the "command:"
 SeatInput in = new SeatInput(engine.viewFor(state, botSeat), engine.legalCommands(state, botSeat), seqTheBotSaw);
 ```
 
-Then build the bot the container built — `Main.bot` in `brain-app` is the reference: tier →
-`ReflexBot`/`TacticalBot`/`HardSeat`, profile from `SC_PROFILE` or
-`PolicyProfile.random(DecisionRng.of(gameSeed, seat, -1))`, `gameSeed` = `SC_SEED` — and call
-`decide`. Fidelity caveats, in decreasing order of how often they bite:
+Then build the bot the container built — `Main` in `brain-app` is the reference: a `PlanSeat` with
+`gameSeed` = `SC_SEED` — and call `decide`, starting at the round's first placement so that it makes
+its plan (`BugReportReplayTest.playRound` does this). Fidelity caveats, in decreasing order of how often they bite:
 
 - **`seq`** seeds the decision RNG. The container used the server's view `seq` (the journal
   watermark when it fetched the view). If you cannot recover it, scores reproduce and tie-breaks
   may not.
 - **Bots carry state across decisions**: `TacticalBot` commits a stance per Mobilize order,
-  `ReflexBot` switches doctrine at most once per round, `HardSeat` keeps a plan cache and a
-  snapshot for surprise detection. A fresh bot at a mid-game position may decide differently from
+  `PlanSeat` keeps the round's plan. A fresh bot at a mid-game position may decide differently from
   one that played the whole game. If it matters, fold the *whole* journal through the bot too:
   call `decide` for the bot's seat at every position where it was to act (its own commands are in
   the journal) and discard the answer.
@@ -428,8 +397,8 @@ Then build the bot the container built — `Main.bot` in `brain-app` is the refe
   the play instance; a replay from commands loses the instance, so `PlaybookOrderPlanner`'s
   "continue plays in progress" ranks slightly differently for the second to fourth placement of a
   round. Reconstruct instances from the pod journal's `playInstance` field if you have it.
-- **Hard seats**: without a `SC_RECORDING` there is no plan to replay; test the seat over a
-  `ScriptedStrategist`/scripted `Strategist` as `HardSeatTest` does, or with `NullStrategist`.
+- **The strategist**: without a `SC_RECORDING` there is no plan to replay; script the answers as
+  `PlanSeatTest` does, or use `StrategistClient.NONE`.
 
 Keep the journal and the test: a report replayed once is a regression test for the next change to
 the same cluster.
@@ -443,9 +412,8 @@ sim/build/install/sim/bin/sim 1 tactical reflex --seed 1007 --journal          #
 sim/build/install/sim/bin/sim 1 reflex:TURTLE:DEFENSIVE reflex --seed 1007 --board   # the board each round
 ```
 
-Bot specs: `random | reflex | easy | tactical | tactical:<samples>[:<battle>[:<planning>]] | hard |
-hard-seat | commander | reflex:<DOCTRINE>[:<TEMPERAMENT>]`. `hard` here is a *tactical bot at the
-Hard budget*; `hard-seat` is the real `HardSeat` over a null strategist. Note that `reflex` and
+Bot specs: `ai | random | reflex | tactical | tactical:<samples>[:<battle>[:<planning>]] |
+reflex:<DOCTRINE>[:<TEMPERAMENT>]`. `ai` is the real seat without a strategist. Note that `reflex` and
 `tactical` pin `PolicyProfile.DEFAULT` (`CP_RACE`, `BALANCED`) — use the `reflex:…` form or
 `ReflexFactory.randomProfile()` in code to see other profiles. `--stalls` prints the engine
 frames games stalled at; `REJECTED` lines are printed always.
@@ -460,7 +428,7 @@ The engine's non-negotiables carry over (`docs/implementation-plan.md` §3), and
    commands are composed payments and discards, and each is checked with the engine's own
    legality query before it is returned. Never "improve" on the engine's rules inside the bot.
 2. **Deterministic.** Randomness only through the `DecisionRng` in the `Situation`. No wall
-   clock in a decision (the Hard seat's waits are the one exception, and they only change *how
+   clock in a decision (the AI seat's wait for its plan is the one exception, and it only changes *how
    long*, never *what*).
 3. **Redacted view only.** A policy reads `Board`/`PlayerView`/`SeatMemory`. It never receives
    full state; the determinizer *samples* hidden fields for rollouts and is the only code that
@@ -480,7 +448,7 @@ The engine's non-negotiables carry over (`docs/implementation-plan.md` §3), and
    is diagnosed; a decision that journals `reflex.default` with one zero-scored candidate is
    invisible.
 8. **Both planners, or a shared home.** Anything about the worth of a placement lives where both
-   `HeuristicOrderPlanner` and `PlaybookOrderPlanner` (and through it `PlanAwareOrderPlanner`)
+   `HeuristicOrderPlanner` and `PlaybookOrderPlanner`
    read it — `SpecialOrderBudget` and `Board` are the precedents — not in one planner.
 9. **Do not bump the engine pin for a behaviour fix.** `.engine-ref` is the engine revision the
    bot is built against; changing it changes the wire manifest (`WireManifestGateTest` fails until
@@ -520,7 +488,7 @@ the shortlist better and the ladder worse is not a fix. The precedents in `git l
 - **Count the symptom** before and after over the same seeds (the `DecisionObserver` or the
   arena's `DecisionListener`, twenty to sixty games): "Mobilize orders that moved nothing", "gold
   tokens forfeited", "battles entered outnumbered".
-- **Run the ladder** for the tier the report named against the previous behaviour or against
+- **Run the ladder** against the previous behaviour or against
   `reflex`: `sim 60 tactical reflex --seed 1000` (and `--bw` if the report was Brood War). The
   reference numbers are in `system.md` §17 and `docs/plans/track-t-tactics.md`; a two-player
   Medium-vs-reflex ladder sits around 63 % over 60 seeds. A drop of a few points over 60 games is
@@ -585,32 +553,33 @@ brain/src/testFixtures/java/ai/brain/fixtures/Games.java   playUntil, DecisionOb
 playbook/src/main/java/ai/playbook/
   Playbook.java, Play.java                        the plays as data
   PlayFinder.java                                 which plays are feasible here, and their worth
-  PlaybookOrderPlanner.java, PlanAwareOrderPlanner.java
+  PlaybookOrderPlanner.java
+  PlanExecutor.java                               carries a round plan out
 tactician/src/main/java/ai/tactician/
-  TacticalBot.java                                the Medium/Commander wiring; Budget
+  TacticalBot.java                                what a plan leaves open; Budget
   Search.java, Rollout.java, Determinizer.java    flat Monte Carlo, playouts, hidden-information sampling
   BattleSearch.java, CardPlacementIsmcts.java
+  round/PlanDrafts.java, PlanTrial.java           plans written by rule; playing a plan before it is used
 strategist/src/main/java/ai/strategist/
-  hard/HardSeat.java, SurpriseScore.java, WaitMode.java, FactsBuilder.java
-  plan/PlanCache.java, Scheduler.java, Contingencies.java, ThinkingClock.java
+  seat/PlanSeat.java                              the AI seat
+  plan/PlanCache.java, Scheduler.java
   context/StaticPrefix.java, ReportBuilder.java, ContextBuilder.java, KnowledgeBase.java
 strategist/src/main/resources/knowledge/*.md      what the model is told about the game
 sim/src/main/java/ai/sim/
   Arena.java, Ladder.java, ArenaMain.java         games, ladders, the CLI
-  ReflexFactory.java, TacticalFactory.java, HardFactory.java
+  ReflexFactory.java, TacticalFactory.java, PlanSeatFactory.java, GameStory.java
   position/Position.java, PositionExporter.java   position tests
   PriorsMain.java, TechValueMain.java, MatrixMain.java, tune/TuneMain.java   the offline producers
 sim/src/test/resources/positions/                 the position suite (+ index.txt)
-brain-app/src/main/java/ai/app/Main.java          which bot the container builds for SC_TIER / SC_PROFILE / SC_SEED
+brain-app/src/main/java/ai/app/Main.java          the container: PlanSeat from the environment
 ```
 
 ## Appendix B — the container's knobs that change behaviour
 
 | Variable | Values | Effect |
 |---|---|---|
-| `SC_TIER` | `easy` \| `medium` (default) \| `commander` \| `hard` | which bot (§2.2) |
-| `SC_PROFILE` | `random` (default) \| `DOCTRINE[:TEMPERAMENT]` | the profile (§2.3); `easy` ignores it and uses `PolicyProfile.EASY` |
+| `SC_PLAN_WAIT` | seconds (60) | how long a round's first order may wait for its plan |
 | `SC_SEED` | long | the decision seed; the manager passes the game's seed |
 | `SC_PACING` | `off` \| `brisk` (default) \| `normal` | minimum visible thinking time per decision class — timing only, never the choice |
 | `SC_JOURNAL` | path | the JSON-lines decision journal (`/journal/decisions.jsonl` in the image) |
-| `SC_THINKING`, `SC_STRATEGIST_URL`, `SC_MODEL_*`, `SC_EFFORT_*`, `SC_TOKEN_CAP`, `SC_STRATEGIST_MODE`, `SC_RECORDING` | see `system.md` §10, §14, §15 | Hard only: the thinking clock, the strategist, its models, its budget, recording |
+| `SC_STRATEGIST_URL`, `SC_MODEL_*`, `SC_EFFORT_*`, `SC_TOKEN_CAP`, `SC_STRATEGIST_MODE`, `SC_RECORDING` | see `system.md` §10, §14, §15 | the strategist, its models, its budget, recording |

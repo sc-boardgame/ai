@@ -13,14 +13,14 @@ import ai.brain.profile.PolicyProfile;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
-import ai.playbook.Play;
-import ai.playbook.Playbook;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
 import engine.catalog.EventCardDef;
 import engine.catalog.EventCardKind;
 import engine.catalog.Stage;
 import engine.command.Command;
+import engine.query.ConstructionQuery;
+import engine.query.ResourcePaymentQuery;
 import engine.query.UnitQuery;
 import engine.state.Base;
 import engine.state.CardId;
@@ -31,6 +31,7 @@ import engine.state.OrderType;
 import engine.state.PlanetId;
 import engine.state.Player;
 import engine.state.PlayerId;
+import engine.state.ResourceCardId;
 import engine.state.Unit;
 import engine.state.UnitLocation;
 import engine.view.RedactedOrder;
@@ -62,14 +63,12 @@ public final class ReportBuilder {
             Priority priority,
             long deadlineMs,
             Optional<Plan> lastPlan,
-            String memo,
-            List<SituationReport.Deviation> deviations,
             SituationReport.Budget budget,
             String delta,
             List<SituationReport.Candidate> candidates) {
 
         public static Extras background(String gameId, CallKind kind) {
-            return new Extras(gameId, kind, Priority.BACKGROUND, 45_000, Optional.empty(), "", List.of(),
+            return new Extras(gameId, kind, Priority.BACKGROUND, 45_000, Optional.empty(),
                     new SituationReport.Budget(0, 0), "", List.of());
         }
     }
@@ -91,17 +90,16 @@ public final class ReportBuilder {
                     b.mayPlaceOrder(me, p)));
         }
         List<String> players = b.state().players().values().stream().map(p -> p.id().leader()).sorted().toList();
-        SituationReport.Universe universe = new SituationReport.Universe(planets,
-                Playbook.ALL.stream().map(Play::name).toList(), players, memory.round(), cycle);
+        SituationReport.Universe universe = new SituationReport.Universe(planets, players, memory.round(), cycle);
         Assumptions assumptions = new Assumptions(input.seq(), memory.round(), profile.doctrine().name(),
                 planetsHash(b), ownFaceDown(memory));
         return new SituationReport(
                 extras.gameId(), me.leader(), input.seq(), extras.callKind(), extras.priority(), extras.deadlineMs(),
-                mine.faction().name(), b.broodWar(), phase(b, memory, input), BoardText.render(b), panels(b),
+                mine.faction().name(), b.broodWar(), phase(b, memory, input), BoardText.render(b), panels(b) + means(b),
                 hand(mine), eventCardsHeld(b), beliefs(b, memory), extras.candidates(),
                 new SituationReport.ProfileSummary(profile.doctrine().name(), profile.temperament().name(),
                         KnowledgeBase.persona(mine.faction())),
-                extras.lastPlan(), extras.memo(), extras.deviations(), extras.budget(), extras.delta(), universe, assumptions);
+                extras.lastPlan(), extras.budget(), extras.delta(), universe, assumptions);
     }
 
     /** Our own face-down orders as the plan's assumptions list them. */
@@ -109,15 +107,6 @@ public final class ReportBuilder {
         List<Assumptions.Placement> out = new ArrayList<>();
         for (PlacedOrder o : memory.ownOrders()) {
             kind(o.type()).ifPresent(k -> out.add(new Assumptions.Placement(k, o.planet().name())));
-        }
-        return out;
-    }
-
-    /** Orders we revealed this round, in the same form. */
-    public static List<Assumptions.Placement> revealedByUs(SeatMemory memory) {
-        List<Assumptions.Placement> out = new ArrayList<>();
-        for (SeatMemory.RevealedOrder r : memory.revealedBy(memory.seat())) {
-            kind(r.type()).ifPresent(k -> out.add(new Assumptions.Placement(k, r.planet().name())));
         }
         return out;
     }
@@ -204,6 +193,35 @@ public final class ReportBuilder {
             out.append('\n');
         }
         return out.toString();
+    }
+
+    /** What we can pay for and build this round, and where our transports are missing. */
+    static String means(Board b) {
+        Player mine = b.mine();
+        StringBuilder out = new StringBuilder("You can build now: ");
+        out.append(String.join(", ", b.catalog().units().keySet().stream().filter(u -> b.canBuildUnitType(b.me(), u))
+                .map(u -> u.key() + " " + b.def(u).cost().mineral() + "/" + b.def(u).cost().gas()).sorted().toList()));
+        out.append(". Units per Build order: at most ")
+                .append(ConstructionQuery.unitBuildLimit(b.state(), b.catalog(), mine, false)).append(".\nYour resource cards: ");
+        Map<String, Integer> byType = new TreeMap<>();
+        for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), b.me())) {
+            ResourcePaymentQuery.typeOf(b.state(), b.catalog(), card).ifPresent(t -> byType.merge(t.name().toLowerCase(),
+                    ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0), Integer::sum));
+        }
+        out.append(byType).append(" workers' worth. Each free worker pays one mineral or gas a round.\nYour resource tokens: ")
+                .append(new TreeMap<>(mine.resourceTokens())).append(". Routes from your planets without a transport of yours: ");
+        List<String> missing = new ArrayList<>();
+        for (PlanetId p : b.placedPlanets()) {
+            if (b.baseOf(b.me(), p).isEmpty()) {
+                continue;
+            }
+            for (PlanetId next : b.adjacent(p)) {
+                if (b.transportRoutesOf(b.me(), p).stream().noneMatch(r -> b.routePlanets(r).contains(next))) {
+                    missing.add(p.name() + "-" + next.name());
+                }
+            }
+        }
+        return out.append(missing.isEmpty() ? "none" : String.join(", ", missing)).append(".\n").toString();
     }
 
     List<SituationReport.CardText> hand(Player mine) {

@@ -14,7 +14,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player2"
-    sc-boardgame.io/tier: "hard"
 spec:
   podSelector:
     matchLabels:
@@ -77,7 +76,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player2"
-    sc-boardgame.io/tier: "hard"
 # A bot never calls the Kubernetes API, so its pods get no token to lose.
 automountServiceAccountToken: false
 ---
@@ -96,7 +94,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player2"
-    sc-boardgame.io/tier: "hard"
 spec:
   # Nothing routes gameplay traffic TO a bot — it dials the game server, never the other way
   # round. This Service exists so `/metrics` and `/healthz` have a stable name to scrape.
@@ -127,7 +124,6 @@ metadata:
     sc-boardgame.io/component: ai-player
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player2"
-    sc-boardgame.io/tier: "hard"
 spec:
   # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
   # would submit commands the first did not expect and each would see the other's as its own.
@@ -152,7 +148,6 @@ spec:
         sc-boardgame.io/component: ai-player
         sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
         sc-boardgame.io/seat: "player2"
-        sc-boardgame.io/tier: "hard"
         # Selected by the second NetworkPolicy, which is what opens 443 for the provider call.
         sc-boardgame.io/strategist: "true"
     spec:
@@ -188,10 +183,6 @@ spec:
               value: "player2"
             - name: SC_GAME_ID
               value: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
-            - name: SC_TIER
-              value: "hard"
-            - name: SC_PROFILE
-              value: "TURTLE:DEFENSIVE"
             - name: SC_SEED
               # Quoted through toString for the same reason the game's seed is: an int64 near the
               # limit does not survive a YAML -> JSON -> YAML round trip as an exact number.
@@ -275,7 +266,7 @@ spec:
               # that exits at start.
               value: "500000"
             - name: SC_MODEL_DEEP
-              value: "claude-sonnet-5"
+              value: "claude-sonnet-5-6"
             - name: SC_EFFORT_DEEP
               value: "medium"
             - name: ANTHROPIC_API_KEY

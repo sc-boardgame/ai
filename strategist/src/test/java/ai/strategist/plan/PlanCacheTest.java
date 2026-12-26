@@ -9,7 +9,6 @@ import ai.api.Plan;
 import ai.api.RoundPlan;
 import ai.api.Usage;
 import ai.strategist.fixtures.Reports;
-import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -24,9 +23,9 @@ class PlanCacheTest {
     void newestPlanWhoseAssumptionsHoldWinsAndUsesAreTracked() {
         PlanCache cache = new PlanCache();
         Assumptions.Placement build = new Assumptions.Placement(RoundPlan.OrderKind.BUILD, "tarsonis");
-        cache.store(plan(10, 2, CallKind.DRAFT, List.of()));
+        cache.store(plan(10, 2, CallKind.REPAIR, List.of()));
         cache.store(plan(12, 2, CallKind.DEEP, List.of()));
-        cache.store(plan(20, 2, CallKind.DRAFT, List.of(build)));
+        cache.store(plan(20, 2, CallKind.REPAIR, List.of(build)));
 
         Assumptions beforePlacing = new Assumptions(15, 2, "CP_RACE", "h", List.of());
         PlanCache.Version v = cache.current(beforePlacing, List.of()).orElseThrow();
@@ -42,21 +41,6 @@ class PlanCacheTest {
         assertEquals(List.of(15L), cache.versions().get(1).usedBy());
         assertTrue(cache.versions().get(1).everUsed() && !cache.versions().get(0).everUsed());
         assertEquals(12, cache.byKey("player1", 12, CallKind.DEEP).orElseThrow().basedOnSeq());
-        assertTrue(cache.byKey("player1", 12, CallKind.DRAFT).isEmpty());
-    }
-
-    @Test
-    void thinkingClockBudgetsPerRoundAndPerGame() {
-        ThinkingClock clock = new ThinkingClock(Duration.ofSeconds(60), Duration.ofSeconds(100));
-        assertEquals(Duration.ofSeconds(60), clock.remaining(1));
-        clock.spend(1, Duration.ofSeconds(50));
-        assertEquals(Duration.ofSeconds(10), clock.remaining(1));
-        assertEquals(Duration.ofSeconds(50), clock.remaining(2), "the game budget caps the next round");
-        clock.spend(2, Duration.ofSeconds(70));
-        assertEquals(Duration.ZERO, clock.remaining(2));
-        assertEquals(Duration.ZERO, clock.remaining(3));
-        assertEquals(Duration.ofSeconds(120), clock.spentInGame());
-        assertEquals(Duration.ofSeconds(15), ThinkingClock.named("fast").remaining(1));
-        assertEquals(Duration.ofSeconds(60), ThinkingClock.named(null).remaining(1));
+        assertTrue(cache.byKey("player1", 12, CallKind.REPAIR).isEmpty());
     }
 }

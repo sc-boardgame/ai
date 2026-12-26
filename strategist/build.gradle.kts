@@ -11,6 +11,7 @@ dependencies {
     api(project(":api"))
     api(project(":brain"))
     implementation(project(":playbook"))
+    implementation(project(":tactician"))
     implementation("sc-boardgame:engine")
     implementation("org.pcollections:pcollections:4.0.2")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.22.1")

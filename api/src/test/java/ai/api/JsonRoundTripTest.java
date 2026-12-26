@@ -25,12 +25,9 @@ class JsonRoundTripTest {
     @Test
     void reportWithLastPlanRoundTrips() {
         SituationReport base = Fixtures.report();
-        SituationReport report = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.DRAFT, Priority.URGENT,
+        SituationReport report = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.REPAIR, Priority.URGENT,
                 8000, base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), Optional.of(Fixtures.wirePlan()),
-                "Last round the expansion fell.",
-                List.of(new SituationReport.Deviation(SituationReport.Deviation.Kind.ILLEGAL, "BUILD pridewater",
-                        "no friendly presence (PLAN-BG-040)")),
                 base.budget(), "player2 placed on tarsonis", base.universe(), base.assumptions());
         assertEquals(report, Json.read(Json.write(report), SituationReport.class));
     }
@@ -54,26 +51,20 @@ class JsonRoundTripTest {
         JsonNode schema = PlanSchema.node();
         assertEquals("object", schema.get("type").asText());
         assertEquals(false, schema.get("additionalProperties").asBoolean(true));
-        List<String> components = java.util.Arrays.stream(RoundPlan.class.getRecordComponents())
-                .map(RecordComponent::getName).toList();
-        List<String> properties = new java.util.ArrayList<>();
-        schema.get("properties").fieldNames().forEachRemaining(properties::add);
-        assertEquals(components, properties);
+        List<String> components = components(RoundPlan.class);
+        assertEquals(components, fields(schema.get("properties")));
         List<String> required = new java.util.ArrayList<>();
         schema.get("required").forEach(n -> required.add(n.asText()));
         assertEquals(components, required);
         // Structured outputs need additionalProperties:false on every object and no free maps.
         assertEveryObjectIsClosed(schema, "$");
         // The enum vocabularies in the schema are the Java enums.
-        assertEquals(names(TriggerKind.values()),
-                enumValues(schema.at("/properties/contingencies/items/properties/trigger/properties/kind")));
-        assertEquals(names(RoundPlan.Aggression.values()), enumValues(schema.at("/properties/aggression")));
-        assertEquals(names(RoundPlan.PostureKind.values()),
-                enumValues(schema.at("/properties/postures/items/properties/posture")));
-        assertEquals(names(RoundPlan.RetreatPolicy.values()), enumValues(schema.at("/properties/retreatPolicy")));
         assertEquals(names(RoundPlan.OrderKind.values()), enumValues(schema.at("/properties/orders/items/properties/type")));
-        assertEquals(names(RoundPlan.StackPreference.values()),
-                enumValues(schema.at("/properties/orders/items/properties/stackPreference")));
+        assertEquals(components(RoundPlan.Order.class), fields(schema.at("/properties/orders/items/properties")));
+        assertEquals(components(RoundPlan.Move.class),
+                fields(schema.at("/properties/orders/items/properties/moves/items/properties")));
+        assertEquals(components(RoundPlan.Buy.class),
+                fields(schema.at("/properties/orders/items/properties/buys/items/properties")));
     }
 
     @Test
@@ -105,6 +96,16 @@ class JsonRoundTripTest {
         } else if (value.isArray()) {
             value.forEach(item -> assertDeclared(item, schema.get("items"), path + "[]"));
         }
+    }
+
+    private static List<String> components(Class<?> record) {
+        return java.util.Arrays.stream(record.getRecordComponents()).map(RecordComponent::getName).toList();
+    }
+
+    private static List<String> fields(JsonNode properties) {
+        List<String> out = new java.util.ArrayList<>();
+        properties.fieldNames().forEachRemaining(out::add);
+        return out;
     }
 
     private static List<String> names(Enum<?>[] values) {

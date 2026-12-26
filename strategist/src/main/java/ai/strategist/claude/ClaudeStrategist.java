@@ -73,6 +73,9 @@ public final class ClaudeStrategist implements Strategist, AutoCloseable {
         if (result.truncated()) {
             return new PlanResponse.NoPlan("output truncated at max_tokens", usage);
         }
+        if (!result.complete()) {
+            return new PlanResponse.NoPlan("stopped: " + result.stopReason(), usage);
+        }
         RoundPlan body;
         try {
             body = Json.read(result.text(), RoundPlan.class);

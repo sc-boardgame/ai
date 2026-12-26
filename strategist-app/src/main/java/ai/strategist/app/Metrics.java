@@ -14,11 +14,14 @@ import java.util.Map;
  */
 public final class Metrics {
 
-    /** Prices per million tokens: input, output. Models not listed cost as the Sonnet class. */
+    /** Prices per million tokens: input, output, cache read. Models not listed cost as the default one. */
     static final Map<String, double[]> PRICES = Map.of(
-            "claude-opus-5", new double[] {5.0, 25.0},
-            "claude-sonnet-5", new double[] {2.0, 10.0},
-            "claude-haiku-4-5", new double[] {1.0, 5.0});
+            "claude-opus-5-6", new double[] {4.0, 20.0, 0.2},
+            "claude-opus-5", new double[] {5.0, 25.0, 0.5},
+            "claude-sonnet-5-6", new double[] {2.0, 10.0, 0.1},
+            "claude-sonnet-5", new double[] {2.0, 10.0, 0.2},
+            "claude-haiku-5-5", new double[] {0.1, 0.5, 0.01},
+            "claude-haiku-4-5", new double[] {1.0, 5.0, 0.1});
 
     private final Scheduler scheduler;
     private final TokenMeter meter;
@@ -29,8 +32,8 @@ public final class Metrics {
     }
 
     public static double costUsd(Usage u) {
-        double[] p = PRICES.getOrDefault(u.model(), PRICES.get("claude-sonnet-5"));
-        return (u.inputTokens() * p[0] + u.cacheReadTokens() * p[0] * 0.1 + u.cacheCreationTokens() * p[0] * 1.25
+        double[] p = PRICES.getOrDefault(u.model(), PRICES.get("claude-opus-5-6"));
+        return (u.inputTokens() * p[0] + u.cacheReadTokens() * p[2] + u.cacheCreationTokens() * p[0] * 1.25
                 + u.outputTokens() * p[1]) / 1_000_000.0;
     }
 

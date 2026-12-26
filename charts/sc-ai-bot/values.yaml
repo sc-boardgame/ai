@@ -32,21 +32,6 @@ seat:
   # `seatTokens` blob. A player id that is not in that blob is a container that exits at start.
   player: ""
 
-  # The difficulty ladder of ai/docs/architecture.md §5.9, and the brain's SC_TIER:
-  #   easy       reflex policies only, hot temperatures
-  #   medium     the tactician at its MEDIUM budget (the default)
-  #   commander  the tactician with ISMCTS card placement
-  #   hard       the tactician under an LLM strategist
-  # `hard` and `commander` are NOT interchangeable: only `hard` runs the strategist sidecar, and
-  # that is decided here rather than by a separate flag, so a hard seat cannot be rendered
-  # without its planner.
-  tier: medium
-
-  # The brain's SC_PROFILE: `random` — sampled per game and unknowable to opponents — or a pinned
-  # `DOCTRINE:TEMPERAMENT`, e.g. `TURTLE:DEFENSIVE`. Stored in exactly the form the brain reads,
-  # so nothing translates it twice.
-  profile: random
-
   # int64 as a **string**, quoted for the same reason the game server's seed is: an unquoted
   # integer near the int64 limit does not survive a YAML -> JSON -> YAML round trip through Argo
   # CD's valuesObject as an exact integer. Empty = the brain derives one from the seat, which is
@@ -57,10 +42,6 @@ seat:
   # SC_PACING — how long the brain waits before submitting. `brisk` (the default) keeps a bot
   # game watchable; `off` is as fast as the engine allows and is what the arena uses.
   pacing: brisk
-
-  # SC_THINKING, the §5.11 thinking clock — `fast` | `normal` | `deliberate`. Read only by the
-  # hard tier. Empty leaves the brain's own default.
-  thinking: ""
 
 # ── The game server this seat plays at ──────────────────────────────────────────────────────
 game:
@@ -130,34 +111,28 @@ brain:
   javaOpts: ""
 
 # ── The strategist sidecar ───────────────────────────────────────────────────────────────────
-# Rendered if and only if `seat.tier` is `hard`. There is no `enabled` flag on purpose: a hard
-# seat without a planner is a quietly downgraded bot, and the tier is the whole statement.
+# Rendered when `llm.existingSecret` names a key, or in a mode that needs none. A seat without it
+# plays from the plans written by rule.
 strategist:
   # SC_STRATEGIST_MODE: `claude` calls the provider; `recorded` replays a recording; `null`
   # answers "no plan" and needs no credential — the offline mode for a smoke test.
   mode: claude
   port: 8090
-  # SC_TOKEN_CAP: tokens this seat may spend before it silently falls back to the scripted
-  # layers for the rest of the game. `0` removes the cap.
+  # SC_TOKEN_CAP: tokens this seat may spend before it silently falls back to the plans
+  # written by rule for the rest of the game. `0` removes the cap.
   tokenCap: 2000000
-  # SC_MODEL_<KIND> and SC_EFFORT_<KIND> overrides, by the strategist's own call kinds. Anything
-  # not named here keeps the adapter's default, so `{ deep: claude-opus-5 }` changes the deep call
-  # and nothing else — the draft, the battle stance and the reflection memo stay on the cheaper
-  # models the ladder puts them on.
+  # SC_MODEL_<KIND> and SC_EFFORT_<KIND> overrides: `deep` is the round's plan, `repair` the one
+  # correction it may need. The repair uses the plan's model unless it is named itself.
   models: {}
-    # deep: claude-opus-5
-    # draft: claude-sonnet-5
-    # stance: claude-sonnet-5
-    # reflection: claude-sonnet-5
+    # deep: claude-opus-5-6
   # `none` | `low` | `medium` | `high` — the API's output_config.effort. `none` sends none at all.
   # An effort the strategist does not know makes the container exit at start with the name in the
-  # message, rather than quietly keeping `high` and putting the difference on the bill.
+  # message, rather than quietly keeping the default and putting the difference on the bill.
   effort: {}
-    # deep: high
+    # deep: medium
   llm:
     # The Secret holding the provider key, in this namespace: the per-seat one the manager mints
-    # from the key its owner typed into the web UI. Required when `mode: claude`; the chart refuses
-    # to render a hard seat without it rather than leaving a pod in CreateContainerConfigError.
+    # from the key its owner typed into the web UI. Empty = no strategist.
     existingSecret: ""
     apiKeyKey: ANTHROPIC_API_KEY
   resources:
@@ -233,7 +208,7 @@ terminationGracePeriodSeconds: 30
 #
 # On a `claude` strategist seat a second rule opens 443 to everything outside the private ranges.
 # Kubernetes policies select PODS, not containers, so the brain shares that allowance — it holds
-# no credential to use it with, and an easy/medium pod has no route out at all.
+# no credential to use it with, and a pod without a strategist has no route out at all.
 networkPolicy:
   enabled: true
   # The game server pods of THIS game — matched by the labels its own chart sets.
