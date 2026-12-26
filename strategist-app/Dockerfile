@@ -24,6 +24,7 @@ COPY rulesEngine/settings.gradle.kts rulesEngine/build.gradle.kts rulesEngine/gr
 # from there) and on `api` (the SituationReport/Plan schemas) — everything but sim/tactician.
 # Copy every module's sources rather than enumerate build scripts: the module set is Track S's.
 COPY rulesEngine/src rulesEngine/src
+COPY rulesEngine/docs/rules.md rulesEngine/docs/rules.md
 COPY ai/ ai/
 
 RUN cd ai && ./gradlew --no-daemon :strategist-app:installDist -x test

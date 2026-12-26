@@ -17,4 +17,5 @@ ai/wire-contract/
 ai/.git
 ai/.github
 rulesEngine/docs/
+!rulesEngine/docs/rules.md
 rulesEngine/.git
