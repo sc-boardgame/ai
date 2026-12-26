@@ -8,6 +8,6 @@ dependencies {
     // PlanAwareOrderPlanner reads the strategist's RoundPlan (docs/architecture.md §5.13).
     api(project(":api"))
     implementation("sc-boardgame:engine")
-    implementation("org.pcollections:pcollections:4.0.2")
+    implementation("org.pcollections:pcollections:5.0.0")
     testImplementation(testFixtures(project(":brain")))
 }

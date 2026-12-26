@@ -13,6 +13,6 @@ dependencies {
     implementation(project(":strategist"))
     implementation(project(":brain"))
     implementation("sc-boardgame:engine")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.22.1")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     testImplementation(testFixtures(project(":strategist")))
 }

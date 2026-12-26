@@ -4,8 +4,8 @@ dependencies {
     testImplementation(project(":brain"))
     testImplementation("sc-boardgame:engine")
     testImplementation("sc-boardgame:server")
-    testImplementation("org.pcollections:pcollections:4.0.2")
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.22.1")
+    testImplementation("org.pcollections:pcollections:5.0.0")
+    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     testImplementation(testFixtures(project(":brain")))
 }
 

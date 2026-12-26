@@ -13,10 +13,10 @@ dependencies {
     implementation(project(":playbook"))
     implementation(project(":tactician"))
     implementation("sc-boardgame:engine")
-    implementation("org.pcollections:pcollections:4.0.2")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.22.1")
+    implementation("org.pcollections:pcollections:5.0.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
     // docs/architecture.md §5.6.1: the official Anthropic Java SDK, pinned.
-    implementation("com.anthropic:anthropic-java:2.34.0")
+    implementation("com.anthropic:anthropic-java:3.27.0")
     testImplementation(testFixtures(project(":brain")))
     testFixturesImplementation(project(":api"))
 }

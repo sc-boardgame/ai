@@ -10,7 +10,7 @@
 #
 # Same build context as the brain image — the PARENT directory holding `ai/` and `rulesEngine/`:
 #   docker build -f ai/strategist-app/Dockerfile .
-FROM eclipse-temurin:24-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
 COPY ai/gradlew                    ai/gradlew
@@ -30,7 +30,7 @@ COPY ai/ ai/
 RUN cd ai && ./gradlew --no-daemon :strategist-app:installDist -x test
 
 # ---- runtime stage -----------------------------------------------------------
-FROM eclipse-temurin:24-jre AS runtime
+FROM eclipse-temurin:25-jre AS runtime
 
 RUN groupadd --system --gid 10001 scbg \
  && useradd  --system --uid 10001 --gid scbg --create-home scbg

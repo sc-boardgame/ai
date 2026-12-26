@@ -5,7 +5,7 @@ subprojects {
     extensions.configure<JavaPluginExtension> {
         toolchain {
             // Must match the engine's toolchain exactly — a mismatch breaks the composite build.
-            languageVersion = JavaLanguageVersion.of(24)
+            languageVersion = JavaLanguageVersion.of(25)
         }
     }
 
@@ -14,7 +14,7 @@ subprojects {
     }
 
     dependencies {
-        "testImplementation"(platform("org.junit:junit-bom:5.11.3"))
+        "testImplementation"(platform("org.junit:junit-bom:6.1.3"))
         "testImplementation"("org.junit.jupiter:junit-jupiter")
         "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
     }

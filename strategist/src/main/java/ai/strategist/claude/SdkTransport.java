@@ -52,7 +52,7 @@ public final class SdkTransport implements ClaudeTransport {
         try {
             message = client.messages().create(params, options);
         } catch (AnthropicServiceException e) {
-            throw new ProviderException(e.errorType().map(Object::toString).orElse("api error") + ": " + e.getMessage(),
+            throw new ProviderException(e.type().map(Object::toString).orElse("api error") + ": " + e.getMessage(),
                     e.statusCode(), e);
         } catch (AnthropicIoException e) {
             throw new ProviderException("connection: " + e.getMessage(), 0, e);

@@ -13,7 +13,7 @@
 #
 # Context-trimming is `Dockerfile.dockerignore` next to this file (BuildKit's per-Dockerfile ignore
 # file); CI copies it to the context root for kaniko, which only reads a root `.dockerignore`.
-FROM eclipse-temurin:24-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
 # Wrapper + build scripts first, so dependency resolution caches independently of sources.
@@ -58,7 +58,7 @@ COPY ai/brain-app     ai/brain-app
 RUN cd ai && ./gradlew --no-daemon :brain-app:installDist -x test
 
 # ---- runtime stage -----------------------------------------------------------
-FROM eclipse-temurin:24-jre AS runtime
+FROM eclipse-temurin:25-jre AS runtime
 
 RUN groupadd --system --gid 10001 scbg \
  && useradd  --system --uid 10001 --gid scbg --create-home scbg

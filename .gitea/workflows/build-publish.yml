@@ -45,7 +45,7 @@ env:
   STRATEGIST_IMAGE: ai-strategist
   CHART_NAME: sc-ai-bot
   HELM_VERSION: v3.16.3
-  JDK_IMAGE: eclipse-temurin:24-jdk
+  JDK_IMAGE: eclipse-temurin:25-jdk
   GRADLE_IMAGE: gradle:8.14.0-jdk24
   POD_MTU: 1400
   BUILD_NET: scbg-build-mtu1400

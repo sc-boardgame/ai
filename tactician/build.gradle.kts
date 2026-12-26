@@ -4,6 +4,6 @@ dependencies {
     implementation(project(":brain"))
     implementation(project(":playbook"))
     implementation("sc-boardgame:engine")
-    implementation("org.pcollections:pcollections:4.0.2")
+    implementation("org.pcollections:pcollections:5.0.0")
     testImplementation(testFixtures(project(":brain")))
 }

@@ -41,7 +41,7 @@ Modules and the direction of dependencies:
 `settings.gradle.kts` finds `rulesEngine` (and, for `wire-contract`, `server`) as sibling
 checkouts by walking up from the repository root, the same way `server` finds the engine.
 `.engine-ref` and `.server-ref` name the revisions CI checks out beside the repository. The
-toolchain is Java 24, as in the engine.
+toolchain is Java 25, as in the engine.
 
 ## 2. The seat model (`ai.brain.seat`)
 
@@ -598,7 +598,7 @@ One AI seat is one Helm release. Operating notes: [`../deploy/README.md`](../dep
 
 **Images** (`brain-app/Dockerfile`, `strategist-app/Dockerfile`; both built from the parent
 directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain` runs
-`ai.app.Main` on `eclipse-temurin:24-jre` as UID 10001 with `-XX:+UseSerialGC
+`ai.app.Main` on `eclipse-temurin:25-jre` as UID 10001 with `-XX:+UseSerialGC
 -XX:MaxRAMPercentage=50` (a ~384 Mi heap under the chart's 768 Mi limit), `SC_HEALTH_PORT=8080`,
 `SC_JOURNAL=/journal/decisions.jsonl`, `SC_WAIT_FOR_GAME` (`brain.waitForGameSeconds`);
 `ai-strategist` runs `ai.strategist.app.Main` on 8090

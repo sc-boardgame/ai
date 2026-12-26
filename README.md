@@ -85,7 +85,7 @@ and the wire-manifest gate are built and tested but unproven against a real clus
 
 ## Build and run
 
-Requires a **Java 24 JDK** and the `rulesEngine` sibling checkout (and, for the `wire-contract`
+Requires a **Java 25 JDK** and the `rulesEngine` sibling checkout (and, for the `wire-contract`
 tests, the `server` sibling checkout), exactly like `server`:
 
 ```sh
@@ -96,7 +96,7 @@ SC_BASE=http://localhost:7070 SC_SEAT=player2 SC_TOKEN=<seat token> brain-app/bu
 ```
 
 `gradle.properties` forbids Gradle from downloading a JDK; point it at one with
-`org.gradle.java.installations.paths=/path/to/jdk-24` in `~/.gradle/gradle.properties` if the JDK
+`org.gradle.java.installations.paths=/path/to/jdk-25` in `~/.gradle/gradle.properties` if the JDK
 is not on the default search path.
 
 ## Releasing

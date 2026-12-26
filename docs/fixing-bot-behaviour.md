@@ -499,7 +499,7 @@ the shortlist better and the ladder worse is not a fix. The precedents in `git l
 Build and run:
 
 ```
-./gradlew build                                           # everything, needs Java 24 + sibling rulesEngine (+ server for wire-contract)
+./gradlew build                                           # everything, needs Java 25 + sibling rulesEngine (+ server for wire-contract)
 ./gradlew :brain:test --tests 'ai.brain.reflex.policies.*' # one module, one package
 ./gradlew :sim:test --tests 'ai.sim.position.PositionSuiteTest'
 ./gradlew :sim:installDist && sim/build/install/sim/bin/sim …

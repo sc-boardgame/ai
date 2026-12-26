@@ -2,7 +2,7 @@
 
 Read [`README.md`](README.md) and [`docs/`](docs). The build needs checkouts of [rulesEngine](https://github.com/sc-boardgame/rulesEngine) and [server](https://github.com/sc-boardgame/server) next to it, at the revisions pinned in [`.engine-ref`](.engine-ref) and [`.server-ref`](.server-ref).
 
-A Java 24 JDK.
+A Java 25 JDK.
 
 ```sh
 ./gradlew build         # compile + tests

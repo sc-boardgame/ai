@@ -15,7 +15,7 @@ It is not an AI. It exists to prove the seat-client loop, to measure the decisio
 # 1. build the console core once
 (cd ../../../ui-console && npm install && npm run build)
 
-# 2. start a server with a known roster and injected seat tokens (JDK 24)
+# 2. start a server with a known roster and injected seat tokens (JDK 25)
 (cd ../../../server && ./gradlew installDist -q && \
   SCBG_PLAYERS=player1,player2 SCBG_RULESET='{"broodWar":false,"variants":[]}' SCBG_SEED=4242 \
   SCBG_SEAT_TOKENS=player1=tokA,player2=tokB SCBG_ADMIN_TOKEN=dev SCBG_PERSISTENCE=memory \

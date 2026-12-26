@@ -29,7 +29,7 @@ takes the Deployment with it. Deleting the game deletes all of them.
 | `registry.example.com/sc-boardgame/ai-brain` | [`brain-app/Dockerfile`](../brain-app/Dockerfile) | `ai.app.Main` | 8080 (`/healthz`, `/metrics`) | `SC_BASE`, `SC_SEAT`, `SC_GAME_ID`, `SCBG_SEAT_TOKENS` (or `SC_TOKEN`), `SC_SEED`, `SC_PACING`, `SC_PLAN_WAIT`, `SC_JOURNAL`, `SC_HEALTH_PORT`, `SC_WAIT_FOR_GAME`, `SC_STRATEGIST_URL`, `JAVA_OPTS` |
 | `registry.example.com/sc-boardgame/ai-strategist` | [`strategist-app/Dockerfile`](../strategist-app/Dockerfile) | `ai.strategist.app.Main` | 8090 (`/v1/*`, `/healthz`, `/metrics`) | `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_SEAT`, `SC_GAME_ID`, `SC_TOKEN_CAP`, `SC_MODEL_<KIND>`, `SC_EFFORT_<KIND>`, `ANTHROPIC_API_KEY` |
 
-Both are multi-stage builds of the Gradle `installDist` output onto `eclipse-temurin:24-jre`,
+Both are multi-stage builds of the Gradle `installDist` output onto `eclipse-temurin:25-jre`,
 running as UID 10001 with a root-owned, world-readable install tree (so OpenShift's arbitrary UID
 works), exactly like `server/Dockerfile`. **The build context is the parent directory** holding
 `ai/` and `rulesEngine/` side by side, because `settings.gradle.kts` finds the engine by walking up:
