@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/sc-boardgame/ai/compare/v0.2.1...v0.2.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* accept the empty Event deck's null top stage; pin rulesEngine 10025ed ([#34](https://github.com/sc-boardgame/ai/issues/34)) ([3e29fbd](https://github.com/sc-boardgame/ai/commit/3e29fbdcb7fdf95788ff3d5c9deda7a6a8ab04cd))
+
 ## [0.2.1](https://github.com/sc-boardgame/ai/compare/v0.2.0...v0.2.1) (2026-10-04)
 
 
