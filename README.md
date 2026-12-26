@@ -3,6 +3,7 @@
 [![CI](https://github.com/sc-boardgame/ai/actions/workflows/ci.yml/badge.svg)](https://github.com/sc-boardgame/ai/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/sc-boardgame/ai/actions/workflows/codeql.yml/badge.svg)](https://github.com/sc-boardgame/ai/security/code-scanning)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sc-boardgame/ai/badge)](https://scorecard.dev/viewer/?uri=github.com/sc-boardgame/ai)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=sc-boardgame_ai&metric=security_rating)](https://sonarcloud.io/summary/overall?id=sc-boardgame_ai)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 AI players for the digital *StarCraft: The Board Game* — the seat-side counterpart to
