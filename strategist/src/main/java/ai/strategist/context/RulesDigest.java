@@ -21,7 +21,7 @@ public final class RulesDigest {
             "CBT", "BTL", "SPO", "MOD");
     static final List<String> BROOD_WAR_SECTIONS = List.of("DEF", "INST", "LEAD", "HERO");
 
-    private static final Pattern RULE = Pattern.compile("^- (~~)?\\*\\*\\[([A-Z]+)-(BG|BW)-(\\d+)\\]\\*\\*(~~)?\\s*(.*)$");
+    private static final Pattern RULE = Pattern.compile("^- (~~)?\\*\\*\\[([A-Z]+)-(BG|BW)-(\\d+)\\]\\*\\*(~~)?\\s*+(.*)$");
     private static final Pattern SECTION = Pattern.compile("^## ([A-Z]+) — (.*)$");
     private static final Pattern MARKER = Pattern.compile("\\*\\*\\(replaced under Brood War → [A-Z-]+\\d+\\)\\*\\*\\s*|_\\((Brood War|supersedes [^)]*)\\)_\\s*");
     private static final Set<Integer> BATTLE_KEPT = Set.of(40);
