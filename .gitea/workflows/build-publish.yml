@@ -46,7 +46,7 @@ env:
   CHART_NAME: sc-ai-bot
   HELM_VERSION: v3.16.3
   JDK_IMAGE: eclipse-temurin:25-jdk
-  GRADLE_IMAGE: gradle:8.14.0-jdk24
+  GRADLE_IMAGE: gradle:9.9.4-jdk25
   POD_MTU: 1400
   BUILD_NET: scbg-build-mtu1400
   BUILD_SUBNET: 172.30.99.0/24
