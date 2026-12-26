@@ -11,16 +11,23 @@ import ai.api.SituationReport;
 import ai.api.Usage;
 import ai.brain.fixtures.Games;
 import ai.brain.seat.Decision;
+import ai.brain.seat.SeatMemory;
 import ai.strategist.client.StrategistClient;
+import engine.catalog.UnitDefId;
 import engine.command.Command;
+import engine.state.BattleOutcome;
 import engine.state.Frame;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
+import engine.state.UnitId;
+import engine.view.RedactedEvent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.pcollections.TreePVector;
 
 /** Where a round's plan comes from: the strategist when its plan works, a repaired one, or the best draft. */
 class PlanSeatTest {
@@ -151,5 +158,29 @@ class PlanSeatTest {
         first(seat);
         assertTrue(client.asked.size() <= 1, "no repair with less than six seconds left");
         assertEquals(seat.history().get(0).drafts().get(0).plan(), seat.history().get(0).plan());
+    }
+
+    /** A failed attack leaves the board as it was; the next request said that every order had done its work, and the same attack was ordered again. */
+    @Test
+    void theNextRequestTellsHowTheBattlesWent() {
+        PlayerId other = OPENING.state().players().keySet().stream().filter(p -> !p.equals(ME)).findFirst().orElseThrow();
+        Answers client = new Answers(r -> Optional.of(other(r)));
+        PlanSeat seat = seat(client);
+        first(seat);
+        PlanetId torus = new PlanetId("torus");
+        SeatMemory next = OPENING.memories().get(ME)
+                .afterEvent(new RedactedEvent.OrderTokenPlacedInBattle(torus, 3, ME, other))
+                .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 0)))
+                .afterEvent(new RedactedEvent.BattleOutcomeDetermined(BattleOutcome.BOTH_SURVIVE))
+                .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 1)))
+                .afterEvent(new RedactedEvent.BattleConcluded(torus, 3, ME, other))
+                .afterEvent(new RedactedEvent.PlanningPhaseBegan(ME, TreePVector.empty(), TreePVector.empty()));
+        seat.prepare(OPENING.inputFor(ME), next);
+        String delta = client.asked.get(1).delta();
+        assertTrue(delta.contains("- Your attack on torus/3 failed; you lost 2 terran_marine, " + other.leader() + " lost nothing."), delta);
+    }
+
+    private static UnitId marine(PlayerId owner, int index) {
+        return new UnitId(owner, new UnitDefId("terran_marine"), index);
     }
 }

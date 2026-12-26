@@ -13,6 +13,7 @@ import ai.brain.reflex.Situation;
 import ai.brain.router.Cluster;
 import ai.brain.router.DecisionContext;
 import ai.brain.router.DecisionRouter;
+import ai.brain.seat.BattleLog;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Decision;
 import ai.brain.seat.DecisionRng;
@@ -33,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * The AI opponent: once a round it settles on a {@link RoundPlan}, then plays the round from it
@@ -133,7 +135,7 @@ public final class PlanSeat implements Bot {
         Set<String> lost = new TreeSet<>(bases);
         lost.removeAll(now);
         bases = now;
-        Optional<Plan> answer = ask(input, memory, CallKind.DEEP, shown, lastRound(lost), start);
+        Optional<Plan> answer = ask(input, memory, CallKind.DEEP, shown, lastRound(lost, memory), start);
         List<String> problems = answer.map(a -> problems(a.plan(), input, memory)).orElse(List.of());
         String source = "strategist";
         if (answer.isPresent() && !problems.isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
@@ -189,14 +191,35 @@ public final class PlanSeat implements Bot {
     }
 
     /** What the round before did to its plan, for the next report. */
-    private String lastRound(Set<String> lost) {
+    private String lastRound(Set<String> lost, SeatMemory memory) {
         if (executor == null) {
             return "";
         }
         String loss = lost.isEmpty() ? "" : "\nYou lost your base on " + String.join(" and ", lost) + " last round.";
         List<String> misses = executor.misses().stream().map(PlanExecutor.Miss::what).toList();
-        return (misses.isEmpty() ? "Last round every order did what it was for."
-                : "Last round these parts of the plan could not be carried out:\n- " + String.join("\n- ", misses)) + loss;
+        return (misses.isEmpty() ? "Last round every order was carried out as written."
+                : "Last round these parts of the plan could not be carried out:\n- " + String.join("\n- ", misses)) + battles(memory) + loss;
+    }
+
+    /** How last round's battles went, ours and those against us: a failed attack leaves no trace on the board. */
+    private String battles(SeatMemory memory) {
+        StringBuilder out = new StringBuilder();
+        for (BattleLog.Battle b : memory.battles().lastRound()) {
+            boolean ours = b.attacker().equals(seat);
+            if (!ours && !b.defender().equals(seat)) {
+                continue;
+            }
+            PlayerId other = ours ? b.defender() : b.attacker();
+            out.append("\n- ").append(ours ? "Your" : other.leader() + "'s").append(" attack on ").append(b.planet().name()).append('/').append(b.area())
+                    .append(b.taken() ? " took the area" : " failed").append("; you lost ").append(counted(b.lostBy(seat)))
+                    .append(", ").append(other.leader()).append(" lost ").append(counted(b.lostBy(other))).append('.');
+        }
+        return out.isEmpty() ? "" : "\nBattles last round:" + out;
+    }
+
+    private static String counted(List<String> units) {
+        return units.isEmpty() ? "nothing" : units.stream().distinct()
+                .map(u -> units.stream().filter(u::equals).count() + " " + u).collect(Collectors.joining(" and "));
     }
 
     private Set<String> bases(SeatInput input) {

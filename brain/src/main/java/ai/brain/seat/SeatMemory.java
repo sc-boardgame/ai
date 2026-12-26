@@ -17,12 +17,13 @@ import org.pcollections.TreePVector;
  * face-down orders for the round (docs/implementation-plan.md §1) and the round counter derived
  * from {@code PlanningPhaseBegan} events (the engine's own {@code flow.round} only advances for a
  * Brood War scenario rule), plus the belief model's accumulated knowledge — cards known in hand
- * and every player's revealed-order habits, which outlive the round. Immutable;
+ * every player's revealed-order habits and the last round's battles, which outlive the round. Immutable;
  * {@link #afterCommand} and {@link #afterEvent} return the next memory.
  */
 public record SeatMemory(
         PlayerId seat, int round, PVector<PlacedOrder> ownOrders, Optional<PlacedOrder> revealed,
-        PVector<RevealedOrder> revealedThisRound, CardKnowledge cards, OpponentOrderHabits habits) {
+        PVector<RevealedOrder> revealedThisRound, CardKnowledge cards, OpponentOrderHabits habits,
+        BattleLog battles) {
 
     /** A public reveal this round ({@code EXEC-BG-030}): whose token, which type, where. */
     public record RevealedOrder(PlayerId owner, OrderType type, PlanetId planet, boolean special) {
@@ -30,11 +31,11 @@ public record SeatMemory(
 
     public static SeatMemory fresh(PlayerId seat) {
         return new SeatMemory(seat, 0, TreePVector.empty(), Optional.empty(), TreePVector.empty(), CardKnowledge.NONE,
-                OpponentOrderHabits.NONE);
+                OpponentOrderHabits.NONE, BattleLog.NONE);
     }
 
     private SeatMemory with(PVector<PlacedOrder> orders, Optional<PlacedOrder> revealedNow) {
-        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound, cards, habits);
+        return new SeatMemory(seat, round, orders, revealedNow, revealedThisRound, cards, habits, battles);
     }
 
     /** Orders {@code owner} has revealed this round, in order — what is no longer in his supply. */
@@ -87,25 +88,27 @@ public record SeatMemory(
     public SeatMemory afterEvent(RedactedEvent event) {
         CardKnowledge nextCards = cards.afterEvent(event);
         OpponentOrderHabits nextHabits = habits.afterEvent(event);
+        BattleLog nextBattles = battles.afterEvent(event);
         return switch (event) {
             case RedactedEvent.PlanningPhaseBegan ignored ->
-                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards, nextHabits);
+                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards, nextHabits,
+                            nextBattles);
             case RedactedEvent.OrderRevealed r -> {
                 PVector<RevealedOrder> reveals = revealedThisRound.plus(
                         new RevealedOrder(r.owner(), r.type(), r.planet(), r.special()));
                 if (!r.owner().equals(seat)) {
-                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards, nextHabits);
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards, nextHabits, nextBattles);
                 }
                 if (revealed.isPresent() && revealed.get().planet().equals(r.planet()) && revealed.get().type() == r.type()) {
                     // recorded from our own RevealOrder
-                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards, nextHabits);
+                    yield new SeatMemory(seat, round, ownOrders, revealed, reveals, nextCards, nextHabits, nextBattles);
                 }
                 yield new SeatMemory(seat, round, remove(r.type(), r.planet()),
                         Optional.of(new PlacedOrder(r.type(), r.planet(), r.special(), 0, Optional.empty())), reveals, nextCards,
-                        nextHabits);
+                        nextHabits, nextBattles);
             }
-            default -> nextCards == cards ? this
-                    : new SeatMemory(seat, round, ownOrders, revealed, revealedThisRound, nextCards, habits);
+            default -> nextCards == cards && nextBattles == battles ? this
+                    : new SeatMemory(seat, round, ownOrders, revealed, revealedThisRound, nextCards, habits, nextBattles);
         };
     }
 

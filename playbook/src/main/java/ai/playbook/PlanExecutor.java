@@ -56,6 +56,17 @@ public final class PlanExecutor {
     private final Map<String, String> wanted = new java.util.LinkedHashMap<>();
     private final Set<Integer> revealed = new HashSet<>();
     private int defending = -1;
+    /** An area of a planet. */
+    private record Spot(PlanetId planet, int area) {
+    }
+
+    /** Where our units and bases stood as the round began: what a reserve takes back. Null before the first decision. */
+    private Set<Spot> held;
+    /** The reserve under way: its area and the units it sends there. */
+    private Optional<Strike> strike = Optional.empty();
+
+    private record Strike(int area, List<UnitId> units) {
+    }
     private final Set<Miss> misses = new java.util.LinkedHashSet<>();
 
     /**
@@ -89,6 +100,9 @@ public final class PlanExecutor {
 
     /** The plan's answer, or empty where the plan leaves the decision open. */
     public Optional<Decision> decide(Situation s) {
+        if (held == null) {
+            held = heldNow(s.board());
+        }
         return switch (s.cluster()) {
             case PLANNING_PLACE_ORDER -> place(s);
             case EXECUTION_REVEAL -> reveal(s);
@@ -221,8 +235,10 @@ public final class PlanExecutor {
         }
         revealed.add(index.get());
         RoundPlan.Order o = plan.orders().get(index.get());
-        if (o.type() == RoundPlan.OrderKind.MOBILIZE && o.moves().isEmpty() && !reserveIsNeeded(s.board(), new PlanetId(o.planet()))) {
-            // Nothing to take back or to take: the order is worth its Event card.
+        boolean reserve = o.type() == RoundPlan.OrderKind.MOBILIZE && o.moves().isEmpty();
+        strike = reserve ? strike(s.board(), new PlanetId(o.planet())) : Optional.empty();
+        if (reserve && strike.isEmpty()) {
+            // Nothing to take back: the order is worth its Event card.
             Optional<Command.TakeEventCardOption> card = s.offered(Command.TakeEventCardOption.class).stream().findFirst();
             if (card.isPresent()) {
                 return Optional.of(s.decide(card.get(), NAME + ".reserve"));
@@ -255,30 +271,72 @@ public final class PlanExecutor {
         return s.offered(Command.TakeEventCardOption.class).stream().findFirst().map(c -> s.decide(c, NAME));
     }
 
-    /** Whether units that can be spared could beat an enemy on the planet, or stand on a free area that pays by itself. */
-    private static boolean reserveIsNeeded(Board b, PlanetId planet) {
+    private static Set<Spot> heldNow(Board b) {
+        Set<Spot> out = new HashSet<>();
+        for (PlanetId p : b.state().planets().keySet()) {
+            for (int a = 0; a < b.areaCount(p); a++) {
+                if (!b.unitsOf(b.me(), p, a).isEmpty() || b.baseIn(p, a).filter(x -> x.id().owner().equals(b.me())).isPresent()) {
+                    out.add(new Spot(p, a));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What a reserve does: takes back an area we held as the round began, or else walks onto a free
+     * area that pays by itself, with units no other area needs. Empty when there is neither.
+     */
+    private Optional<Strike> strike(Board b, PlanetId planet) {
+        List<Unit> spare = spare(b, planet);
+        List<Integer> areas = new ArrayList<>();
+        for (int a = 0; a < b.areaCount(planet); a++) {
+            boolean lost = held.contains(new Spot(planet, a)) && !b.enemyUnitsIn(planet, a).isEmpty();
+            if (lost || b.isEmpty(planet, a) && pays(b, planet, a)) {
+                areas.add(a);
+            }
+        }
+        areas.sort(Comparator.comparing((Integer a) -> b.enemyUnitsIn(planet, a).isEmpty())
+                .thenComparing(a -> b.baseIn(planet, a).filter(x -> x.id().owner().equals(b.me())).isEmpty())
+                .thenComparing(a -> -b.standingWorth(planet, a)));
+        for (int a : areas) {
+            List<Unit> enemies = b.enemyUnitsIn(planet, a);
+            AreaRestriction only = b.area(planet, a).restriction();
+            List<Unit> able = spare.stream()
+                    .filter(u -> only != (b.def(u.id()).type() == UnitType.FLYING ? AreaRestriction.GROUND_ONLY : AreaRestriction.FLYING_ONLY))
+                    .filter(u -> enemies.isEmpty() || enemies.stream().anyMatch(e -> b.canTarget(b.def(u.id()), b.def(e.id()))))
+                    .sorted(Comparator.comparingDouble((Unit u) -> -b.strength(u.id())))
+                    .limit(enemies.isEmpty() ? 1 : b.area(planet, a).unitLimit() + 2L).toList();
+            if (!able.isEmpty() && (enemies.isEmpty() || able.size() > enemies.size() && strength(b, able) > strength(b, enemies))) {
+                return Optional.of(new Strike(a, able.stream().map(Unit::id).toList()));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The units in reach that can leave: none from an area that pays by itself, and at most half of a base's. */
+    private static List<Unit> spare(Board b, PlanetId planet) {
         Set<PlanetId> from = new HashSet<>(Set.of(planet));
         b.transportRoutesOf(b.me(), planet).forEach(r -> from.addAll(b.routePlanets(r)));
-        List<Unit> spare = new ArrayList<>();
+        List<Unit> out = new ArrayList<>();
         for (PlanetId p : from) {
             for (int a = 0; a < b.areaCount(p); a++) {
                 List<Unit> units = b.unitsOf(b.me(), p, a);
-                boolean kept = b.standingWorth(p, a) > 0 || b.baseIn(p, a).isPresent();
-                spare.addAll(units.subList(kept ? Math.min(1, units.size()) : 0, units.size()));
+                int stay = pays(b, p, a) ? units.size() : b.baseIn(p, a).isPresent() ? (units.size() + 1) / 2
+                        : b.standingWorth(p, a) > 0 ? Math.min(1, units.size()) : 0;
+                out.addAll(units.subList(stay, units.size()));
             }
         }
-        for (int a = 0; a < b.areaCount(planet); a++) {
-            AreaRestriction only = b.area(planet, a).restriction();
-            List<Unit> able = spare.stream().filter(u -> only != (b.def(u.id()).type() == UnitType.FLYING
-                    ? AreaRestriction.GROUND_ONLY : AreaRestriction.FLYING_ONLY)).toList();
-            List<Unit> enemies = b.enemyUnitsIn(planet, a);
-            boolean pays = b.area(planet, a).conquestPoints() > 0 || b.broodWar() && b.area(planet, a).strategic();
-            if (enemies.isEmpty() ? pays && b.isEmpty(planet, a) && !able.isEmpty() : able.size() > enemies.size()
-                    && able.stream().mapToDouble(u -> b.strength(u.id())).sum() > enemies.stream().mapToDouble(u -> b.strength(u.id())).sum()) {
-                return true;
-            }
-        }
-        return false;
+        return out;
+    }
+
+    /** Whether holding the area is worth something without a base: a conquest or a strategic area. */
+    private static boolean pays(Board b, PlanetId planet, int area) {
+        return b.area(planet, area).conquestPoints() > 0 || b.broodWar() && b.area(planet, area).strategic();
+    }
+
+    private static double strength(Board b, List<Unit> units) {
+        return units.stream().mapToDouble(u -> b.strength(u.id())).sum();
     }
 
     /** The orders that should have come first but could not, as the end of a miss's reason. */
@@ -317,7 +375,7 @@ public final class PlanExecutor {
         PlanetId planet = frame.get().planet();
         RoundPlan.Order order = plan.orders().get(index.get());
         if (order.moves().isEmpty()) {
-            return Optional.empty(); // a reserve: decided by what the board looks like now
+            return strike.flatMap(x -> reserve(s, x));
         }
         // Units already moved by this order, by where they stand now: credited to the moves in turn.
         List<UnitId> credit = new ArrayList<>(frame.get().movedThisOrder());
@@ -353,6 +411,17 @@ public final class PlanExecutor {
             return Optional.empty(); // nothing of the plan is possible: let the reflex layer use the order
         }
         return s.offered(Command.PassMobilizeStep.class).stream().findFirst().map(p -> s.decide(p, NAME + ".mobilize"));
+    }
+
+    /** The reserve's next unit, then the pass that starts its battle. */
+    private static Optional<Decision> reserve(Situation s, Strike to) {
+        for (Command c : s.input().legal()) {
+            if (c instanceof Command.MoveUnit m && m.destAreaIndex() == to.area() && to.units().contains(m.unit())
+                    || c instanceof Command.TransportUnit t && !t.useOffensiveModule() && t.destAreaIndex() == to.area() && to.units().contains(t.unit())) {
+                return Optional.of(s.decide(c, NAME + ".reserve"));
+            }
+        }
+        return s.offered(Command.PassMobilizeStep.class).stream().findFirst().map(p -> s.decide(p, NAME + ".reserve"));
     }
 
     private static Optional<Command> moveFor(Situation s, PlanetId planet, RoundPlan.Move m) {

@@ -149,4 +149,37 @@ class PlanTrialTest {
             }
         }
     }
+
+    /** A reserve attacked an area that was never ours and took a guard off a conquest area for it; the enemy walked in. */
+    @Test
+    void aReserveWithNothingToTakeBackStaysWhereItIs() {
+        int checked = 0;
+        for (long seed = 11; seed < 60 && checked < 5; seed++) {
+            int[] rounds = {0};
+            Games.Position pos = Games.playUntil(seed, true, x -> x.orders().isEmpty() && Games.topIs(x, Frame.PlanningFrame.class) && rounds[0]++ > 3);
+            if (pos.state().orders().size() > 0 || !Games.topIs(pos.state(), Frame.PlanningFrame.class)) {
+                continue;
+            }
+            PlayerId me = pos.whoMayAct();
+            Board b = new Board(pos.inputFor(me).view(), Games.CATALOG);
+            for (PlanetId p : b.placedPlanets()) {
+                boolean free = false;
+                for (int a = 0; a < b.areaCount(p); a++) {
+                    free |= b.isEmpty(p, a) && (b.area(p, a).conquestPoints() > 0 || b.area(p, a).strategic());
+                }
+                if (free || b.basesOf(me).isEmpty() || b.enemyUnitsOn(p).isEmpty() || b.unitsOf(me, p).isEmpty()) {
+                    continue;
+                }
+                String home = b.basesOf(me).get(0).planet().name();
+                RoundPlan plan = new RoundPlan("", List.of(new Order(OrderKind.MOBILIZE, p.name(), "", List.of(), List.of()),
+                        new Order(OrderKind.BUILD, home, "", List.of(), List.of()), new Order(OrderKind.RESEARCH, home, "", List.of(), List.of()),
+                        new Order(OrderKind.RESEARCH, home, "", List.of(), List.of())), "");
+                PlanTrial.Rehearsal r = new PlanTrial(me, Games.CATALOG, seed, new Evaluator()).rehearse(plan, pos.inputFor(me), pos.memories().get(me));
+                Board end = new Board(Games.ENGINE.viewFor(r.end(), me), Games.CATALOG);
+                assertEquals(b.enemyUnitsOn(p).size(), end.enemyUnitsOn(p).size(), "seed " + seed + ": no battle on " + p);
+                checked++;
+            }
+        }
+        assertTrue(checked > 0, "a planet shared with the enemy among the seeds");
+    }
 }

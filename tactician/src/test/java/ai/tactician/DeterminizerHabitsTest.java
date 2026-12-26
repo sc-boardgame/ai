@@ -36,7 +36,7 @@ class DeterminizerHabitsTest {
             habits = habits.afterEvent(new RedactedEvent.OrderRevealed(opponent, OrderType.RESEARCH, new PlanetId("char"), false));
         }
         SeatMemory habitual = new SeatMemory(plain.seat(), plain.round(), plain.ownOrders(), plain.revealed(),
-                plain.revealedThisRound(), plain.cards(), habits);
+                plain.revealedThisRound(), plain.cards(), habits, plain.battles());
 
         int tokens = 0;
         int researchPlain = 0;

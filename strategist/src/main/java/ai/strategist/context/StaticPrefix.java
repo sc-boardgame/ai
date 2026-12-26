@@ -272,7 +272,8 @@ public final class StaticPrefix {
                 .append("- A Mobilize is placed on the planet the units go TO. Units come from that planet or over your own transport from a ")
                 .append("planet next to it. List every move; a unit you do not list stays where it is.\n")
                 .append("- A Mobilize with empty moves is a reserve: what it does is decided when it executes. As the last order on a planet ")
-                .append("the enemy can reach, it takes back what he took there this round; with nothing to take it becomes an Event card.\n")
+                .append("the enemy can reach, it takes back an area you held as the round began and he took, or puts a unit on a free conquest ")
+                .append(broodWar ? "or strategic area" : "area").append("; otherwise it becomes an Event card. It never empties another conquest area or a base.\n")
                 .append(broodWar ? "- A Defend takes one of the four orders and happens at once, before anything executes: it brings the listed units "
                         + "into one area you hold and puts a guard token there, +2 health in every skirmish of a battle for it. Use it for a base or "
                         + "conquest area the enemy can reach.\n" : "- There is no Defend in this game.\n")
@@ -285,6 +286,7 @@ public final class StaticPrefix {
                 .append("- The enemy's token may lie on top of yours, so an order can be held up and a later one go first. Moves take units ")
                 .append("from the area you name; where they are not there yet, the order waits, or does nothing if it cannot.\n")
                 .append("- buys are bought in the listed order while the workers last. Leave buys empty to let them be chosen for you.\n")
+                .append("- An attack that failed last round fails again unless you bring more, better cards or other units, or he is weaker now.\n")
                 .append("- The plans written by rule all work. Use one, change one, or write a better one.\n\n")
                 .append("## Plan schema\n").append(PlanSchema.text()).append('\n');
     }

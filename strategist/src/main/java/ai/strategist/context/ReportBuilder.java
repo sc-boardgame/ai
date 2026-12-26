@@ -304,6 +304,10 @@ public final class ReportBuilder {
                     .append(income(b, p)).append("; ");
         }
         out.append('\n');
+        b.state().players().keySet().stream().filter(p -> b.conquestPoints(p) + income(b, p) >= threshold)
+                .sorted(Comparator.comparing(PlayerId::leader)).forEach(p -> out.append(p.equals(b.me())
+                        ? "You reach the victory threshold at the end of this round if you keep your conquest income.\n"
+                        : p.leader() + " reaches the victory threshold at the end of this round unless you take conquest income from him.\n"));
         List<SeatMemory.RevealedOrder> reveals = memory.revealedThisRound();
         if (!reveals.isEmpty()) {
             out.append("Orders revealed this round: ");
