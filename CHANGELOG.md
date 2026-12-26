@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/sc-boardgame/ai/compare/v0.2.2...v0.3.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* one AI that plans each round and carries the plan out ([#60](https://github.com/sc-boardgame/ai/issues/60))
+
+### Features
+
+* guard bases, keep a reserve, and plan while others place ([#62](https://github.com/sc-boardgame/ai/issues/62)) ([43ab152](https://github.com/sc-boardgame/ai/commit/43ab152933300f842af992ab67896cd47c7b4a64))
+* one AI that plans each round and carries the plan out ([#60](https://github.com/sc-boardgame/ai/issues/60)) ([359c571](https://github.com/sc-boardgame/ai/commit/359c571435cbc0231c4285535b7bb903565ac1d2))
+
+
+### Bug Fixes
+
+* build the strategist image outside Gitea and skip attestation on private repos ([#58](https://github.com/sc-boardgame/ai/issues/58)) ([5172198](https://github.com/sc-boardgame/ai/commit/51721986486155c823d428d4febd782439d7e8fa))
+* **deps:** update the engine and server pins and dependencies, build with Java 25 ([#61](https://github.com/sc-boardgame/ai/issues/61)) ([4a76239](https://github.com/sc-boardgame/ai/commit/4a7623930125d041233c6d3cc78a31be31313855))
+* tell the planner how battles went, and keep reserves at their posts ([#63](https://github.com/sc-boardgame/ai/issues/63)) ([697a76c](https://github.com/sc-boardgame/ai/commit/697a76cb9ab9d890703dfc02c236afd411df3328))
+* use Gradle 9.9.4 in the Gitea build ([#64](https://github.com/sc-boardgame/ai/issues/64)) ([1660e4e](https://github.com/sc-boardgame/ai/commit/1660e4e05b052bd9a87fe18ae88f7d0d4db583c5))
+
 ## [0.2.2](https://github.com/sc-boardgame/ai/compare/v0.2.1...v0.2.2) (2026-12-26)
 
 
