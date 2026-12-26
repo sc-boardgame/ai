@@ -1,9 +1,14 @@
 # ai
 
+[![CI](https://github.com/sc-boardgame/ai/actions/workflows/ci.yml/badge.svg)](https://github.com/sc-boardgame/ai/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/sc-boardgame/ai/actions/workflows/codeql.yml/badge.svg)](https://github.com/sc-boardgame/ai/security/code-scanning)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sc-boardgame/ai/badge)](https://scorecard.dev/viewer/?uri=github.com/sc-boardgame/ai)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
 AI players for the digital *StarCraft: The Board Game* — the seat-side counterpart to
-[`rulesEngine`](../rulesEngine) (the rules), [`server`](../server) (one game over HTTP/SSE),
-[`ui-console`](../ui-console)/[`ui-browser`](../ui-browser) (human clients) and
-[`manager`](../manager) (lobby and provisioning).
+[`rulesEngine`](https://github.com/sc-boardgame/rulesEngine) (the rules), [`server`](https://github.com/sc-boardgame/server) (one game over HTTP/SSE),
+[`ui-console`](https://github.com/sc-boardgame/ui-console)/[`ui-browser`](https://github.com/sc-boardgame/ui-browser) (human clients) and
+[`manager`](https://github.com/sc-boardgame/manager) (lobby and provisioning).
 
 **Status: milestone A1 (the reflex bot) is built, with the first pieces of A2 and A3.** What exists:
 
@@ -100,3 +105,8 @@ Merging release-please's release PR tags the release, and Gitea publishes it. Re
 (`feat:`, `fix:`, …), or a change never triggers a release. Which release PRs to merge across the
 repos, and in which order, is in [the cross-repo release
 guide](https://github.com/sc-boardgame/manager/blob/master/docs/releasing.md).
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). Unofficial fan project, not affiliated with Blizzard
+Entertainment or Fantasy Flight Games; see [NOTICE](NOTICE).
