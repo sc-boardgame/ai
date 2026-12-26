@@ -8,11 +8,14 @@ import ai.brain.reflex.Situation;
 import ai.brain.seat.Decision;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatInput;
+import engine.catalog.AreaRestriction;
 import engine.catalog.BuildingDef;
 import engine.catalog.Cost;
 import engine.catalog.ResourceType;
 import engine.catalog.UnitDef;
+import engine.catalog.UnitType;
 import engine.command.Command;
+import engine.query.ComponentLimitQuery;
 import engine.state.BuildStep;
 import engine.state.Frame;
 import engine.state.OrderType;
@@ -52,6 +55,7 @@ public final class PlanExecutor {
     /** Named purchases of the Builds executed so far, with why each may fail as the Build began: the engine skips a step that offers nothing. */
     private final Map<String, String> wanted = new java.util.LinkedHashMap<>();
     private final Set<Integer> revealed = new HashSet<>();
+    private int defending = -1;
     private final Set<Miss> misses = new java.util.LinkedHashSet<>();
 
     /**
@@ -89,6 +93,7 @@ public final class PlanExecutor {
             case PLANNING_PLACE_ORDER -> place(s);
             case EXECUTION_REVEAL -> reveal(s);
             case EXECUTION_EXECUTE_OR_EVENT -> execute(s);
+            case DEFEND_MOVE_UNITS -> defend(s);
             case MOBILIZE_MOVE_UNITS -> mobilize(s);
             case BUILD_PURCHASES -> build(s);
             case RESEARCH -> research(s);
@@ -101,6 +106,20 @@ public final class PlanExecutor {
     private Optional<Decision> place(Situation s) {
         Set<Integer> placed = new HashSet<>(revealed);
         s.memory().ownOrders().forEach(o -> indexOf(o).ifPresent(placed::add));
+        for (int i = 0; i < plan.orders().size(); i++) {
+            RoundPlan.Order o = plan.orders().get(i);
+            if (o.type() != RoundPlan.OrderKind.DEFEND || !revealed.add(i)) {
+                continue;
+            }
+            placed.add(i);
+            Optional<Command.UseDefendOrder> c = o.moves().isEmpty() ? Optional.empty() : s.offered(Command.UseDefendOrder.class).stream()
+                    .filter(d -> d.planet().name().equals(o.planet()) && d.areaIndex() == o.moves().get(0).toArea()).findFirst();
+            if (c.isPresent()) {
+                defending = i;
+                return Optional.of(s.decide(c.get(), NAME + ".defend"));
+            }
+            miss(i, "a Defend goes to an area you hold, once a round");
+        }
         for (int i = plan.orders().size() - 1; i >= 0; i--) {
             if (placed.contains(i)) {
                 continue;
@@ -113,6 +132,41 @@ public final class PlanExecutor {
             miss(i, "no " + o.type() + " token left, or no order may be placed there");
         }
         return Optional.empty();
+    }
+
+    /** Brings the Defend's units into its area, then sets the guard token by passing. */
+    private Optional<Decision> defend(Situation s) {
+        Optional<Frame.DefendFrame> frame = s.context().frame(Frame.DefendFrame.class);
+        if (frame.isEmpty() || defending < 0) {
+            return Optional.empty();
+        }
+        Board b = s.board();
+        List<UnitId> credit = new ArrayList<>(frame.get().movedThisOrder());
+        for (RoundPlan.Move m : plan.orders().get(defending).moves()) {
+            int need = m.count();
+            for (var it = credit.iterator(); it.hasNext() && need > 0; ) {
+                if (isUnit(b, it.next(), m.unit())) {
+                    it.remove();
+                    need--;
+                }
+            }
+            if (need <= 0) {
+                continue;
+            }
+            for (Command c : s.input().legal()) {
+                UnitId unit = c instanceof Command.MoveUnitForDefend mv ? mv.unit() : c instanceof Command.TransportUnitForDefend t ? t.unit() : null;
+                if (unit == null) {
+                    continue;
+                }
+                Unit u = b.state().units().get(unit);
+                if (isMeant(b, u, m) && u.location() instanceof UnitLocation.InArea in
+                        && (m.from().isEmpty() || in.planet().name().equals(m.from()))) {
+                    return Optional.of(s.decide(c, NAME + ".defend"));
+                }
+            }
+            miss(defending, need + " of " + m.count() + " " + m.unit() + " could not move into the area", false);
+        }
+        return s.offered(Command.PassDefendMoveUnits.class).stream().findFirst().map(p -> s.decide(p, NAME + ".defend"));
     }
 
     /** An ordinary token of the type, else a gold one the pool still has room for, else a Star. */
@@ -149,12 +203,13 @@ public final class PlanExecutor {
         PlanetId planet = new PlanetId(o.planet());
         return switch (o.type()) {
             case RESEARCH -> b.baseOf(b.me(), planet).isPresent();
+            case DEFEND -> true;
             case BUILD -> b.baseOf(b.me(), planet).isPresent() || !b.unitsOf(b.me(), planet).isEmpty();
-            case MOBILIZE -> o.moves().stream().anyMatch(m -> {
+            case MOBILIZE -> o.moves().isEmpty() ? anyoneInReach(b, planet) : o.moves().stream().anyMatch(m -> {
                 PlanetId from = m.from().isEmpty() ? planet : new PlanetId(m.from());
                 boolean reachable = from.equals(planet) || b.transportRoutesOf(b.me(), planet).stream()
                         .anyMatch(r -> b.routePlanets(r).contains(from));
-                return reachable && b.unitsOf(b.me(), from).stream().anyMatch(u -> isUnit(b, u.id(), m.unit()));
+                return reachable && b.unitsOf(b.me(), from).stream().anyMatch(u -> isMeant(b, u, m));
             });
         };
     }
@@ -166,6 +221,13 @@ public final class PlanExecutor {
         }
         revealed.add(index.get());
         RoundPlan.Order o = plan.orders().get(index.get());
+        if (o.type() == RoundPlan.OrderKind.MOBILIZE && o.moves().isEmpty() && !reserveIsNeeded(s.board(), new PlanetId(o.planet()))) {
+            // Nothing to take back or to take: the order is worth its Event card.
+            Optional<Command.TakeEventCardOption> card = s.offered(Command.TakeEventCardOption.class).stream().findFirst();
+            if (card.isPresent()) {
+                return Optional.of(s.decide(card.get(), NAME + ".reserve"));
+            }
+        }
         List<Command.ExecuteOrder> executes = s.offered(Command.ExecuteOrder.class);
         OrderType type = OrderType.valueOf(o.type().name());
         Optional<Command.ExecuteOrder> execute = executes.stream()
@@ -179,16 +241,55 @@ public final class PlanExecutor {
             }
             return Optional.of(s.decide(execute.get(), NAME));
         }
+        String early = earlier(index.get());
         boolean spare = broke && o.buys().isEmpty(); // it had nothing particular to buy, so nothing is lost with it
         miss(index.get(), broke ? "no free workers are left to pay for anything, so it only drew an Event card" : switch (o.type()) {
-            case MOBILIZE -> "none of the named units is on the planet or one transport away from it";
+            case MOBILIZE -> "none of the named units is in the areas you named, on the planet or one transport away from it";
             case BUILD -> "you have neither a base nor a unit there when it executes";
             case RESEARCH -> "you have no base there when it executes";
-        }, !spare);
+            case DEFEND -> "it is not executed from a stack";
+        } + early, !spare);
         if (o.type() == RoundPlan.OrderKind.MOBILIZE && execute.isPresent() && anyoneInReach(s.board(), new PlanetId(o.planet()))) {
             return Optional.empty(); // other units may still be able to do something useful
         }
         return s.offered(Command.TakeEventCardOption.class).stream().findFirst().map(c -> s.decide(c, NAME));
+    }
+
+    /** Whether units that can be spared could beat an enemy on the planet, or stand on a free area that pays by itself. */
+    private static boolean reserveIsNeeded(Board b, PlanetId planet) {
+        Set<PlanetId> from = new HashSet<>(Set.of(planet));
+        b.transportRoutesOf(b.me(), planet).forEach(r -> from.addAll(b.routePlanets(r)));
+        List<Unit> spare = new ArrayList<>();
+        for (PlanetId p : from) {
+            for (int a = 0; a < b.areaCount(p); a++) {
+                List<Unit> units = b.unitsOf(b.me(), p, a);
+                boolean kept = b.standingWorth(p, a) > 0 || b.baseIn(p, a).isPresent();
+                spare.addAll(units.subList(kept ? Math.min(1, units.size()) : 0, units.size()));
+            }
+        }
+        for (int a = 0; a < b.areaCount(planet); a++) {
+            AreaRestriction only = b.area(planet, a).restriction();
+            List<Unit> able = spare.stream().filter(u -> only != (b.def(u.id()).type() == UnitType.FLYING
+                    ? AreaRestriction.GROUND_ONLY : AreaRestriction.FLYING_ONLY)).toList();
+            List<Unit> enemies = b.enemyUnitsIn(planet, a);
+            boolean pays = b.area(planet, a).conquestPoints() > 0 || b.broodWar() && b.area(planet, a).strategic();
+            if (enemies.isEmpty() ? pays && b.isEmpty(planet, a) && !able.isEmpty() : able.size() > enemies.size()
+                    && able.stream().mapToDouble(u -> b.strength(u.id())).sum() > enemies.stream().mapToDouble(u -> b.strength(u.id())).sum()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The orders that should have come first but could not, as the end of a miss's reason. */
+    private String earlier(int index) {
+        List<String> held = new ArrayList<>();
+        for (int i = 0; i < index; i++) {
+            if (!revealed.contains(i)) {
+                held.add(Integer.toString(i + 1));
+            }
+        }
+        return held.isEmpty() ? "" : " (an enemy token on top held up order " + String.join(" and ", held) + ", so this one had to go first)";
     }
 
     private static boolean anyoneInReach(Board b, PlanetId planet) {
@@ -215,6 +316,9 @@ public final class PlanExecutor {
         Board b = s.board();
         PlanetId planet = frame.get().planet();
         RoundPlan.Order order = plan.orders().get(index.get());
+        if (order.moves().isEmpty()) {
+            return Optional.empty(); // a reserve: decided by what the board looks like now
+        }
         // Units already moved by this order, by where they stand now: credited to the moves in turn.
         List<UnitId> credit = new ArrayList<>(frame.get().movedThisOrder());
         List<String> unmet = new ArrayList<>();
@@ -287,8 +391,11 @@ public final class PlanExecutor {
             if (!m.from().isEmpty() && !in.planet().name().equals(m.from())) {
                 continue;
             }
+            if (!isMeant(b, b.state().units().get(unit), m)) {
+                continue;
+            }
             if (m.fromArea() >= 0 && in.areaIndex() != m.fromArea()) {
-                rank += 2; // the unit stands elsewhere on that planet by now: still the one that was meant
+                rank += 2;
             }
             if (b.unitsOf(b.me(), in.planet(), in.areaIndex()).size() == 1) {
                 rank += 1;
@@ -306,6 +413,9 @@ public final class PlanExecutor {
         List<Unit> there = b.unitsOf(b.me(), from).stream().filter(u -> isUnit(b, u.id(), m.unit())).toList();
         if (there.isEmpty()) {
             return "you have none there";
+        }
+        if (there.stream().noneMatch(u -> isMeant(b, u, m))) {
+            return "you have none in that area, and the ones in your base's area stay as its guards";
         }
         if (!from.equals(planet) && b.transportRoutesOf(b.me(), planet).stream().noneMatch(r -> b.routePlanets(r).contains(from))) {
             return "you have no transport between the two planets";
@@ -337,7 +447,7 @@ public final class PlanExecutor {
                 continue;
             }
             PlanetId from = m.from().isEmpty() ? planet : new PlanetId(m.from());
-            for (Unit u : b.unitsOf(b.me(), from).stream().filter(x -> isUnit(b, x.id(), m.unit())).limit(m.count()).toList()) {
+            for (Unit u : b.unitsOf(b.me(), from).stream().filter(x -> isMeant(b, x, m)).limit(m.count()).toList()) {
                 count++;
                 strength += b.strength(u.id());
             }
@@ -452,7 +562,13 @@ public final class PlanExecutor {
         }
         for (var u : b.catalog().units().keySet()) {
             UnitDef d = b.def(u);
-            if (names(buy.item(), u.key(), d.printedName()) && !b.canBuildUnitType(b.me(), u)) {
+            if (!names(buy.item(), u.key(), d.printedName())) {
+                continue;
+            }
+            if (ComponentLimitQuery.unitsInPlay(b.state(), b.me(), u) >= ComponentLimitQuery.unitComponentLimit(b.catalog(), u)) {
+                return "all pieces of that unit are on the board already";
+            }
+            if (!b.canBuildUnitType(b.me(), u)) {
                 return "you do not have the building it needs";
             }
         }
@@ -553,6 +669,19 @@ public final class PlanExecutor {
     private String name(int index) {
         RoundPlan.Order o = plan.orders().get(index);
         return "order " + (index + 1) + " (" + o.type() + " " + o.planet() + "): ";
+    }
+
+    /**
+     * Whether the move may take this unit of its planet: one in the area the plan names, or one of
+     * the same kind that stands elsewhere by now. A unit in our base's area is its guard and never
+     * stands in for one the plan expected in another area.
+     */
+    private static boolean isMeant(Board b, Unit u, RoundPlan.Move m) {
+        if (!isUnit(b, u.id(), m.unit()) || !(u.location() instanceof UnitLocation.InArea in)) {
+            return false;
+        }
+        return m.fromArea() < 0 || in.areaIndex() == m.fromArea()
+                || b.baseOf(b.me(), in.planet()).filter(base -> base.areaIndex() == in.areaIndex()).isEmpty();
     }
 
     private static boolean isUnit(Board b, UnitId id, String wanted) {

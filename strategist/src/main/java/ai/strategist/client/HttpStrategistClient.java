@@ -33,7 +33,7 @@ public final class HttpStrategistClient implements StrategistClient {
         try {
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(base.resolve("v1/situations"))
                     .header("Content-Type", "application/json")
-                    .timeout(Duration.ofSeconds(5))
+                    .timeout(Duration.ofSeconds(2))
                     .POST(HttpRequest.BodyPublishers.ofString(Json.write(report))).build(), HttpResponse.BodyHandlers.ofString());
             if (r.statusCode() != 202) {
                 System.err.println("strategist: POST /v1/situations -> " + r.statusCode() + " " + r.body());
@@ -51,7 +51,7 @@ public final class HttpStrategistClient implements StrategistClient {
     @Override
     public Optional<Plan> await(String seat, long seq, CallKind kind, Duration timeout) {
         return get("v1/plans/wait?seat=" + seat + "&seq=" + seq + "&callKind=" + kind.wire() + "&timeoutMs=" + timeout.toMillis(),
-                timeout.plusSeconds(5));
+                timeout.plusMillis(500));
     }
 
     @Override

@@ -11,6 +11,7 @@ import ai.brain.wire.WireCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import engine.command.Command;
 import engine.command.Rejection;
+import engine.state.Frame;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
 import java.io.BufferedReader;
@@ -62,6 +63,7 @@ public final class SeatClient implements AutoCloseable {
     private Thread streamThread;
     private SeatMemory memory;
     private long appliedSeq = -1;
+    private int preparedRound;
     private int commands;
     private int rejections;
     private int consecutiveRejections;
@@ -121,6 +123,7 @@ public final class SeatClient implements AutoCloseable {
             }
             List<Command> legal = WireCodec.decodeLegalCommands(getJson("api/legal-commands", true));
             if (legal.isEmpty()) {
+                prepare();
                 WireCodec.EventEnvelope woke = events.poll(pollInterval.toMillis(), TimeUnit.MILLISECONDS);
                 if (woke != null) {
                     apply(woke);
@@ -137,6 +140,19 @@ public final class SeatClient implements AutoCloseable {
             submit(decision, legal);
         }
         return new Outcome("CLOSED", commands, rejections, appliedSeq);
+    }
+
+    /** Lets the bot plan a round as soon as it begins, so that several AI seats think at the same time. */
+    private void prepare() throws IOException, InterruptedException {
+        if (memory.round() <= preparedRound) {
+            return;
+        }
+        WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
+        var stack = snapshot.view().state().flow().stack();
+        if (!stack.isEmpty() && stack.get(0) instanceof Frame.PlanningFrame) {
+            preparedRound = memory.round();
+            bot.prepare(new SeatInput(snapshot.view(), List.of(), snapshot.seq()), memory);
+        }
     }
 
     private void submit(Decision decision, List<Command> legal) throws IOException, InterruptedException {

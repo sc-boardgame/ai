@@ -247,6 +247,12 @@ public final class Board {
         return unitsOn(planet).stream().filter(u -> UnitQuery.controllerOf(u).equals(player)).toList();
     }
 
+    /** Units {@code player} keeps on a Leadership card: they may join any Mobilize of his. */
+    public List<Unit> heldOnLeadershipCards(PlayerId player) {
+        return state().units().values().stream()
+                .filter(u -> u.location() instanceof UnitLocation.HeldOnLeadershipCard && UnitQuery.controllerOf(u).equals(player)).toList();
+    }
+
     public List<Unit> enemyUnitsIn(PlanetId planet, int areaIndex) {
         return unitsIn(planet, areaIndex).stream().filter(u -> !UnitQuery.controllerOf(u).equals(me())).toList();
     }

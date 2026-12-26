@@ -86,9 +86,10 @@ public final class SdkTransport implements ClaudeTransport {
                 .addUserMessage(request.userText());
         if (!request.systemPrefix().isEmpty()) {
             // docs/architecture.md §5.6.2: the static prefix is the cacheable part; the breakpoint sits at its end.
+            // One hour, because a round played by people takes longer than the default five minutes.
             b.systemOfTextBlockParams(List.of(TextBlockParam.builder()
                     .text(request.systemPrefix())
-                    .cacheControl(CacheControlEphemeral.builder().build())
+                    .cacheControl(CacheControlEphemeral.builder().ttl(CacheControlEphemeral.Ttl.TTL_1H).build())
                     .build()));
         }
         if (request.adaptiveThinking()) {

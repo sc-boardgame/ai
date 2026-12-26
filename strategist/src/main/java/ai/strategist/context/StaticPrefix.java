@@ -62,7 +62,7 @@ public final class StaticPrefix {
         eventCards(out, catalog, broodWar);
         out.append("# Strategy guide\n\n").append(KnowledgeBase.general()).append('\n');
         out.append(KnowledgeBase.faction(faction)).append('\n');
-        outputRules(out);
+        outputRules(out, broodWar);
         return out.toString();
     }
 
@@ -256,7 +256,7 @@ public final class StaticPrefix {
         return stop > 40 && stop < t.length() - 1 ? t.substring(0, stop + 1) : (t.length() > 160 ? t.substring(0, 157) + "…" : t);
     }
 
-    private static void outputRules(StringBuilder out) {
+    private static void outputRules(StringBuilder out, boolean broodWar) {
         out.append("# How to plan a round\n")
                 .append("1. Look at the board first: what pays conquest points each round, what is free to take, what the enemy can reach, ")
                 .append("what you would lose if you moved.\n")
@@ -271,11 +271,19 @@ public final class StaticPrefix {
                 .append("acts between your orders.\n")
                 .append("- A Mobilize is placed on the planet the units go TO. Units come from that planet or over your own transport from a ")
                 .append("planet next to it. List every move; a unit you do not list stays where it is.\n")
+                .append("- A Mobilize with empty moves is a reserve: what it does is decided when it executes. As the last order on a planet ")
+                .append("the enemy can reach, it takes back what he took there this round; with nothing to take it becomes an Event card.\n")
+                .append(broodWar ? "- A Defend takes one of the four orders and happens at once, before anything executes: it brings the listed units "
+                        + "into one area you hold and puts a guard token there, +2 health in every skirmish of a battle for it. Use it for a base or "
+                        + "conquest area the enemy can reach.\n" : "- There is no Defend in this game.\n")
                 .append("- To found a base next door: Mobilize to the planet, then Build there with a base in the area you landed in. Without a ")
                 .append("transport, a Build at home that buys it goes first.\n")
                 .append("- An area marked flyers-only takes flying units only, ground-only ground units only. limit is the most units an area holds; ")
                 .append("an attack may bring two more.\n")
                 .append("- One Mobilize may enter one enemy area.\n")
+                .append("- Units move one at a time and no area may go over its limit on the way, so two full areas cannot swap units.\n")
+                .append("- The enemy's token may lie on top of yours, so an order can be held up and a later one go first. Moves take units ")
+                .append("from the area you name; where they are not there yet, the order waits, or does nothing if it cannot.\n")
                 .append("- buys are bought in the listed order while the workers last. Leave buys empty to let them be chosen for you.\n")
                 .append("- The plans written by rule all work. Use one, change one, or write a better one.\n\n")
                 .append("## Plan schema\n").append(PlanSchema.text()).append('\n');

@@ -16,4 +16,11 @@ public interface Bot {
      * (docs/architecture.md §1.2, §6.1). Never called with an empty list.
      */
     Decision decide(SeatInput input, SeatMemory memory);
+
+    /**
+     * Called once when a Planning Phase has begun and another seat places first: time to think that
+     * nobody waits for. {@code input.legal()} is empty. May take as long as a decision may.
+     */
+    default void prepare(SeatInput input, SeatMemory memory) {
+    }
 }

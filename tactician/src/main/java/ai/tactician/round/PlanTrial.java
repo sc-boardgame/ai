@@ -1,6 +1,7 @@
 package ai.tactician.round;
 
 import ai.api.RoundPlan;
+import ai.brain.belief.ThreatMap;
 import ai.brain.board.Board;
 import ai.brain.eval.Evaluator;
 import ai.brain.profile.PolicyProfile;
@@ -115,17 +116,9 @@ public final class PlanTrial {
         return out;
     }
 
-    /** Enemy units on {@code planet} or one of their own transports away from it. */
+    /** Enemy units on {@code planet} or able to land there this round. */
     public static int enemiesInReach(Board b, PlanetId planet) {
-        int n = b.enemyUnitsOn(planet).size();
-        for (PlayerId o : b.opponents()) {
-            for (RouteId r : b.transportRoutesOf(o, planet)) {
-                for (PlanetId other : b.routePlanets(r)) {
-                    n += other.equals(planet) ? 0 : (int) b.unitsOf(o, other).stream().map(Unit::id).distinct().count();
-                }
-            }
-        }
-        return n;
+        return ThreatMap.forPlayer(b, b.me()).at(planet).units();
     }
 
     /** Takes its turns without doing anything with them: every order becomes an Event card. */

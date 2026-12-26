@@ -17,9 +17,13 @@ import engine.catalog.CardDef;
 import engine.catalog.Catalog;
 import engine.catalog.EventCardDef;
 import engine.catalog.EventCardKind;
+import engine.catalog.LeadershipCardDef;
 import engine.catalog.Stage;
 import engine.command.Command;
 import engine.query.ConstructionQuery;
+import engine.query.ComponentLimitQuery;
+import engine.query.LeadershipChoiceQuery;
+import engine.query.RegroupingQuery;
 import engine.query.ResourcePaymentQuery;
 import engine.query.UnitQuery;
 import engine.state.Base;
@@ -191,8 +195,18 @@ public final class ReportBuilder {
                 out.append(base.planet().name()).append('/').append(base.areaIndex()).append(' ');
             }
             out.append('\n');
+            pl.chosenLeadershipCards().stream().map(id -> b.catalog().leadershipCards().get(id)).filter(java.util.Objects::nonNull)
+                    .sorted(Comparator.comparing(LeadershipCardDef::stage)).forEach(c -> out.append("  Leadership card ")
+                            .append(c.printedName()).append(" (Stage ").append(c.stage()).append("): ")
+                            .append(c.cardText().replaceAll("\\s+", " ").trim()).append('\n'));
         }
         return out.toString();
+    }
+
+    /** The conquest points the next Regrouping pays if nothing changes: the areas held ({@code REGR-BG-110}) and the Overmind's card. */
+    static int income(Board b, PlayerId p) {
+        return RegroupingQuery.conquestPointsControlled(b.state(), b.catalog(), p)
+                + (LeadershipChoiceQuery.overmindConquestPointGrantHolder(b.state(), b.catalog()).filter(p::equals).isPresent() ? 1 : 0);
     }
 
     /** What we can pay for and build this round, and where our transports are missing. */
@@ -200,7 +214,8 @@ public final class ReportBuilder {
         Player mine = b.mine();
         StringBuilder out = new StringBuilder("You can build now: ");
         out.append(String.join(", ", b.catalog().units().keySet().stream().filter(u -> b.canBuildUnitType(b.me(), u))
-                .map(u -> u.key() + " " + b.def(u).cost().mineral() + "/" + b.def(u).cost().gas()).sorted().toList()));
+                .map(u -> u.key() + " " + b.def(u).cost().mineral() + "/" + b.def(u).cost().gas() + " (" + Math.max(0,
+                        ComponentLimitQuery.unitComponentLimit(b.catalog(), u) - ComponentLimitQuery.unitsInPlay(b.state(), b.me(), u)) + " pieces left)").sorted().toList()));
         out.append(". Units per Build order: at most ")
                 .append(ConstructionQuery.unitBuildLimit(b.state(), b.catalog(), mine, false)).append(".\nYour resource cards: ");
         Map<String, Integer> byType = new TreeMap<>();
@@ -286,7 +301,7 @@ public final class ReportBuilder {
         out.append("Conquest pace (cp now + income per round, victory at ").append(threshold).append("): ");
         for (PlayerId p : b.state().players().keySet().stream().sorted(Comparator.comparing(PlayerId::leader)).toList()) {
             out.append(p.leader()).append(' ').append(b.conquestPoints(p)).append('+')
-                    .append(engine.query.RegroupingQuery.conquestPointsControlled(b.state(), catalog, p)).append("; ");
+                    .append(income(b, p)).append("; ");
         }
         out.append('\n');
         List<SeatMemory.RevealedOrder> reveals = memory.revealedThisRound();

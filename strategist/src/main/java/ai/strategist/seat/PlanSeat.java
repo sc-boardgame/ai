@@ -30,6 +30,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
 
 /**
  * The AI opponent: once a round it settles on a {@link RoundPlan}, then plays the round from it
@@ -47,6 +50,8 @@ public final class PlanSeat implements Bot {
     }
 
     private static final int SHOWN_DRAFTS = 3;
+    /** With less than this left a repair would not come back in time, so it is not asked for. */
+    private static final Duration REPAIR_TIME = Duration.ofSeconds(6);
 
     private final PlayerId seat;
     private final Catalog catalog;
@@ -57,19 +62,28 @@ public final class PlanSeat implements Bot {
     private final ReportBuilder reports;
     private final PlanTrial trial;
     private final TacticalBot fast;
+    private final Consumer<Chosen> settled;
     private final List<Chosen> history = new ArrayList<>();
     private PlanExecutor executor;
     private int plannedRound = -1;
+    private Set<String> bases = Set.of();
     private Optional<Plan> lastPlan = Optional.empty();
 
-    /** @param patience how long a round's first placement may wait for the strategist, repair included */
+    /** @param patience how long settling on a round's plan may take in all: drafts, answer, rehearsal and repair */
     public PlanSeat(PlayerId seat, Catalog catalog, long gameSeed, StrategistClient client, String gameId, Duration patience) {
+        this(seat, catalog, gameSeed, client, gameId, patience, c -> { });
+    }
+
+    /** @param settled told each round what it is played from */
+    public PlanSeat(PlayerId seat, Catalog catalog, long gameSeed, StrategistClient client, String gameId, Duration patience,
+                    Consumer<Chosen> settled) {
         this.seat = seat;
         this.catalog = catalog;
         this.gameSeed = gameSeed;
         this.client = client;
         this.gameId = gameId;
         this.patience = patience;
+        this.settled = settled;
         this.reports = new ReportBuilder(catalog);
         this.trial = new PlanTrial(seat, catalog, gameSeed, new Evaluator());
         this.fast = new TacticalBot(seat, catalog, PolicyProfile.DEFAULT, gameSeed, TacticalBot.Budget.MEDIUM);
@@ -87,9 +101,8 @@ public final class PlanSeat implements Bot {
     @Override
     public Decision decide(SeatInput input, SeatMemory memory) {
         DecisionContext context = DecisionRouter.classify(input.view(), input.legal());
-        if (context.cluster() == Cluster.PLANNING_PLACE_ORDER && memory.round() != plannedRound) {
-            plannedRound = memory.round();
-            executor = new PlanExecutor(settle(input, memory));
+        if (context.cluster() == Cluster.PLANNING_PLACE_ORDER) {
+            prepare(input, memory);
         }
         if (executor == null || memory.round() != plannedRound) {
             return fast.decide(input, memory);
@@ -99,6 +112,16 @@ public final class PlanSeat implements Bot {
         return executor.decide(s).orElseGet(() -> fast.decide(executor.open(s), memory));
     }
 
+    /** Settles on the round's plan; the seat's client calls it as the round begins, so that no seat waits for another one's plan. */
+    @Override
+    public void prepare(SeatInput input, SeatMemory memory) {
+        if (memory.round() != plannedRound) {
+            plannedRound = memory.round();
+            executor = new PlanExecutor(settle(input, memory));
+            settled.accept(history.get(history.size() - 1));
+        }
+    }
+
     private RoundPlan settle(SeatInput input, SeatMemory memory) {
         long start = System.nanoTime();
         List<PlanDrafts.Tried> drafts = PlanDrafts.ranked(trial, new Board(input.view(), catalog), input, memory);
@@ -106,10 +129,14 @@ public final class PlanSeat implements Bot {
         List<SituationReport.Candidate> shown = drafts.stream().filter(d -> d.problems().isEmpty()).limit(SHOWN_DRAFTS)
                 .map(d -> new SituationReport.Candidate(Json.write(d.plan()), d.score(), d.plan().goal())).toList();
 
-        Optional<Plan> answer = ask(input, memory, CallKind.DEEP, shown, lastRound(), start);
+        Set<String> now = bases(input);
+        Set<String> lost = new TreeSet<>(bases);
+        lost.removeAll(now);
+        bases = now;
+        Optional<Plan> answer = ask(input, memory, CallKind.DEEP, shown, lastRound(lost), start);
         List<String> problems = answer.map(a -> problems(a.plan(), input, memory)).orElse(List.of());
         String source = "strategist";
-        if (answer.isPresent() && !problems.isEmpty()) {
+        if (answer.isPresent() && !problems.isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
             lastPlan = answer;
             Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, shown,
                     "Your plan for this round (above) was played out in the engine against opponents who do nothing, and it "
@@ -151,7 +178,8 @@ public final class PlanSeat implements Bot {
         if (!client.submit(report(input, memory, kind, shown, delta, left.toMillis()))) {
             return Optional.empty();
         }
-        return client.await(seat.leader(), input.seq(), kind, left);
+        left = patience.minusNanos(System.nanoTime() - start);
+        return left.isNegative() ? Optional.empty() : client.await(seat.leader(), input.seq(), kind, left);
     }
 
     private SituationReport report(SeatInput input, SeatMemory memory, CallKind kind, List<SituationReport.Candidate> shown,
@@ -161,12 +189,19 @@ public final class PlanSeat implements Bot {
     }
 
     /** What the round before did to its plan, for the next report. */
-    private String lastRound() {
+    private String lastRound(Set<String> lost) {
         if (executor == null) {
             return "";
         }
+        String loss = lost.isEmpty() ? "" : "\nYou lost your base on " + String.join(" and ", lost) + " last round.";
         List<String> misses = executor.misses().stream().map(PlanExecutor.Miss::what).toList();
-        return misses.isEmpty() ? "Last round every order did what it was for."
-                : "Last round these parts of the plan could not be carried out:\n- " + String.join("\n- ", misses);
+        return (misses.isEmpty() ? "Last round every order did what it was for."
+                : "Last round these parts of the plan could not be carried out:\n- " + String.join("\n- ", misses)) + loss;
+    }
+
+    private Set<String> bases(SeatInput input) {
+        Set<String> out = new TreeSet<>();
+        new Board(input.view(), catalog).basesOf(seat).forEach(b -> out.add(b.planet().name() + "/" + b.areaIndex()));
+        return out;
     }
 }

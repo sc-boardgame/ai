@@ -578,7 +578,7 @@ brain-app/src/main/java/ai/app/Main.java          the container: PlanSeat from t
 
 | Variable | Values | Effect |
 |---|---|---|
-| `SC_PLAN_WAIT` | seconds (60) | how long a round's first order may wait for its plan |
+| `SC_PLAN_WAIT` | seconds (45) | how long planning a round may take, counted from the round's start |
 | `SC_SEED` | long | the decision seed; the manager passes the game's seed |
 | `SC_PACING` | `off` \| `brisk` (default) \| `normal` | minimum visible thinking time per decision class — timing only, never the choice |
 | `SC_JOURNAL` | path | the JSON-lines decision journal (`/journal/decisions.jsonl` in the image) |

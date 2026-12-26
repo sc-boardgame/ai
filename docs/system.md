@@ -513,8 +513,9 @@ SC_STRATEGIST_MODE=claude ANTHROPIC_API_KEY=... strategist-app/build/install/str
 
 ## 15. The AI seat (`ai.strategist.seat.PlanSeat`)
 
-There is one AI. At a round's first placement it settles on a `RoundPlan`, then plays the round
-from it without waiting again:
+There is one AI. It settles on a `RoundPlan` as soon as a Planning Phase begins, whoever places
+first (`Bot.prepare`, called by `SeatClient`), so several AI seats think at the same time and use the
+time others take to place. Then it plays the round from the plan without waiting again:
 
 1. `PlanDrafts` (`ai.tactician.round`) writes plans by rule, one per goal the board offers: found a
    base next door, take an enemy area, hold more of a planet, build up at home. Each is tried by
@@ -524,8 +525,8 @@ from it without waiting again:
    nothing, so whatever goes wrong is the plan's own fault: an order that cannot do what it is for,
    a base or transport that cannot be bought, a base left unguarded within the enemy's reach.
 4. A faulty plan goes back once, as a `repair` call whose `delta` lists exactly those faults. If it
-   still does not work, or no answer came within `SC_PLAN_WAIT` seconds (60) for the whole round,
-   the best draft is played.
+   still does not work, or no answer came within `SC_PLAN_WAIT` seconds (45, everything above
+   included), the best draft is played.
 
 `PlanExecutor` (`ai.playbook`) carries the plan out: tokens are placed last order first
 (`PLAN-BG-080`) and carry the plan order they stand for (`plan:<n>`), orders are revealed in the
@@ -536,6 +537,9 @@ has to pay for. `misses()` is what could not be done; the next round's report op
 `PlanSeat.history()` holds each round's plan, where it came from, its faults and the wait.
 
 `PlanSeatFactory` (sim) builds the seat for the arena (`ai`), with an in-process strategist or none.
+`ai.sim.DeskGame <dir> [seed] [opponent]` plays a game whose strategist is whoever writes the answers
+into a directory, to judge the prompt and the plans without a provider key.
+`SC_PLAN_DESK=<dir>` does the same for a seat of a real game.
 `ai.sim.GameStory <seed> [a] [b] [--bg]` writes a whole game down to be read: the board each round,
 each plan, and what every order did.
 

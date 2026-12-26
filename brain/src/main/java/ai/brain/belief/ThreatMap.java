@@ -6,13 +6,16 @@ import engine.state.PlayerId;
 import engine.state.RouteId;
 import engine.state.Unit;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The belief model's threat map (docs/architecture.md §5.5, §5.12): for every area, the enemy
  * force that could reach it this round — units already on the planet ({@code CORE-BG-040}) plus
  * units on adjacent planets whose owner has a transport on a connecting route ({@code MOB-BG-040},
- * {@code MOB-BG-070}). Force is measured in unit strength (cost-weighted) and in unit count.
+ * {@code MOB-BG-070}), plus units held on a Leadership card (Raynor's Ghosts), which land with any
+ * Mobilize of their owner. Force is measured in unit strength (cost-weighted) and in unit count.
  * Computed from the redacted view only; face-down tokens are not read.
  */
 public final class ThreatMap {
@@ -41,19 +44,23 @@ public final class ThreatMap {
                     t = t.plus(b.strength(u.id()), 1);
                 }
             }
-            for (RouteId route : b.state().transports().values().stream()
-                    .filter(tr -> !tr.id().owner().equals(defender))
-                    .map(tr -> tr.route()).toList()) {
-                if (!b.routePlanets(route).contains(planet)) {
+            for (PlayerId enemy : b.state().players().keySet()) {
+                if (enemy.equals(defender)) {
                     continue;
                 }
-                PlayerId carrier = b.state().transports().values().stream()
-                        .filter(tr -> tr.route().equals(route)).findFirst().orElseThrow().id().owner();
-                for (PlanetId other : b.routePlanets(route)) {
-                    if (other.equals(planet)) {
-                        continue;
+                // Each neighbour once, however many transports of his lead here.
+                Set<PlanetId> from = new HashSet<>();
+                for (RouteId route : b.transportRoutesOf(enemy, planet)) {
+                    from.addAll(b.routePlanets(route));
+                }
+                from.remove(planet);
+                for (PlanetId other : from) {
+                    for (Unit u : b.unitsOf(enemy, other)) {
+                        t = t.plus(b.strength(u.id()), 1);
                     }
-                    for (Unit u : b.unitsOf(carrier, other)) {
+                }
+                if (b.mayPlaceOrder(enemy, planet)) {
+                    for (Unit u : b.heldOnLeadershipCards(enemy)) {
                         t = t.plus(b.strength(u.id()), 1);
                     }
                 }

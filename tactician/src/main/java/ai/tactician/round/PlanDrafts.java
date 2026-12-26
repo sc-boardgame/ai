@@ -60,7 +60,7 @@ public final class PlanDrafts {
         return new Tried(p, problems, problems.isEmpty() ? trial.score(p, input, memory, SAMPLES) : Double.NEGATIVE_INFINITY);
     }
 
-    /** The best draft with its last order spent on ground that is free to take, or its Build on workers first. */
+    /** The best draft with one order spent on free ground, on a reserve or a guard where the enemy can land, or its Build on workers first. */
     static List<RoundPlan> improvements(Board b, RoundPlan best) {
         List<RoundPlan> out = new ArrayList<>();
         for (PlanetId target : b.placedPlanets()) {
@@ -70,6 +70,22 @@ public final class PlanDrafts {
                 List<Order> orders = new ArrayList<>(best.orders().subList(0, 3));
                 orders.add(0, spread.get());
                 out.add(new RoundPlan(best.goal() + ", and hold more of " + target.name(), orders, best.notes()));
+            }
+        }
+        for (Base base : b.basesOf(b.me())) {
+            if (best.orders().size() < 4 || PlanTrial.enemiesInReach(b, base.planet()) == 0) {
+                continue;
+            }
+            String at = base.planet().name();
+            List<Order> firstThree = best.orders().subList(0, 3);
+            List<Order> reserve = new ArrayList<>(firstThree);
+            reserve.add(new Order(OrderKind.MOBILIZE, at, "Take back whatever he takes here", List.of(), List.of()));
+            out.add(new RoundPlan(best.goal() + ", with a reserve on " + at, reserve, best.notes()));
+            if (b.broodWar() && b.enemyUnitsIn(base.planet(), base.areaIndex()).isEmpty()) {
+                List<Order> guard = new ArrayList<>(firstThree);
+                guard.add(new Order(OrderKind.DEFEND, at, "A guard token on the base", List.of(new Move("any", 0, "", RoundPlan.ANY_AREA,
+                        base.areaIndex())), List.of()));
+                out.add(new RoundPlan(best.goal() + ", with a guard on " + at, guard, best.notes()));
             }
         }
         for (int i = 0; i < best.orders().size(); i++) {
@@ -309,13 +325,13 @@ public final class PlanDrafts {
         for (PlanetId from : sources) {
             int baseArea = b.baseOf(b.me(), from).map(Base::areaIndex).orElse(-1);
             for (int a = 0; a < b.areaCount(from); a++) {
-                int keep = a != baseArea ? (b.standingWorth(from, a) > 0 ? 1 : 0) : PlanTrial.enemiesInReach(b, from) > 0 ? 2 : 1;
+                int keep = a != baseArea ? (pays(b, from, a) ? 1 : 0) : PlanTrial.enemiesInReach(b, from) > 0 ? 2 : 1;
                 stacks.add(new Stack(from, new ArrayList<>(b.unitsOf(b.me(), from, a)), keep));
             }
         }
         List<Move> moves = new ArrayList<>();
         for (int a = 0; a < b.areaCount(planet); a++) {
-            if (!b.isEmpty(planet, a) || b.standingWorth(planet, a) <= 0) {
+            if (!b.isEmpty(planet, a) || !pays(b, planet, a)) {
                 continue;
             }
             int area = a;
@@ -331,6 +347,15 @@ public final class PlanDrafts {
         }
         return moves.isEmpty() ? Optional.empty()
                 : Optional.of(new Order(OrderKind.MOBILIZE, planet.name(), "One unit into each empty area that pays", moves, List.of()));
+    }
+
+    /**
+     * Whether a unit standing there earns anything by the round's end. A resource area does only on
+     * a planet with a base of ours (REGR-BG-040, REGR-BG-070): elsewhere it is ground, not income.
+     */
+    private static boolean pays(Board b, PlanetId planet, int area) {
+        return b.standingWorth(planet, area) > 0 && (b.baseOf(b.me(), planet).isPresent()
+                || b.area(planet, area).conquestPoints() > 0 || b.broodWar() && b.area(planet, area).strategic());
     }
 
     /** Our units in one area, and how many of them stay. */

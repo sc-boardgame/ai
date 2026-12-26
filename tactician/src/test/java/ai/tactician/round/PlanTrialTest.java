@@ -17,6 +17,7 @@ import engine.state.PlanetId;
 import engine.state.PlayerId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /** Plans written by rule work when played out in the engine, and a plan that cannot work is told why. */
@@ -84,5 +85,68 @@ class PlanTrialTest {
         List<PlanDrafts.Tried> ranked = PlanDrafts.ranked(TRIAL, BOARD, INPUT, MEMORY);
         assertEquals(List.of(), ranked.get(0).problems());
         assertEquals(4, ranked.get(0).plan().orders().size());
+    }
+
+    /**
+     * A move of units that are not built yet took the base's guards instead, and the base fell. The
+     * units in the base's area stay when the plan names another area, and the plan hears why.
+     */
+    @Test
+    void aBasesGuardsDoNotStandInForUnitsExpectedElsewhere() {
+        for (long seed = 11; seed < 40; seed++) {
+            Games.Position pos = Games.playUntil(seed, true, x -> Games.topIs(x, Frame.PlanningFrame.class));
+            PlayerId me = pos.whoMayAct();
+            SeatInput input = pos.inputFor(me);
+            Board b = new Board(input.view(), Games.CATALOG);
+            engine.state.Base base = b.basesOf(me).get(0);
+            Optional<RoundPlan> good = PlanDrafts.drafts(b).stream().filter(p -> p.goal().startsWith("Found a base on")).findFirst();
+            Optional<Order> land = good.flatMap(p -> p.orders().stream().filter(o -> o.type() == OrderKind.MOBILIZE).findFirst());
+            // A kind of unit that stands in the base's area and in no other of the planet.
+            Optional<String> guard = b.unitsOf(me, base.planet(), base.areaIndex()).stream().map(u -> u.id().type().key())
+                    .filter(k -> b.unitsOf(me, base.planet()).stream().filter(u -> u.id().type().key().equals(k))
+                            .allMatch(u -> b.areaIndexOf(u) == base.areaIndex())).findFirst();
+            if (land.isEmpty() || guard.isEmpty() || !land.get().moves().get(0).from().equals(base.planet().name())) {
+                continue;
+            }
+            RoundPlan plan = new RoundPlan("", List.of(new Order(OrderKind.MOBILIZE, land.get().planet(), "", List.of(new RoundPlan.Move(
+                    guard.get(), 1, base.planet().name(), base.areaIndex() == 0 ? 1 : 0, land.get().moves().get(0).toArea())), List.of())), "");
+            List<String> problems = new PlanTrial(me, Games.CATALOG, seed, new Evaluator())
+                    .rehearse(plan, input, pos.memories().get(me)).problems();
+            assertTrue(problems.stream().anyMatch(p -> p.contains("in the areas you named")), problems.toString());
+            return;
+        }
+        org.junit.jupiter.api.Assertions.fail("no opening with such a guard among the seeds");
+    }
+
+    /** A Defend is resolved while the orders are placed and leaves its guard token on the area; a Mobilize without moves is no fault. */
+    @Test
+    void aDefendAndAReserveAreCarriedOut() {
+        engine.state.Base base = BOARD.basesOf(ME).get(0);
+        List<Order> orders = new ArrayList<>(expansion().orders().subList(0, 2));
+        orders.add(new Order(OrderKind.MOBILIZE, base.planet().name(), "", List.of(), List.of()));
+        orders.add(new Order(OrderKind.DEFEND, base.planet().name(), "",
+                List.of(new RoundPlan.Move("any", 0, "", RoundPlan.ANY_AREA, base.areaIndex())), List.of()));
+        PlanTrial.Rehearsal r = TRIAL.rehearse(new RoundPlan("", orders, ""), INPUT, MEMORY);
+        assertTrue(r.completed(), "the round was played to its end");
+        assertEquals(List.of(), r.problems());
+        assertTrue(r.end().guardTokens().values().stream().anyMatch(g -> g.planet().equals(base.planet()) && g.areaIndex() == base.areaIndex()),
+                () -> "no guard token on the base: " + r.end().guardTokens());
+    }
+
+    /** A resource card needs a base on its planet, so a lone unit on such an area elsewhere earns nothing. */
+    @Test
+    void noDraftSpreadsUnitsOverResourceAreasWithoutABase() {
+        for (RoundPlan p : PlanDrafts.improvements(BOARD, expansion())) {
+            for (Order o : p.orders()) {
+                if (!o.purpose().startsWith("One unit into each")) {
+                    continue;
+                }
+                PlanetId planet = new PlanetId(o.planet());
+                for (RoundPlan.Move m : o.moves()) {
+                    assertTrue(BOARD.baseOf(ME, planet).isPresent() || BOARD.area(planet, m.toArea()).conquestPoints() > 0
+                            || BOARD.area(planet, m.toArea()).strategic(), p.goal() + ": " + m);
+                }
+            }
+        }
     }
 }

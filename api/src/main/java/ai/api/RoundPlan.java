@@ -27,7 +27,7 @@ public record RoundPlan(String goal, List<Order> orders, String notes) {
         return new RoundPlan("", List.of(), "");
     }
 
-    /** One order: {@code moves} belong to a Mobilize, {@code buys} to a Build or a Research. */
+    /** One order: {@code moves} belong to a Mobilize (none: a reserve, decided when it executes) or a Defend, {@code buys} to a Build or a Research. */
     public record Order(OrderKind type, String planet, String purpose, List<Move> moves, List<Buy> buys) {
         public Order {
             purpose = purpose == null ? "" : purpose;
@@ -53,5 +53,10 @@ public record RoundPlan(String goal, List<Order> orders, String notes) {
         }
     }
 
-    public enum OrderKind { BUILD, MOBILIZE, RESEARCH }
+    /**
+     * {@code DEFEND} is Brood War's own (DEF-BW-010): it takes one of the round's four placements and
+     * happens at once, in the Planning Phase. Its first move's {@code toArea} is the area that gets
+     * the guard token; a move with {@code count} 0 brings nobody.
+     */
+    public enum OrderKind { BUILD, MOBILIZE, RESEARCH, DEFEND }
 }

@@ -31,11 +31,12 @@ public final class PlanValidator {
             if (!info.get().placeable() && u.planets().stream().anyMatch(SituationReport.PlanetInfo::placeable)) {
                 problems.add(where + ": no order may be placed there (PLAN-BG-040)");
             }
-            if (o.type() == RoundPlan.OrderKind.MOBILIZE && o.moves().isEmpty()) {
-                problems.add(where + ": a Mobilize needs at least one move");
+            boolean defend = o.type() == RoundPlan.OrderKind.DEFEND;
+            if (defend && o.moves().stream().mapToInt(RoundPlan.Move::toArea).distinct().count() != 1) {
+                problems.add(where + ": a Defend needs moves into exactly one area, the one that gets the guard token");
             }
             for (RoundPlan.Move m : o.moves()) {
-                if (m.count() <= 0) {
+                if (m.count() < (defend ? 0 : 1)) {
                     problems.add(where + ": " + m.unit() + " has count " + m.count());
                 }
                 area(where, info.get(), m.toArea(), false, problems);
@@ -54,6 +55,9 @@ public final class PlanValidator {
                     problems.add(where + ": a transport needs toPlanet, a planet id");
                 }
             }
+        }
+        if (plan.orders().stream().filter(o -> o.type() == RoundPlan.OrderKind.DEFEND).count() > 1) {
+            problems.add("orders: only one Defend may be used in a round (DEF-BW-050)");
         }
         return problems;
     }

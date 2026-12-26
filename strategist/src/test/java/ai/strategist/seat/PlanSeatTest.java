@@ -130,4 +130,26 @@ class PlanSeatTest {
         first(seat);
         assertEquals("draft", seat.history().get(0).source());
     }
+
+    @Test
+    void theRoundIsPlannedWhileAnotherSeatPlacesFirst() {
+        PlayerId other = OPENING.state().players().keySet().stream().filter(p -> !p.equals(ME)).findFirst().orElseThrow();
+        Answers client = new Answers(r -> Optional.of(other(r)));
+        PlanSeat seat = new PlanSeat(other, Games.CATALOG, 11, client, "g", Duration.ofSeconds(60));
+        assertTrue(OPENING.inputFor(other).legal().isEmpty(), "it is not this seat's turn");
+        seat.prepare(OPENING.inputFor(other), OPENING.memories().get(other));
+        assertEquals("strategist", seat.history().get(0).source());
+        assertEquals(List.of(), seat.history().get(0).problems());
+        seat.prepare(OPENING.inputFor(other), OPENING.memories().get(other));
+        assertEquals(1, client.asked.size(), "a round is planned once");
+    }
+
+    @Test
+    void aRepairThatCouldNotComeInTimeIsNotAskedFor() {
+        Answers client = new Answers(r -> Optional.of(impossible()));
+        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, client, "g", Duration.ofSeconds(5));
+        first(seat);
+        assertTrue(client.asked.size() <= 1, "no repair with less than six seconds left");
+        assertEquals(seat.history().get(0).drafts().get(0).plan(), seat.history().get(0).plan());
+    }
 }

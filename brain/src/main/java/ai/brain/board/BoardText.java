@@ -57,6 +57,10 @@ public final class BoardText {
                 }
                 byOwner.forEach((k, n) -> out.append(' ').append(k).append('x').append(n));
                 b.baseIn(planet, a).map(Base::id).ifPresent(id -> out.append(" base(").append(id.owner().leader()).append(')'));
+                int area = a;
+                b.state().installations().values().stream().filter(i -> i.planet().equals(planet) && i.areaIndex() == area)
+                        .map(i -> " " + b.catalog().installations().get(i.id().type()).printedName() + "(" + i.id().owner().leader() + ")")
+                        .sorted().forEach(out::append);
                 out.append('\n');
             }
         }

@@ -13,4 +13,5 @@ dependencies {
     // The end-to-end test drives brain-app's SeatClient against the real server in process.
     testImplementation(project(":brain-app"))
     testImplementation(project(":playbook"))
+    testImplementation(project(":strategist"))
 }

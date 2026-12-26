@@ -36,8 +36,7 @@ class PlanValidatorTest {
 
     @Test
     void aMobilizeMustSayWhatMovesWhere() {
-        assertEquals(List.of("order 1 (MOBILIZE chau-sara): a Mobilize needs at least one move"),
-                PlanValidator.validate(only(mobilize()), REPORT));
+        assertEquals(List.of(), PlanValidator.validate(only(mobilize()), REPORT), "no moves: a reserve");
         assertEquals(List.of(
                         "order 1 (MOBILIZE chau-sara): zerg_zergling has count 0",
                         "order 1 (MOBILIZE chau-sara): chau-sara has no area 2",
@@ -49,6 +48,20 @@ class PlanValidatorTest {
                         new RoundPlan.Move("zerg_zergling", 1, "mars", 0, 1),
                         new RoundPlan.Move("zerg_zergling", 1, "tarsonis", 7, 1),
                         new RoundPlan.Move("zerg_zergling", 1, "tarsonis", 0, RoundPlan.ANY_AREA))), REPORT));
+    }
+
+    @Test
+    void aDefendGuardsOneArea() {
+        RoundPlan.Move nobody = new RoundPlan.Move("any", 0, "", RoundPlan.ANY_AREA, 1);
+        assertEquals(List.of(), PlanValidator.validate(only(defend(nobody)), REPORT));
+        assertEquals(1, PlanValidator.validate(only(defend()), REPORT).size());
+        assertEquals(1, PlanValidator.validate(only(defend(nobody, new RoundPlan.Move("any", 1, "", RoundPlan.ANY_AREA, 0))), REPORT).size());
+        assertEquals(List.of("orders: only one Defend may be used in a round (DEF-BW-050)"),
+                PlanValidator.validate(new RoundPlan("", List.of(defend(nobody), defend(nobody)), ""), REPORT));
+    }
+
+    private static RoundPlan.Order defend(RoundPlan.Move... moves) {
+        return new RoundPlan.Order(RoundPlan.OrderKind.DEFEND, "chau-sara", "", List.of(moves), List.of());
     }
 
     @Test

@@ -3,6 +3,7 @@ package ai.app;
 import ai.brain.journal.Journal;
 import ai.brain.journal.JsonLinesJournal;
 import ai.brain.seat.Bot;
+import ai.sim.DeskGame;
 import ai.strategist.client.HttpStrategistClient;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.seat.PlanSeat;
@@ -14,7 +15,9 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -25,7 +28,9 @@ import java.util.Map;
  *   <li>{@code SC_TOKEN} — that seat's bearer token; or {@code SCBG_SEAT_TOKENS} in the server's
  *       own {@code player1=tokA,player2=tokB} form, from which the seat's entry is taken</li>
  *   <li>{@code SC_STRATEGIST_URL} — the strategist sidecar that plans each round (default: none)</li>
- *   <li>{@code SC_PLAN_WAIT} — seconds a round's first order may wait for its plan (default 60)</li>
+ *   <li>{@code SC_PLAN_DESK} — a directory where someone answers the planning requests by hand
+ *       instead of a strategist ({@link DeskGame}); for playing against people without an API key</li>
+ *   <li>{@code SC_PLAN_WAIT} — seconds planning a round may take, counted from the round's start (default 45)</li>
  *   <li>{@code SC_GAME_ID} — the key recordings and metering use (default: the seat)</li>
  *   <li>{@code SC_SEED} — the decision seed (default: derived from the seat)</li>
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
@@ -75,10 +80,13 @@ public final class Main {
      */
     static Bot bot(PlayerId seat, long seed, Map<String, String> env) {
         String url = env.get("SC_STRATEGIST_URL");
-        StrategistClient strategist = url == null || url.isBlank() ? StrategistClient.NONE : new HttpStrategistClient(URI.create(url));
+        StrategistClient strategist = env.containsKey("SC_PLAN_DESK") ? DeskGame.strategist(Path.of(env.get("SC_PLAN_DESK")), CatalogFixtures.m1Stub())
+                : url == null || url.isBlank() ? StrategistClient.NONE : new HttpStrategistClient(URI.create(url));
         String patience = env.get("SC_PLAN_WAIT");
         return new PlanSeat(seat, CatalogFixtures.m1Stub(), seed, strategist, env.getOrDefault("SC_GAME_ID", seat.leader()),
-                Duration.ofSeconds(patience == null || patience.isBlank() ? 60L : Long.parseLong(patience.trim())));
+                Duration.ofSeconds(patience == null || patience.isBlank() ? 45L : Long.parseLong(patience.trim())),
+                c -> System.out.printf(Locale.ROOT, "round %d: %s, settled in %.1f s: %s%n", c.round(), c.source(),
+                        c.waited().toMillis() / 1000.0, c.plan().goal()));
     }
 
     /** How long a game server that is still starting is given to answer. */
