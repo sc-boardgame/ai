@@ -8,6 +8,7 @@ import ai.brain.seat.Decision;
 import engine.catalog.LeadershipCardDef;
 import engine.catalog.UnitDefId;
 import engine.command.Command;
+import engine.query.ScenarioQuery;
 import engine.query.VariantQuery;
 import engine.state.Planet;
 import engine.state.PlanetId;
@@ -205,7 +206,8 @@ public final class SetupPolicy implements Policy {
         if (offered.isEmpty()) {
             return Optional.empty();
         }
-        PlanetId home = b.basesOf(b.me()).stream().map(base -> base.planet()).findFirst().orElse(null);
+        PlanetId home = ScenarioQuery.currentStartingForce(b.state()).map(f -> f.force().planet())
+                .or(() -> b.basesOf(b.me()).stream().map(base -> base.planet()).findFirst()).orElse(null);
         int baseArea = home == null ? -1 : b.baseOf(b.me(), home).map(base -> base.areaIndex()).orElse(-1);
         Map<engine.state.RouteId, Double> routeScore = new HashMap<>();
         List<Candidate> candidates = new ArrayList<>();
@@ -227,7 +229,7 @@ public final class SetupPolicy implements Policy {
             if (baseArea >= 0 && !perArea.containsKey(baseArea)) {
                 score -= 4;
             }
-            score += routeScore.computeIfAbsent(c.transportRoute(), r -> transportRouteScore(b, home, r));
+            score += c.transportRoute().map(route -> routeScore.computeIfAbsent(route, r -> transportRouteScore(b, home, r))).orElse(0.0);
             candidates.add(new Candidate(c, score));
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().strategic(), NAME));

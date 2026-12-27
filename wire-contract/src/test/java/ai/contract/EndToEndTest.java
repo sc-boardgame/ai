@@ -68,9 +68,18 @@ class EndToEndTest {
 
     @Test
     void twoBotSeatsPlayAWholeGameOverHttp() throws Exception {
+        playAWholeGame("{\"broodWar\":false,\"variants\":[]}");
+    }
+
+    @Test
+    void twoBotSeatsPlayAScenarioOverHttp() throws Exception {
+        playAWholeGame("{\"broodWar\":true,\"variants\":[\"DESPERATE_ALLIANCE\"]}");
+    }
+
+    private static void playAWholeGame(String ruleset) throws Exception {
         Map<String, String> env = Map.of(
                 GameConfig.PLAYERS, "player1,player2",
-                GameConfig.RULESET, "{\"broodWar\":false,\"variants\":[]}",
+                GameConfig.RULESET, ruleset,
                 GameConfig.SEED, "4242",
                 GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
         ServerMain.Running running = start(4242, env);

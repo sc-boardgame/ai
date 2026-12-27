@@ -166,7 +166,7 @@ class PlanSeatTest {
                 .afterEvent(new RedactedEvent.BattleOutcomeDetermined(BattleOutcome.BOTH_SURVIVE))
                 .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 1)))
                 .afterEvent(new RedactedEvent.BattleConcluded(torus, 3, ME, other))
-                .afterEvent(new RedactedEvent.PlanningPhaseBegan(ME, TreePVector.empty(), TreePVector.empty()));
+                .afterEvent(new RedactedEvent.PlanningPhaseBegan(2, ME, TreePVector.empty(), TreePVector.empty()));
         seat.prepare(OPENING.inputFor(ME), next);
         String delta = client.asked.get(1).delta();
         assertTrue(delta.contains("- Your attack on torus/3 failed; you lost 2 terran_marine, " + other.leader() + " lost nothing."), delta);

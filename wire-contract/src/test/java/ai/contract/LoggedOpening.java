@@ -57,7 +57,7 @@ final class LoggedOpening implements Bot {
                 offered(c -> attached(c, "antiga_prime", "halcyon", Side.SOUTH, Side.NORTH)),
                 offered(c -> c instanceof Command.PlaceBase b && b.areaIndex() == 1),
                 offered(c -> zAxis(c, "antiga_prime", Side.WEST, "hydrax", Side.EAST)),
-                offered(c -> c instanceof Command.PlaceStartingForces f && f.transportRoute().equals(new RouteId(2))),
+                offered(c -> c instanceof Command.PlaceStartingForces f && f.transportRoute().equals(Optional.of(new RouteId(2)))),
                 offered(c -> order(c, OrderType.BUILD, "halcyon")),
                 offered(c -> order(c, OrderType.MOBILIZE, "halcyon")),
                 offered(c -> order(c, OrderType.RESEARCH, "antiga_prime")),
@@ -84,7 +84,7 @@ final class LoggedOpening implements Bot {
                 offered(c -> c instanceof Command.PlaceBase b && b.areaIndex() == 0),
                 offered(c -> attached(c, "hydrax", "moria", Side.WEST, Side.NORTH)),
                 offered(c -> zAxis(c, "hydrax", Side.WEST, "moria", Side.NORTH)),
-                offered(c -> c instanceof Command.PlaceStartingForces f && f.transportRoute().equals(new RouteId(4)))));
+                offered(c -> c instanceof Command.PlaceStartingForces f && f.transportRoute().equals(Optional.of(new RouteId(4))))));
     }
 
     int left() {

@@ -38,7 +38,13 @@ class OptionalRulesTest {
                 new Game(3, true, Variant.LARGER_GALAXY),
                 new Game(2, true, Variant.NO_LEADERSHIP_CARDS),
                 new Game(2, true, Variant.SURVIVAL),
-                new Game(4, true, Variant.SURVIVAL, Variant.TEAM_PLAY)
+                new Game(4, true, Variant.SURVIVAL, Variant.TEAM_PLAY),
+                new Game(4, true, Variant.QUEST_FOR_URAJ_AND_KHALIS),
+                new Game(3, true, Variant.EYE_OF_THE_STORM),
+                new Game(4, true, Variant.EYE_OF_THE_STORM),
+                new Game(5, true, Variant.EYE_OF_THE_STORM),
+                new Game(6, true, Variant.EYE_OF_THE_STORM),
+                new Game(2, true, Variant.DESPERATE_ALLIANCE)
         ).map(game -> DynamicTest.dynamicTest(game.toString(), () -> {
             List<String> played = new ArrayList<>();
             for (long seed = 1; seed <= 3; seed++) {

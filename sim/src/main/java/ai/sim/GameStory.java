@@ -20,8 +20,10 @@ import engine.state.GameState;
 import engine.state.PlayerId;
 import engine.state.PlanetId;
 import engine.state.UnitLocation;
+import engine.state.Variant;
 import engine.view.EventRedactor;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,7 +33,7 @@ import org.pcollections.TreePVector;
 
 /**
  * One whole game written down to be read by a person: the board each round, each seat's plan and
- * what every order did. {@code story [seed] [a] [b] [--bg]} prints it; the {@link Turn}s are what
+ * what every order did. {@code story [seed] [a] [b] [--bg or --bw] [players] [optional rules...]} prints it; the {@link Turn}s are what
  * the tests check for orders that did nothing.
  */
 public final class GameStory {
@@ -51,7 +53,9 @@ public final class GameStory {
         String a = args.length > 1 ? args[1] : "ai";
         String b = args.length > 2 ? args[2] : a;
         boolean broodWar = args.length < 4 || !args[3].equals("--bg");
-        play(Arena.Config.of(2, seed, broodWar), List.of(ArenaMain.factory(a), ArenaMain.factory(b))).lines().forEach(System.out::println);
+        int players = args.length > 4 ? Integer.parseInt(args[4]) : 2;
+        Variant[] options = Arrays.stream(args).skip(5).map(Variant::valueOf).toArray(Variant[]::new);
+        play(Arena.Config.of(players, seed, broodWar).with(options), List.of(ArenaMain.factory(a), ArenaMain.factory(b))).lines().forEach(System.out::println);
     }
 
     public static Story play(Arena.Config config, List<Arena.BotFactory> factories) {
@@ -169,6 +173,7 @@ public final class GameStory {
                         ? in.planet().name() + "/" + in.areaIndex() : "?";
                 yield x.unit().type().key() + " " + from + ">" + x.planet().name() + "/" + x.areaIndex();
             }
+            case Event.ScenarioItemPlaced x -> x.item() + " " + x.place();
             case Event.BaseDestroyed x -> "BASE OF " + x.player().leader() + " DESTROYED";
             case Event.OrderTokenPlacedInBattle x -> "BATTLE";
             case Event.UnitDestroyed x -> x.player().leader() + " loses " + x.unit().type().key();

@@ -1,10 +1,12 @@
 package ai.brain.board;
 
 import engine.catalog.AreaDef;
+import engine.query.ScenarioQuery;
 import engine.state.Base;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.Transport;
+import engine.state.ScenarioItemPlace;
 import engine.state.Unit;
 import engine.view.RedactedOrder;
 import java.util.LinkedHashMap;
@@ -61,6 +63,13 @@ public final class BoardText {
                 b.state().installations().values().stream().filter(i -> i.planet().equals(planet) && i.areaIndex() == area)
                         .map(i -> " " + b.catalog().installations().get(i.id().type()).printedName() + "(" + i.id().owner().leader() + ")")
                         .sorted().forEach(out::append);
+                b.state().scenarioItems().forEach((item, place) -> ScenarioQuery.areaOf(b.state(), item)
+                        .filter(at -> at.planet().equals(planet) && at.areaIndex() == area)
+                        .ifPresent(at -> out.append(' ').append(item).append(place instanceof ScenarioItemPlace.CarriedBy by
+                                ? "(carried by " + by.unit().owner().leader() + "'s " + by.unit().type().key() + ")" : "(lies here)")));
+                for (Unit u : b.unitsIn(planet, a)) {
+                    u.heroFrom().ifPresent(card -> out.append(" hero(").append(card.faction()).append("'s ").append(u.id().type().key()).append(')'));
+                }
                 out.append('\n');
             }
         }

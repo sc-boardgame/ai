@@ -382,6 +382,7 @@ class BugReportReplayTest {
                 ((ObjectNode) p.get("value")).set("lostComponents", // newer than the report
                         mapper.readTree("{\"specialOrders\":[],\"bases\":0}"));
             }
+            root.set("scenarioItems", mapper.createArrayNode());
             ArrayNode stack = (ArrayNode) root.get("flow").get("stack");
             stack.insert(0, mapper.readTree("{\"@kind\":\"BattleFrame\",\"step\":\"RESOLVE_RETREATS\",\"awaiting\":\"ATTACKER\","
                     + "\"order\":" + order + ",\"planet\":\"avernus_station\",\"areaIndex\":1,"

@@ -34,7 +34,7 @@ class OpponentOrderHabitsTest {
                 .afterEvent(reveal(THEM, OrderType.RESEARCH))
                 .afterEvent(reveal(THEM, OrderType.RESEARCH))
                 .afterEvent(reveal(ME, OrderType.BUILD))
-                .afterEvent(new RedactedEvent.PlanningPhaseBegan(ME, TreePVector.empty(), TreePVector.empty()))
+                .afterEvent(new RedactedEvent.PlanningPhaseBegan(1, ME, TreePVector.empty(), TreePVector.empty()))
                 .afterEvent(reveal(THEM, OrderType.MOBILIZE));
         assertEquals(0, m.revealedThisRound().size() - 1, "the per-round list restarted with the new round");
         assertEquals(Map.of(OrderType.RESEARCH, 2, OrderType.MOBILIZE, 1), m.habits().of(THEM));

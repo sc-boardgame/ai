@@ -14,9 +14,8 @@ import org.pcollections.TreePVector;
 
 /**
  * What a seat has to remember across decisions because the view does not carry it: its own
- * face-down orders for the round (docs/implementation-plan.md §1) and the round counter derived
- * from {@code PlanningPhaseBegan} events (the engine's own {@code flow.round} only advances for a
- * Brood War scenario rule), plus the belief model's accumulated knowledge — cards known in hand
+ * face-down orders for the round (docs/implementation-plan.md §1) and the round of the last
+ * {@code PlanningPhaseBegan} event, plus the belief model's accumulated knowledge — cards known in hand
  * every player's revealed-order habits and the last round's battles, which outlive the round. Immutable;
  * {@link #afterCommand} and {@link #afterEvent} return the next memory.
  */
@@ -90,8 +89,8 @@ public record SeatMemory(
         OpponentOrderHabits nextHabits = habits.afterEvent(event);
         BattleLog nextBattles = battles.afterEvent(event);
         return switch (event) {
-            case RedactedEvent.PlanningPhaseBegan ignored ->
-                    new SeatMemory(seat, round + 1, TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards, nextHabits,
+            case RedactedEvent.PlanningPhaseBegan began ->
+                    new SeatMemory(seat, began.round(), TreePVector.empty(), Optional.empty(), TreePVector.empty(), nextCards, nextHabits,
                             nextBattles);
             case RedactedEvent.OrderRevealed r -> {
                 PVector<RevealedOrder> reveals = revealedThisRound.plus(

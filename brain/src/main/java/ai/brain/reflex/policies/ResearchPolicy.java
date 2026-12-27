@@ -56,6 +56,11 @@ public final class ResearchPolicy implements Policy {
         if (draw.isPresent()) {
             return Optional.of(s.decide(draw.get(), NAME));
         }
+        // SCEN-BW-440: a Bunkers card back in the hand for one gas is the best buy of the scenario.
+        Optional<Command.RepairBunker> repair = s.offered(Command.RepairBunker.class).stream().findFirst();
+        if (repair.isPresent()) {
+            return Optional.of(s.decide(repair.get(), NAME));
+        }
         Board b = s.board();
         boolean enemyFlyers = false;
         for (engine.state.Unit u : b.state().units().values()) {

@@ -3,6 +3,7 @@ package ai.tactician.round;
 import ai.api.RoundPlan;
 import ai.brain.belief.ThreatMap;
 import ai.brain.board.Board;
+import ai.brain.board.ScenarioAims;
 import ai.brain.eval.Evaluator;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.reflex.ReflexBot;
@@ -25,6 +26,7 @@ import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.RouteId;
 import engine.state.Unit;
+import engine.state.UnitLocation;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,7 +44,7 @@ public final class PlanTrial {
     public record Rehearsal(List<String> problems, List<String> shortfalls, GameState end, boolean completed) {
     }
 
-    private static final int STEP_CAP = 400;
+    private static final int STEP_CAP = 800;
 
     private final PlayerId seat;
     private final Catalog catalog;
@@ -108,7 +110,7 @@ public final class PlanTrial {
     /** Bases the round leaves without a unit in their area while an enemy could land there. */
     static List<String> exposed(Board before, Board after) {
         List<String> out = new ArrayList<>();
-        for (Base base : after.basesOf(after.me())) {
+        for (Base base : ScenarioAims.lastChance(before, before.me()) ? List.<Base>of() : after.basesOf(after.me())) {
             if (!after.unitsOf(after.me(), base.planet(), base.areaIndex()).isEmpty()) {
                 continue;
             }
@@ -116,6 +118,12 @@ public final class PlanTrial {
             if (reach > 0) {
                 out.add("the round ends with no unit guarding your base on " + base.planet().name() + "/" + base.areaIndex()
                         + ", and " + reach + " enemy units can reach it");
+            }
+        }
+        for (UnitLocation.InArea area : ScenarioAims.keeps(after, after.me())) {
+            if (after.unitsOf(after.me(), area.planet(), area.areaIndex()).isEmpty()
+                    && !before.unitsOf(before.me(), area.planet(), area.areaIndex()).isEmpty() && enemiesInReach(after, area.planet()) > 0) {
+                out.add("the round ends with nobody in area " + area.areaIndex() + " of " + area.planet().name() + ", which you have to hold");
             }
         }
         return out;

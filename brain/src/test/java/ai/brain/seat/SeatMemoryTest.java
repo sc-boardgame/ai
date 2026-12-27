@@ -21,7 +21,7 @@ class SeatMemoryTest {
     @Test
     void remembersOwnPlacementsInCycleOrderAndForgetsThemOnReveal() {
         SeatMemory m = SeatMemory.fresh(ME)
-                .afterEvent(new RedactedEvent.PlanningPhaseBegan(ME, TreePVector.empty(), TreePVector.empty()))
+                .afterEvent(new RedactedEvent.PlanningPhaseBegan(1, ME, TreePVector.empty(), TreePVector.empty()))
                 .afterCommand(new Command.PlaceOrder(ME, OrderType.BUILD, CHAR, false))
                 .afterCommand(new Command.PlaceOrder(ME, OrderType.MOBILIZE, CHAR, false))
                 .afterCommand(new Command.PlaceOrder(ME, OrderType.RESEARCH, TARSONIS, false));
@@ -55,7 +55,7 @@ class SeatMemoryTest {
                 .afterEvent(new RedactedEvent.OrderRevealed(other, OrderType.BUILD, CHAR, false));
         assertEquals(1, m.ownOrders().size());
         assertEquals(1, m.revealedBy(other).size());
-        SeatMemory next = m.afterEvent(new RedactedEvent.PlanningPhaseBegan(other, TreePVector.empty(), TreePVector.empty()));
+        SeatMemory next = m.afterEvent(new RedactedEvent.PlanningPhaseBegan(1, other, TreePVector.empty(), TreePVector.empty()));
         assertEquals(0, next.ownOrders().size());
         assertEquals(1, next.round());
     }

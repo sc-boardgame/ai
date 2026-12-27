@@ -2,9 +2,11 @@ package ai.playbook;
 
 import ai.api.RoundPlan;
 import ai.brain.board.Board;
+import ai.brain.board.ScenarioAims;
 import ai.brain.plan.SpecialOrderBudget;
 import ai.brain.reflex.PaymentPlanner;
 import ai.brain.reflex.Situation;
+import ai.brain.reflex.policies.MobilizePolicy;
 import ai.brain.seat.Decision;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatInput;
@@ -498,6 +500,10 @@ public final class PlanExecutor {
         if (frame.isEmpty() || index.isEmpty()) {
             return Optional.empty();
         }
+        Optional<Command> item = MobilizePolicy.pickUp(s);
+        if (item.isPresent()) {
+            return item.map(c -> s.decide(c, NAME + ".mobilize"));
+        }
         Board b = s.board();
         PlanetId planet = frame.get().planet();
         RoundPlan.Order order = plan.orders().get(index.get());
@@ -596,6 +602,8 @@ public final class PlanExecutor {
             if (b.unitsOf(b.me(), in.planet(), in.areaIndex()).size() == 1) {
                 rank += 1;
             }
+            // A crystal goes along when that brings it closer to home, and stays with whoever has it there.
+            rank -= 8 * (int) Math.signum(ScenarioAims.bringsHome(b, unit, planet, dest));
             if (rank < bestRank) {
                 bestRank = rank;
                 best = c;
@@ -761,7 +769,7 @@ public final class PlanExecutor {
             if (!names(buy.item(), u.key(), d.printedName())) {
                 continue;
             }
-            if (ComponentLimitQuery.unitsInPlay(b.state(), b.me(), u) >= ComponentLimitQuery.unitComponentLimit(b.catalog(), u)) {
+            if (ComponentLimitQuery.unitsInPlay(b.state(), b.me(), u) >= ComponentLimitQuery.unitComponentLimit(b.state(), b.catalog(), b.me(), u)) {
                 return "all pieces of that unit are on the board already";
             }
             if (!b.canBuildUnitType(b.me(), u)) {

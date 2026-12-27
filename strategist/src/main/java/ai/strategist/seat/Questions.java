@@ -17,6 +17,7 @@ import engine.catalog.UnitDefId;
 import engine.command.Command;
 import engine.query.BattleQuery;
 import engine.query.CombatCardQuery;
+import engine.query.ScenarioQuery;
 import engine.query.UnitQuery;
 import engine.state.BattleSide;
 import engine.state.CardId;
@@ -72,6 +73,7 @@ final class Questions {
             case BATTLE_CARD_PLACEMENT -> q.cards(battle.orElseThrow(), legal);
             case BATTLE_RETREAT -> q.retreat(battle.orElseThrow(), legal);
             case REGROUPING_PLAY_EVENT_CARD -> q.eventCards(legal);
+            case SETUP_CHOOSE_EVENT_CARDS -> q.scenarioCards(legal);
             case SETUP_CHOOSE_LEADERSHIP, REGROUPING_LEADERSHIP -> q.leadership(legal);
             case SETUP_PLACE_PLANET -> q.planet(legal);
             case SETUP_PLACE_BASE -> q.base(legal);
@@ -313,6 +315,19 @@ final class Questions {
         }
     }
 
+    private void scenarioCards(List<Command> legal) {
+        text.append("Setup: you take four of these six Event cards for the whole game; the other two are out. You play one of them each round, ")
+                .append("the Stage I cards before the Stage II cards.\n");
+        legal.stream().flatMap(c -> c instanceof Command.ChooseScenarioEventCards x ? x.cards().stream() : Stream.empty()).distinct()
+                .forEach(id -> text.append("Stage ").append(b.catalog().eventCards().get(id).stage()).append(", ").append(eventCard(id)).append('\n'));
+        for (Command c : legal) {
+            if (c instanceof Command.ChooseScenarioEventCards x) {
+                option(x.cards().stream().map(id -> eventCardName(id) + " (" + b.catalog().eventCards().get(id).stage() + ")").sorted()
+                        .collect(Collectors.joining(", ")), x);
+            }
+        }
+    }
+
     private void leadership(List<Command> legal) {
         text.append("You choose a Leadership card. It shapes the whole game: what it gives now, and what it does every round.\n");
         legal.stream().flatMap(c -> c instanceof Command.ChooseLeadershipCard l ? Stream.of(l.card()) : Stream.empty()).distinct()
@@ -418,8 +433,9 @@ final class Questions {
     }
 
     private void startingForces(List<Command> legal) {
-        // GAL-BW-145: Brood War lists them on the Stage I Leadership card.
-        List<UnitDefId> units = b.broodWar() ? b.mine().chosenLeadershipCards().stream().map(b.catalog().leadershipCards()::get)
+        // GAL-BW-145: Brood War lists them on the Stage I Leadership card, a scenario for each planet of his.
+        List<UnitDefId> units = ScenarioQuery.currentStartingForce(b.state()).isPresent()
+                ? ScenarioQuery.currentStartingForce(b.state()).get().force().units() : b.broodWar() ? b.mine().chosenLeadershipCards().stream().map(b.catalog().leadershipCards()::get)
                 .flatMap(d -> d.startingUnits().stream()).toList() : b.catalog().factionSheets().get(b.mine().faction()).startingUnits();
         text.append("Setup: where do your starting units and your transport go? Units collect the resource of the area they stand in, ")
                 .append("and the first Mobilize takes them from there.\n");
@@ -430,7 +446,7 @@ final class Questions {
                     String unit = i < units.size() ? units.get(i).key() : "unit";
                     where.add(unit + " in area " + p.unitAreaIndexes().get(i));
                 }
-                option(where.stream().sorted().collect(Collectors.joining(", ")) + "; transport " + route(p.transportRoute()), p);
+                option(where.stream().sorted().collect(Collectors.joining(", ")) + p.transportRoute().map(r -> "; transport " + route(r)).orElse(""), p);
             }
         }
     }

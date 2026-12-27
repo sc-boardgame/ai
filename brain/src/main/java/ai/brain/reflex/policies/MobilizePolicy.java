@@ -1,6 +1,7 @@
 package ai.brain.reflex.policies;
 
 import ai.brain.board.Board;
+import ai.brain.board.ScenarioAims;
 import ai.brain.reflex.Policy;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
@@ -76,6 +77,10 @@ public final class MobilizePolicy implements Policy {
         List<Command> movement = new ArrayList<>();
         movement.addAll(moves);
         movement.addAll(transports.stream().filter(t -> !t.useOffensiveModule()).toList());
+        Optional<Decision> item = carry(s, planet, movement);
+        if (item.isPresent()) {
+            return item;
+        }
         if (movement.isEmpty()) {
             return pass(s);
         }
@@ -162,6 +167,27 @@ public final class MobilizePolicy implements Policy {
         return pass(s);
     }
 
+    /** {@code SCEN-BW-080}: picks up a crystal that lies where it does not belong, and moves one we carry towards home. */
+    private static Optional<Decision> carry(Situation s, PlanetId planet, List<Command> movement) {
+        Optional<Command> pickUp = pickUp(s);
+        if (pickUp.isPresent()) {
+            return pickUp.map(c -> s.decide(c, NAME));
+        }
+        return movement.stream()
+                .filter(c -> ScenarioAims.bringsHome(s.board(), unitOf(c), planet, destOf(c)) > 0)
+                .filter(c -> s.board().enemyUnitsIn(planet, destOf(c)).isEmpty())
+                .max(Comparator.comparingDouble(c -> ScenarioAims.bringsHome(s.board(), unitOf(c), planet, destOf(c))))
+                .map(c -> s.decide(c, NAME));
+    }
+
+    /** The item to pick up here, if any, by the unit that can take the most. */
+    public static Optional<Command> pickUp(Situation s) {
+        return s.offered(Command.PickUpScenarioItem.class).stream()
+                .filter(c -> ScenarioAims.wants(s.board(), c.item()))
+                .max(Comparator.comparingDouble(c -> s.board().strength(c.unit())))
+                .map(Command.class::cast);
+    }
+
     /**
      * Units held on one of our Leadership cards (Raynor's Raiders' Ghosts) that the Mobilize may put
      * into {@code dest} ({@code Command.MoveUnitsFromLeadershipCard}): they leave no area behind, so
@@ -208,6 +234,9 @@ public final class MobilizePolicy implements Policy {
             Unit u = b.state().units().get(unit);
             if (c instanceof Command.MoveUnit && baseArea >= 0 && b.areaIndexOf(u) == baseArea
                     && b.unitsOf(b.me(), planet, baseArea).size() <= garrison) {
+                continue;
+            }
+            if (ScenarioAims.bringsHome(b, unit, planet, dest) < 0) {
                 continue;
             }
             double vacated = vacatedWorth(b, u);

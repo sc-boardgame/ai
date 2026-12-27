@@ -2,15 +2,18 @@ package ai.brain.eval;
 
 import ai.brain.belief.ThreatMap;
 import ai.brain.board.Board;
+import ai.brain.board.ScenarioAims;
 import engine.catalog.CardDef;
 import engine.catalog.ResourceCardDef;
 import engine.catalog.SpecialVictoryObjective;
 import engine.query.RegroupingQuery;
 import engine.query.ResourcePaymentQuery;
+import engine.query.ScenarioQuery;
 import engine.query.VariantQuery;
 import engine.query.WinQuery;
 import engine.state.Base;
 import engine.state.CardId;
+import engine.state.Frame;
 import engine.state.PlanetId;
 import engine.state.Player;
 import engine.state.PlayerId;
@@ -35,6 +38,9 @@ public final class Evaluator {
 
     public record Score(double total, Map<String, Double> terms) {
     }
+
+    /** A game won, or lost: more than any position. */
+    private static final double GAME_OVER = 1000;
 
     /** What an opponent out of the game is worth where nothing else wins it. */
     private static final double ELIMINATION = 200;
@@ -75,6 +81,10 @@ public final class Evaluator {
             paranoia = -sum / opponents;
             own += put(terms, "eliminations", ELIMINATION * out);
         }
+        if (b.top().orElse(null) instanceof Frame.GameOverFrame over) {
+            own += put(terms, "gameOver", over.winners().contains(seat) ? GAME_OVER : -GAME_OVER);
+        }
+        own += put(terms, "scenarioGoal", ScenarioAims.progress(b, seat));
         terms.put("paranoia", paranoia);
         return new Score(own + paranoia, terms);
     }
@@ -94,17 +104,19 @@ public final class Evaluator {
         int income = RegroupingQuery.conquestPointsControlled(b.state(), b.catalog(), seat);
         total += put(terms, "conquestIncome", w.conquestIncome() * income * b.conquestPointValue() / 8.0);
 
+        // What pays off later is worth less to a side whose time runs out, and its army more by comparison.
+        double later = ScenarioAims.timeLeft(b, seat);
         int workers = p.workerPool().available() + p.workerPool().unavailable()
                 + p.workerPool().working().values().stream().mapToInt(Integer::intValue).sum();
         int capacity = 0;
         for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), seat)) {
             capacity += ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0);
         }
-        total += put(terms, "workers", w.workers() * Math.min(workers, capacity + 2));
-        total += put(terms, "resourceCapacity", w.resourceCapacity() * capacity);
-        total += put(terms, "territory", w.territory() * territory(b, seat));
+        total += put(terms, "workers", w.workers() * Math.min(workers, capacity + 2) * later);
+        total += put(terms, "resourceCapacity", w.resourceCapacity() * capacity * later);
+        total += put(terms, "territory", w.territory() * territory(b, seat) * later);
         // VAR-BW-200: in Survival a lost base never comes back, and the last one takes the player with it.
-        total += put(terms, "bases", w.bases() * b.basesOf(seat).size() * (VariantQuery.survival(b.state()) ? 2 : 1));
+        total += put(terms, "bases", w.bases() * b.basesOf(seat).size() * (VariantQuery.survival(b.state()) ? 2 : 1) * later);
 
         double army = 0;
         Set<PlanetId> planets = new HashSet<>();
@@ -114,7 +126,7 @@ public final class Evaluator {
                 planets.add(in.planet());
             }
         }
-        total += put(terms, "army", w.army() * army);
+        total += put(terms, "army", w.army() * army * (1 + later) / 2);
 
         ThreatMap threats = ThreatMap.forPlayer(b, seat);
         double garrison = 0;
@@ -139,13 +151,13 @@ public final class Evaluator {
                 }
             }
         }
-        total += put(terms, "garrison", w.garrison() * garrison);
-        total += put(terms, "exposed", -w.exposedArea() * exposed);
+        total += put(terms, "garrison", w.garrison() * garrison * later);
+        total += put(terms, "exposed", -w.exposedArea() * exposed * later);
 
         double development = p.buildingLevels().values().stream().mapToInt(Integer::intValue).sum()
                 + p.moduleCounts().values().stream().mapToInt(Integer::intValue).sum()
                 + p.playAreaTechnologies().size() * 0.5;
-        total += put(terms, "development", w.development() * development);
+        total += put(terms, "development", w.development() * development * later);
         total += put(terms, "handQuality", w.handQuality() * handQuality(b, p));
 
         total += put(terms, "objective", w.objective() * objectiveProgress(b, seat));
@@ -199,8 +211,9 @@ public final class Evaluator {
 
     /** Fraction of the faction's Special Victory objective achieved, in {@code [0, 1]}. */
     public static double objectiveProgress(Board b, PlayerId seat) {
-        if (VariantQuery.galacticConquest(b.state()) || VariantQuery.specialVictoryCardsUnused(b.state())) {
-            return 0; // VAR-BG-010, VAR-BW-185: no Special Victory in this game
+        if (VariantQuery.galacticConquest(b.state()) || VariantQuery.specialVictoryCardsUnused(b.state())
+                || ScenarioQuery.isScenario(b.state())) {
+            return 0; // VAR-BG-010, VAR-BW-185, SCEN-BW-030: no Special Victory in this game
         }
         SpecialVictoryObjective objective = b.catalog().specialVictoryObjectives().get(b.faction(seat));
         if (objective == null) {

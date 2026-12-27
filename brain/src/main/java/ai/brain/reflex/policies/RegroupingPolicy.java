@@ -47,6 +47,7 @@ public final class RegroupingPolicy implements Policy {
     public Optional<Decision> decide(Situation s) {
         return switch (s.cluster()) {
             case REGROUPING_PLAY_EVENT_CARD -> eventCards(s);
+            case SETUP_CHOOSE_EVENT_CARDS -> scenarioCards(s);
             case DISCARD_TO_HAND_LIMIT -> discard(s);
             case REGROUPING_LEADERSHIP_EFFECT -> leadershipEffect(s);
             case REGROUPING_CHOICE -> owedTokens(s);
@@ -71,6 +72,15 @@ public final class RegroupingPolicy implements Policy {
                 .min(Comparator.comparingInt(c -> Math.abs(gap + c.tokens().getOrDefault(ResourceType.MINERAL, 0)
                         - c.tokens().getOrDefault(ResourceType.GAS, 0))))
                 .map(c -> s.decide(c, NAME));
+    }
+
+    /** {@code SCEN-BW-410}: the cards worth most, all chosen for a game of five rounds. */
+    private Optional<Decision> scenarioCards(Situation s) {
+        Board b = s.board();
+        List<Candidate> candidates = s.offered(Command.ChooseScenarioEventCards.class).stream()
+                .map(c -> new Candidate(c, c.cards().stream().mapToDouble(id -> cardValue(b, id)).sum())).toList();
+        return candidates.isEmpty() ? Optional.empty()
+                : Optional.of(s.choose(candidates, s.profile().temperature().strategic(), NAME));
     }
 
     private Optional<Decision> eventCards(Situation s) {

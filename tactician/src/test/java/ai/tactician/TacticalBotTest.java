@@ -111,7 +111,7 @@ class TacticalBotTest {
         assertTrue(bot.stanceFor(round + 1, frame.order()).isEmpty());
         // A new Planning phase begins: the same order id in the next round is searched afresh.
         SeatMemory nextRound = memory.afterEvent(EventRedactor.redact(
-                new Event.PlanningPhaseBegan(actor, TreePVector.empty(), TreePVector.empty()), actor));
+                new Event.PlanningPhaseBegan(round + 1, actor, TreePVector.empty(), TreePVector.empty()), actor));
         assertEquals(round + 1, nextRound.round());
         bot.decide(in, nextRound);
         assertTrue(bot.stanceFor(round + 1, frame.order()).isPresent());

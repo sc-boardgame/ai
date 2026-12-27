@@ -1,6 +1,8 @@
 package ai.strategist.context;
 
 import ai.brain.board.Board;
+import engine.catalog.Faction;
+import engine.catalog.Race;
 import engine.state.PlayerId;
 import engine.state.Variant;
 import java.util.Optional;
@@ -25,6 +27,22 @@ final class GameOptions {
         return out.toString();
     }
 
+    private static final String NOT_NORMAL = "This game is a scenario, nobody wins it by the normal ways. ";
+
+    /** Whoever plays a second faction's pieces in Eye of the Storm places its orders too ({@code SCEN-BW-340}). */
+    static int ordersPerRound(Board b) {
+        return b.ordersPerRound();
+    }
+
+    private static boolean seekers(Board b) {
+        return b.faction(b.me()) == Faction.KERRIGAN || b.faction(b.me()) == Faction.TASSADAR;
+    }
+
+    private static String teams(Board b) {
+        return b.teammate(b.me()).map(mate -> mate.leader() + " is your teammate: you may not attack him or enter an area where he "
+                + "has units or a base. ").orElse("");
+    }
+
     private static Optional<String> text(Board b, Variant variant) {
         return Optional.ofNullable(switch (variant) {
             case GALACTIC_CONQUEST -> "Nobody gains conquest points and there is no Special or End-game Victory. You win only by "
@@ -39,7 +57,32 @@ final class GameOptions {
             case DISPOSABLE_SPECIAL_ORDERS -> "A special order may be executed even when the Special Order Pool has no room; its "
                     + "token is then gone for the rest of the game.";
             case NO_LEADERSHIP_CARDS -> "Nobody chooses Leadership cards; everybody can win by his Special Victory.";
-            case RANDOMIZED_FACTIONS, MORE_STARTING_PLANET_TOKENS, SCENARIO -> null;
+            case QUEST_FOR_URAJ_AND_KHALIS -> NOT_NORMAL + teams(b) + (seekers(b)
+                    ? "Your team wins when both crystals (URAJ_CRYSTAL, KHALIS_CRYSTAL) are in areas with a base of your team on "
+                    + "antiga_prime or tarsonis; you gain no conquest points. You lose when both heroes, Kerrigan and Zeratul, are "
+                    + "destroyed, so do not risk them, or when the others reach 20 conquest points together. "
+                    : "Your team wins with 20 conquest points together, or when both heroes, Kerrigan and Zeratul, are destroyed. The "
+                    + "others win when both crystals (URAJ_CRYSTAL, KHALIS_CRYSTAL) are in areas with a base of theirs on antiga_prime "
+                    + "or tarsonis, so guard the crystals. ")
+                    + "A crystal lying in an area you control is picked up by a unit there during any Mobilize order of yours, and then "
+                    + "moves with that unit; it drops where the unit is destroyed.";
+            case EYE_OF_THE_STORM -> NOT_NORMAL + teams(b) + (ordersPerRound(b) == 4 ? "" : "You also play the pieces of the faction left "
+                    + "out: you place two orders at a time, " + ordersPerRound(b) + " in a round, so plan that many. ") + (b.faction(b.me()).race() == Race.ZERG
+                    ? "Your side wins if no Terran or Protoss unit stands in the area of the Overmind token at the start of a Regrouping "
+                    + "Phase until round 7 is over. Guard that area every round. "
+                    : "Your side wins at once when a unit of yours stands in the area of the Overmind token at the start of a Regrouping "
+                    + "Phase; after round 7 the Zerg have won. Move towards it from the first round. ")
+                    + "Nobody gains conquest points: an area's points pay that many resource tokens instead.";
+            case DESPERATE_ALLIANCE -> NOT_NORMAL + (b.faction(b.me()) == Faction.RAYNOR
+                    ? "You win by surviving 5 rounds. You lose at once when your base on dylar_iv or the hero Jim Raynor is destroyed. "
+                    + "A special Research order may also buy a Bunkers card back into your hand for 1 gas; Bunkers work where you have a "
+                    + "base or a guard token. "
+                    : "You win when the Terran base on dylar_iv or the hero Jim Raynor is destroyed. After round 5 you have lost, so "
+                    + "attack early and with everything. ")
+                    + "From antiga_prime only the conquest point area of dylar_iv can be entered until you control it (the bridge). Nobody "
+                    + "gains conquest points: an area's points pay that many resource tokens instead. Instead of an Event card you draw "
+                    + "two Combat cards.";
+            case RANDOMIZED_FACTIONS, MORE_STARTING_PLANET_TOKENS -> null;
         });
     }
 }

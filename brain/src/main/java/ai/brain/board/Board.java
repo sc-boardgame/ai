@@ -6,11 +6,13 @@ import engine.catalog.Faction;
 import engine.catalog.PlanetDef;
 import engine.catalog.PlanetDefId;
 import engine.catalog.ResourceCardDef;
+import engine.catalog.ScenarioDef;
 import engine.catalog.UnitDef;
 import engine.query.AreaRestrictionQuery;
 import engine.query.ConstructionQuery;
 import engine.query.OrderPlacementQuery;
 import engine.query.RegroupingQuery;
+import engine.query.ScenarioQuery;
 import engine.query.SpecialOrderQuery;
 import engine.query.UnitDefQuery;
 import engine.query.UnitQuery;
@@ -200,22 +202,37 @@ public final class Board {
         return VariantQuery.galacticConquest(state()) || VariantQuery.survival(state());
     }
 
+    /** Whether conquest points and "The End Draws Near" can end the game the normal way. */
+    public boolean wonByPoints() {
+        return !wonByEliminationOnly() && !ScenarioQuery.isScenario(state());
+    }
+
     /**
      * What one printed conquest point of an area is worth to hold: most of all where it counts
      * towards victory, about two resources where it pays a resource token instead (Survival, {@code
-     * RuleId.VAR_BW_200}), nothing where nobody gains any (Galactic Conquest, {@code RuleId.VAR_BG_010}).
+     * RuleId.VAR_BW_200}, and two scenarios, {@code RuleId.SCEN_BW_110}), nothing where we gain none
+     * (Galactic Conquest, {@code RuleId.VAR_BG_010}).
      */
     public int conquestPointValue() {
         if (VariantQuery.survival(state())) {
             return 2;
         }
+        Optional<ScenarioDef> scenario = ScenarioQuery.scenario(state());
+        if (scenario.isPresent() && !scenario.get().gainConquestPoints().contains(faction(me()))) {
+            return scenario.get().tokensForConquestPoints() ? 2 : 0;
+        }
         return VariantQuery.galacticConquest(state()) ? 0 : 8;
     }
 
-    /** Whether holding the area earns something by itself: a conquest point that counts, or a strategic area. */
+    /** What a scenario's own goal makes our standing in the area worth; 0 in any other game. */
+    public int goalWorth(PlanetId planet, int areaIndex) {
+        return ScenarioAims.worth(this, me(), planet, areaIndex);
+    }
+
+    /** Whether holding the area earns something by itself: a conquest point that counts, a strategic area, or a scenario's goal. */
     public boolean paysByItself(PlanetId planet, int areaIndex) {
         AreaDef def = area(planet, areaIndex);
-        return def.conquestPoints() * conquestPointValue() > 0 || broodWar() && def.strategic();
+        return def.conquestPoints() * conquestPointValue() > 0 || broodWar() && def.strategic() || goalWorth(planet, areaIndex) > 0;
     }
 
     /**
@@ -230,7 +247,7 @@ public final class Board {
         AreaDef def = area(planet, areaIndex);
         int resources = resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
         int strategic = broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0;
-        return def.conquestPoints() * conquestPointValue() + resources + strategic;
+        return def.conquestPoints() * conquestPointValue() + resources + strategic + goalWorth(planet, areaIndex);
     }
 
     /**
@@ -248,7 +265,8 @@ public final class Board {
      */
     public int standingWorth(PlanetId planet, int areaIndex) {
         AreaDef def = area(planet, areaIndex);
-        int worth = def.conquestPoints() * conquestPointValue() + (broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0);
+        int worth = def.conquestPoints() * conquestPointValue() + (broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0)
+                + goalWorth(planet, areaIndex);
         boolean settled = baseOf(me(), planet).isPresent() && !hasEnemyBaseOn(planet) && enemyUnitsOn(planet).isEmpty();
         if (!settled) {
             worth += resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
@@ -415,6 +433,11 @@ public final class Board {
                 .map(Transport::route)
                 .filter(r -> routePlanets(r).contains(planet))
                 .toList();
+    }
+
+    /** Four, or eight for whoever plays a second faction's pieces in Eye of the Storm ({@code SCEN-BW-340}). */
+    public int ordersPerRound() {
+        return 4 * ScenarioQuery.pieceSets(state(), me());
     }
 
     /** What {@code player} has towards the Normal Victory: his team's points together under Team Play. */

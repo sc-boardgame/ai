@@ -12,6 +12,7 @@ import engine.query.CatalogAvailabilityQuery;
 import engine.query.FactionSheetQuery;
 import engine.query.LeadershipCardOfferingQuery;
 import engine.query.OrderPlacementQuery;
+import engine.query.ScenarioQuery;
 import engine.query.SetupQuery;
 import engine.state.BattleSide;
 import engine.state.BattleStep;
@@ -153,6 +154,16 @@ public final class Determinizer {
         boolean playStep = !stack.isEmpty() && stack.get(0) instanceof Frame.RegroupingFrame rf
                 && rf.step().compareTo(engine.state.RegroupingStep.PLAY_EVENT_CARDS) >= 0;
         for (Map.Entry<PlayerId, Integer> held : view.drawnEventCardCounts().entrySet()) {
+            if (ScenarioQuery.isDesperateAlliance(state)) {
+                // SCEN-BW-410: nobody draws; what he holds is some of the cards he could choose and has not played.
+                List<EventCardId> choices = new ArrayList<>(ScenarioQuery.eventCardChoices(state, catalog, held.getKey()));
+                choices.removeAll(state.eventCards().keySet());
+                Collections.shuffle(choices, new java.util.Random(rnd.nextLong()));
+                for (EventCardId id : take(choices, held.getValue())) {
+                    eventCards = eventCards.plus(id, new EventCard(id, new EventCardLocation.SetAside(held.getKey())));
+                }
+                continue;
+            }
             boolean revealedToOwner = playStep && !held.getKey().equals(me);
             for (EventCardId id : take(unseenEvents, held.getValue())) {
                 EventCardLocation location = revealedToOwner
@@ -185,7 +196,7 @@ public final class Determinizer {
                 state.resourceCards(),
                 eventCards,
                 deck,
-                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems());
     }
 
     // --- orders ---------------------------------------------------------------------------------------
@@ -208,9 +219,10 @@ public final class Determinizer {
             FactionSheetDef sheet = FactionSheetQuery.forPlayer(state, catalog, p.id());
             Map<OrderType, Integer> normal = new EnumMap<>(OrderType.class);
             Map<OrderType, Integer> special = new EnumMap<>(OrderType.class);
+            int sets = ScenarioQuery.pieceSets(state, p.id());
             for (OrderType t : OrderType.values()) {
-                normal.put(t, sheet.normalOrderTokenCounts().getOrDefault(t, 0));
-                special.put(t, sheet.specialOrderTokenCounts().getOrDefault(t, 0) - p.specialOrderPool().getOrDefault(t, 0)
+                normal.put(t, sets * sheet.normalOrderTokenCounts().getOrDefault(t, 0));
+                special.put(t, sets * sheet.specialOrderTokenCounts().getOrDefault(t, 0) - p.specialOrderPool().getOrDefault(t, 0)
                         - p.lostComponents().specialOrders().getOrDefault(t, 0));
             }
             for (SeatMemory.RevealedOrder r : memory.revealedBy(p.id())) {

@@ -163,7 +163,7 @@ public final class ReportBuilder {
         }
         int cycle = memory.ownOrders().size() + 1;
         return switch (top.get()) {
-            case Frame.PlanningFrame f -> "Planning, round " + memory.round() + ", cycle " + Math.min(cycle, 4) + " of 4"
+            case Frame.PlanningFrame f -> "Planning, round " + memory.round() + ", cycle " + Math.min(cycle, GameOptions.ordersPerRound(b)) + " of " + GameOptions.ordersPerRound(b)
                     + (input.legal().stream().anyMatch(c -> c instanceof Command.PlaceOrder) ? ", you place next" : ", waiting for others")
                     + memory.ownOrders().stream().map(o -> "; our " + o.type().name().toLowerCase() + " on " + o.planet().name())
                             .reduce("", String::concat);
@@ -220,7 +220,7 @@ public final class ReportBuilder {
         StringBuilder out = new StringBuilder("You can build now: ");
         out.append(String.join(", ", b.catalog().units().keySet().stream().filter(u -> b.canBuildUnitType(b.me(), u))
                 .map(u -> u.key() + " " + b.def(u).cost().mineral() + "/" + b.def(u).cost().gas() + " (" + Math.max(0,
-                        ComponentLimitQuery.unitComponentLimit(b.catalog(), u) - ComponentLimitQuery.unitsInPlay(b.state(), b.me(), u)) + " pieces left)").sorted().toList()));
+                        ComponentLimitQuery.unitComponentLimit(b.state(), b.catalog(), b.me(), u) - ComponentLimitQuery.unitsInPlay(b.state(), b.me(), u)) + " pieces left)").sorted().toList()));
         out.append(". Units per Build order: at most ")
                 .append(ConstructionQuery.unitBuildLimit(b.state(), b.catalog(), mine, false)).append(".\nYour resource cards: ");
         Map<String, Integer> byType = new TreeMap<>();
@@ -310,9 +310,9 @@ public final class ReportBuilder {
             }
         }
         out.append("Event deck: ").append(b.view().eventDeckSize()).append(" cards left, stage reached ").append(stage)
-                .append(b.wonByEliminationOnly() ? ".\n" : ", \"The End Draws Near\" resolved " + endDrawsNear
+                .append(!b.wonByPoints() ? ".\n" : ", \"The End Draws Near\" resolved " + endDrawsNear
                         + " (two end the game, WIN-BG-070).\n");
-        if (!b.wonByEliminationOnly()) {
+        if (b.wonByPoints()) {
             conquestPace(out, b);
         }
         List<SeatMemory.RevealedOrder> reveals = memory.revealedThisRound();

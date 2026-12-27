@@ -141,6 +141,9 @@ public final class DecisionRouter {
         if (kinds.contains(Command.PlaceInstallation.class)) {
             return Cluster.SETUP_PLACE_INSTALLATION;
         }
+        if (kinds.contains(Command.ChooseScenarioEventCards.class)) {
+            return Cluster.SETUP_CHOOSE_EVENT_CARDS;
+        }
         return Cluster.UNKNOWN;
     }
 

@@ -73,6 +73,7 @@ public final class ReflexBot implements Bot {
                 Map.entry(Cluster.SETUP_PLACE_Z_AXIS_ROUTE, List.of(setup)),
                 Map.entry(Cluster.SETUP_PLACE_STARTING_FORCES, List.of(setup)),
                 Map.entry(Cluster.SETUP_PLACE_INSTALLATION, List.of(setup)),
+                Map.entry(Cluster.SETUP_CHOOSE_EVENT_CARDS, List.of(regrouping)),
                 Map.entry(Cluster.PLANNING_PLACE_ORDER, List.of(planning)),
                 Map.entry(Cluster.PLANNING_DEFEND_ORDER, List.of(planning)),
                 Map.entry(Cluster.PLANNING_CLOSE_CHOICE, List.of(planning)),

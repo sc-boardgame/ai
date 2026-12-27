@@ -107,6 +107,9 @@ public final class CommandKinds {
             case Command.ChooseRegroupingResourceTokens c -> Preference.ACT;
             case Command.UndepleteResourceCards c -> Preference.ACT;
             case Command.ExecuteOrderRemovingToken c -> Preference.ACT;
+            case Command.ChooseScenarioEventCards c -> Preference.ACT;
+            case Command.PickUpScenarioItem c -> Preference.ACT;
+            case Command.RepairBunker c -> Preference.ACT;
             case Command.TakeOwedResourceTokens c -> Preference.ACT;
             case Command.PlacePlanet c -> Preference.ACT;
             case Command.PlaceBase c -> Preference.ACT;

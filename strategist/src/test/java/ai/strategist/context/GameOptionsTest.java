@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.brain.board.Board;
 import ai.brain.fixtures.Games;
 import ai.brain.seat.SeatMemory;
+import engine.catalog.Faction;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.PlayerId;
 import engine.state.Variant;
@@ -46,5 +48,26 @@ class GameOptionsTest {
             String beliefs = new ReportBuilder(Games.CATALOG).beliefs(b, SeatMemory.fresh(Games.P1));
             assertFalse(beliefs.contains("Conquest pace") || beliefs.contains("The End Draws Near"), beliefs);
         }
+    }
+
+    @Test
+    void aScenarioSaysWhatThisSideHasToDo() {
+        Board quest = firstPlanning(4, Variant.QUEST_FOR_URAJ_AND_KHALIS);
+        boolean seeker = quest.faction(Games.P1) == Faction.KERRIGAN || quest.faction(Games.P1) == Faction.TASSADAR;
+        assertTrue(GameOptions.describe(quest).contains(seeker ? "you gain no conquest points" : "so guard the crystals"));
+
+        Board desperate = firstPlanning(2, Variant.DESPERATE_ALLIANCE);
+        boolean raynor = desperate.faction(Games.P1) == Faction.RAYNOR;
+        assertTrue(GameOptions.describe(desperate).contains(raynor ? "You win by surviving 5 rounds" : "attack early"));
+        assertEquals(4, GameOptions.ordersPerRound(desperate));
+    }
+
+    @Test
+    void whoeverPlaysTwoFactionsPlansTheirOrdersToo() {
+        Board eye = firstPlanning(3, Variant.EYE_OF_THE_STORM);
+        int perRound = GameOptions.ordersPerRound(eye);
+        assertEquals(perRound > 4, GameOptions.describe(eye).contains("you place two orders at a time"));
+        assertEquals(24, eye.state().players().keySet().stream()
+                .mapToInt(p -> 4 * ScenarioQuery.pieceSets(eye.state(), p)).sum());
     }
 }

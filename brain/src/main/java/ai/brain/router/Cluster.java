@@ -18,6 +18,8 @@ public enum Cluster {
     SETUP_PLACE_Z_AXIS_ROUTE,
     SETUP_PLACE_STARTING_FORCES,
     SETUP_PLACE_INSTALLATION,
+    /** Desperate Alliance: four of six Event cards for the game ({@code SCEN-BW-410}). */
+    SETUP_CHOOSE_EVENT_CARDS,
 
     PLANNING_PLACE_ORDER,
     PLANNING_DEFEND_ORDER,
