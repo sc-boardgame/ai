@@ -102,9 +102,11 @@ brain:
     requests:
       cpu: 100m
       memory: 384Mi
+      ephemeral-storage: 64Mi
     limits:
       cpu: "2"
       memory: 768Mi
+      ephemeral-storage: 512Mi
   # The image already sets -XX:+UseSerialGC -XX:MaxRAMPercentage=50 (a ~384Mi heap against the
   # 768Mi limit) and -XX:+ExitOnOutOfMemoryError. Override only with a reason — trimming the
   # limit silently shrinks the heap, because the heap is derived from it.
@@ -141,9 +143,11 @@ strategist:
     requests:
       cpu: 50m
       memory: 192Mi
+      ephemeral-storage: 64Mi
     limits:
       cpu: "1"
       memory: 512Mi
+      ephemeral-storage: 512Mi
   javaOpts: ""
 
 # ── Service (metrics) ────────────────────────────────────────────────────────────────────────
