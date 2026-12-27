@@ -39,6 +39,8 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
     private final ModelPolicy policy;
     private final Executor executor;
     private final ExecutorService owned;
+    /** The key has no access to the chat's small model. */
+    private volatile boolean noChatModel;
 
     /** {@code provider} is the name people know the service by; failures are reported with it. */
     public LlmStrategist(String provider, LlmTransport transport, ModelPolicy policy, Executor executor) {
@@ -108,7 +110,12 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
 
     @Override
     public TalkResponse talk(TableTalk talk, Prompt prompt) {
-        Reply reply = send(policy.forTalk(), prompt, PlanSchema.talk());
+        ModelPolicy.Call call = policy.forTalk();
+        Reply reply = send(noChatModel ? onThePlansModel(call) : call, prompt, PlanSchema.talk());
+        if (!noChatModel && (reply.status() == 403 || reply.status() == 404)) {
+            noChatModel = true;
+            reply = send(onThePlansModel(call), prompt, PlanSchema.talk());
+        }
         if (!reply.failure().isEmpty()) {
             return new TalkResponse(TableTalk.Answer.none(reply.failure()), reply.usage());
         }
@@ -120,11 +127,15 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
         }
     }
 
+    private ModelPolicy.Call onThePlansModel(ModelPolicy.Call c) {
+        return new ModelPolicy.Call(policy.forKind(CallKind.DEEP).model(), c.effort(), c.adaptiveThinking(), c.timeout(), c.maxTokens());
+    }
+
     private record Said(String say, String hint) {
     }
 
-    /** What came back: the whole text, or why there is none. */
-    private record Reply(String text, Usage usage, String requestId, String failure) {
+    /** What came back: the whole text, or why there is none, with the HTTP status if the provider refused. */
+    private record Reply(String text, Usage usage, String requestId, String failure, int status) {
     }
 
     private Reply send(ModelPolicy.Call call, Prompt prompt, String schema) {
@@ -134,13 +145,13 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
                     schema, call.maxTokens(), call.timeout()));
         } catch (LlmTransport.ProviderException e) {
             return new Reply("", Usage.NONE, "",
-                    "the " + provider + " API " + (e.status() > 0 ? "refused (" + e.status() + "): " : "could not be reached: ") + e.getMessage());
+                    "the " + provider + " API " + (e.status() > 0 ? "refused (" + e.status() + "): " : "could not be reached: ") + e.getMessage(), e.status());
         } catch (RuntimeException e) {
-            return new Reply("", Usage.NONE, "", "provider failure: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            return new Reply("", Usage.NONE, "", "provider failure: " + e.getClass().getSimpleName() + ": " + e.getMessage(), 0);
         }
         String failure = result.refused() ? "refusal" : result.truncated() ? "output truncated at max_tokens"
                 : result.complete() ? "" : "stopped: " + result.stopReason();
-        return new Reply(result.text(), result.usage(), result.requestId(), failure);
+        return new Reply(result.text(), result.usage(), result.requestId(), failure, 0);
     }
 
     @Override

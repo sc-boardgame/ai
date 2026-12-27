@@ -11,8 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class TokenMeter {
 
     /** The part of the cap that the chat may use, and what it may use without a cap. */
-    private static final int TALK_SHARE = 10;
-    private static final long TALK_WITHOUT_CAP = 200_000;
+    private static final int TALK_SHARE = 4;
+    private static final long TALK_WITHOUT_CAP = 500_000;
 
     private final long capPerGame;
     private final Map<String, Usage> byGame = new ConcurrentHashMap<>();

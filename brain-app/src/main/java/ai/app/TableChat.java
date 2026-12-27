@@ -28,8 +28,8 @@ import java.util.stream.Stream;
  * than a short hint.
  *
  * <p>Only people get answers, or AI players would keep each other talking. However much is written,
- * it asks at most every {@link #PAUSE} and {@link #PER_ROUND} times a round; the strategist enforces
- * the chat's share of the token cap on top.
+ * it asks at most every {@link #PAUSE} and {@link #PER_ROUND} times a round, and passes on at most
+ * {@link #HINTS_PER_ROUND} hints; the strategist enforces the chat's share of the token cap on top.
  */
 final class TableChat implements Audience, Runnable {
 
@@ -53,9 +53,10 @@ final class TableChat implements Audience, Runnable {
     /** Nobody keeps the seat from answering by writing without a break. */
     static final Duration LONGEST_QUIET = Duration.ofSeconds(10);
     private static final Duration SEATING = Duration.ofSeconds(5);
-    static final Duration PAUSE = Duration.ofSeconds(15);
-    static final int PER_ROUND = 8;
-    static final int MOMENTS_PER_ROUND = 2;
+    static final Duration PAUSE = Duration.ofSeconds(3);
+    static final int PER_ROUND = 40;
+    static final int MOMENTS_PER_ROUND = 4;
+    static final int HINTS_PER_ROUND = 3;
     static final String BUSY = "Enough talk for this round, I have a war to run.";
     static final String SPENT = "That was all the small talk I had for this game. Let the units speak.";
 
@@ -92,6 +93,7 @@ final class TableChat implements Audience, Runnable {
     private String moment = "";
     private long momentAt;
     private int moments;
+    private int passedOn;
     private int calls;
     private int failedCalls;
     private Long lastCall;
@@ -154,6 +156,7 @@ final class TableChat implements Audience, Runnable {
             case RedactedEvent.PlanningPhaseBegan _ -> {
                 calls = 0;
                 moments = 0;
+                passedOn = 0;
                 failedCalls = 0;
                 excused = false;
             }
@@ -161,6 +164,7 @@ final class TableChat implements Audience, Runnable {
             case RedactedEvent.GameEnded ended -> {
                 calls = 0;
                 moments = 0;
+                passedOn = 0;
                 excused = false;
                 moment("The game is over. " + (ended.winners().contains(seat) ? "You won!" : "You lost.") + " Winners: "
                         + ended.winners().stream().map(PlayerId::leader).sorted().collect(Collectors.joining(", ")) + ".");
@@ -371,13 +375,17 @@ final class TableChat implements Audience, Runnable {
             }
             return;
         }
-        if (asked && !answer.hint().isBlank()) {
+        if (asked && !answer.hint().isBlank() && mayPassOn()) {
             hints.accept(answer.hint());
         }
         String line = presentable(answer.say());
         if (!line.isEmpty()) {
             table.say(line);
         }
+    }
+
+    private synchronized boolean mayPassOn() {
+        return passedOn++ < HINTS_PER_ROUND;
     }
 
     /** One line of plain text without links, no longer than it should be. */

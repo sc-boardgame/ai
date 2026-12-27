@@ -73,7 +73,7 @@ public final class DeskGame {
 
     /** The real strategist, prompt and validation included, with the directory in place of the API. */
     public static StrategistClient strategist(Path desk, Catalog catalog, Notebook notebook) {
-        LlmStrategist strategist = new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel()));
+        LlmStrategist strategist = new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel(), Provider.ANTHROPIC.chatModel()));
         ContextBuilder context = new ContextBuilder(catalog, notebook);
         return new InProcessStrategistClient(new Scheduler(strategist, r -> new PlanRequest(r, context.prompt(r))),
                 r -> strategist.review(r, context.prompt(r)).answer(), t -> strategist.talk(t, TalkPrompt.of(t)).answer());

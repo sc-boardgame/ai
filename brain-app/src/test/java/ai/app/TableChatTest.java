@@ -121,19 +121,22 @@ class TableChatTest {
     }
 
     @Test
-    void aFloodIsAnsweredAFewTimesARoundAndOnceMoreInTheNext() throws Exception {
+    void aFloodIsAnsweredUpToTheLimitAndAgainInTheNextRound() throws Exception {
         chat.onConnected();
+        answer = new TableTalk.Answer("Ha!", "player1 says Char is open", "", false);
         for (int i = 0; i < 600; i++) {
             hears("player1", false, "spam " + i);
             pass(Duration.ofSeconds(1));
         }
         assertEquals(TableChat.PER_ROUND, asked.size());
+        assertEquals(TableChat.HINTS_PER_ROUND, hints.size(), "the planner hears far less of it");
         assertEquals(1, said.stream().filter(TableChat.BUSY::equals).count());
         assertTrue(asked.stream().allMatch(t -> t.chat().size() <= 20));
         chat.onEvent(new RedactedEvent.PlanningPhaseBegan(3, ME, org.pcollections.TreePVector.empty(), org.pcollections.TreePVector.empty()));
         hears("player1", false, "and now?");
         pass(LONG);
         assertEquals(TableChat.PER_ROUND + 1, asked.size());
+        assertEquals(TableChat.HINTS_PER_ROUND + 1, hints.size());
     }
 
     @Test
@@ -169,10 +172,10 @@ class TableChatTest {
         chat.roundWentWrong(List.of("BUILD on Char: no money", "lost the base on CHAR/1"));
         pass(LONG);
         assertTrue(asked.get(0).moment().contains("lost the base on CHAR/1"), asked.get(0).moment());
-        chat.roundWentWrong(List.of("second"));
-        pass(LONG);
-        chat.roundWentWrong(List.of("third"));
-        pass(LONG);
+        for (int i = 0; i < 10; i++) {
+            chat.roundWentWrong(List.of("again"));
+            pass(LONG);
+        }
         assertEquals(TableChat.MOMENTS_PER_ROUND, asked.size());
         assertTrue(hints.isEmpty());
     }

@@ -126,6 +126,7 @@ strategist:
   tokenCap: 2000000
   # SC_MODEL_<KIND> and SC_EFFORT_<KIND> overrides: `deep` is the round's plan; `revise`,
   # `repair` and `choice` follow its model, and all but `repair` its effort, unless named themselves.
+  # `chat`, the in-game chat, has a small model of its own and no effort setting.
   models: {}
     # deep: claude-opus-5-6
   # `none` | `low` | `medium` | `high` — how hard the model thinks. `none` leaves it to the provider.

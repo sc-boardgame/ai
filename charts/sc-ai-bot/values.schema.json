@@ -124,8 +124,8 @@
         "models": {
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 },
-          "propertyNames": { "enum": ["deep", "revise", "repair", "choice"] },
-          "description": "SC_MODEL_<KIND> overrides, by the strategist's own call kinds."
+          "propertyNames": { "enum": ["deep", "revise", "repair", "choice", "chat"] },
+          "description": "SC_MODEL_<KIND> overrides, by the strategist's own call kinds, and SC_MODEL_CHAT."
         },
         "effort": {
           "type": "object",

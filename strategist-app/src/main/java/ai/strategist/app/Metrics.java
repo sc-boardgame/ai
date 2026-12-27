@@ -24,8 +24,10 @@ public final class Metrics {
             entry("claude-haiku-4-5", 1.0, 5.0, 0.1),
             entry("gpt-6.3-astra", 8.0, 40.0, 0.4),
             entry("gpt-6.2-sol", 2.0, 10.0, 0.1),
+            entry("gpt-6-luna", 0.1, 0.5, 0.01),
             entry("gemini-4-carbon", 4.0, 20.0, 0.2),
-            entry("gemini-4-hydrogen", 1.5, 7.5, 0.075));
+            entry("gemini-4-hydrogen", 1.5, 7.5, 0.075),
+            entry("gemini-3.5-flash-lite", 0.3, 2.5, 0.03));
 
     private static Map.Entry<String, double[]> entry(String model, double input, double output, double cacheRead) {
         return Map.entry(model, new double[] {input, output, cacheRead});
