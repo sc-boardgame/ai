@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/sc-boardgame/ai/compare/v0.3.0...v0.3.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* copy strategist-app into the brain image build ([#66](https://github.com/sc-boardgame/ai/issues/66)) ([a459a8d](https://github.com/sc-boardgame/ai/commit/a459a8d3e2e170b9cbbd446e56a37da42a830b6c))
+* keep track of the AI's own orders in games on a real server ([#68](https://github.com/sc-boardgame/ai/issues/68)) ([4f9cdba](https://github.com/sc-boardgame/ai/commit/4f9cdba0bc861482956aad6c3b850e6d1e36b79c))
+
 ## [0.3.0](https://github.com/sc-boardgame/ai/compare/v0.2.2...v0.3.0) (2026-12-26)
 
 
