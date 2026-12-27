@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/sc-boardgame/ai/compare/v0.3.1...v0.3.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update server pin to fe0893f ([#69](https://github.com/sc-boardgame/ai/issues/69)) ([46580d3](https://github.com/sc-boardgame/ai/commit/46580d30b24ccc0a6cca4b3d9d0ceb5d9047324e))
+
 ## [0.3.1](https://github.com/sc-boardgame/ai/compare/v0.3.0...v0.3.1) (2026-12-26)
 
 
