@@ -2,6 +2,7 @@ package ai.app;
 
 import ai.brain.journal.DecisionRecord;
 import ai.brain.journal.Journal;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
@@ -143,7 +144,7 @@ public final class SeatClient implements AutoCloseable {
                 return new Outcome(phase, commands, rejections, appliedSeq);
             }
             List<Command> legal = WireCodec.decodeLegalCommands(getJson("api/legal-commands", true));
-            if (legal.isEmpty()) {
+            if (CommandKinds.waits(legal)) {
                 prepare();
                 WireCodec.EventEnvelope woke = events.poll(pollInterval.toMillis(), TimeUnit.MILLISECONDS);
                 if (woke != null) {

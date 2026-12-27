@@ -1,6 +1,7 @@
 package ai.brain.reflex;
 
 import engine.command.Command;
+import java.util.List;
 
 /**
  * The reflex layer's exhaustive knowledge of every {@link Command} kind: which are mechanical
@@ -27,6 +28,15 @@ public final class CommandKinds {
     }
 
     private CommandKinds() {
+    }
+
+    /**
+     * Whether a seat with these commands has to wait for somebody else: it has none, or it is its
+     * turn but another player may react to the order it revealed. It may still destroy its own
+     * pieces then ({@code UNIT-BG-070}), which is no reason to do so.
+     */
+    public static boolean waits(List<Command> legal) {
+        return legal.stream().allMatch(c -> preferenceOf(c) == Preference.DESTROY);
     }
 
     public static Preference preferenceOf(Command command) {

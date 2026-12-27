@@ -2,6 +2,7 @@ package ai.tactician;
 
 import ai.brain.plan.OrderPlanner;
 import ai.brain.profile.PolicyProfile;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.reflex.ReflexBot;
 import ai.brain.router.Cluster;
 import ai.brain.router.DecisionRouter;
@@ -95,7 +96,7 @@ public final class CardPlacementIsmcts {
                     List<Command> legal = List.of();
                     for (PlayerId p : state.flow().turnOrder()) {
                         legal = engine.legalCommands(state, p);
-                        if (!legal.isEmpty()) {
+                        if (!CommandKinds.waits(legal)) {
                             actor = p;
                             break;
                         }

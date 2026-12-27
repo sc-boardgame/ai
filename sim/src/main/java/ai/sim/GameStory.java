@@ -3,6 +3,7 @@ package ai.sim;
 import ai.api.RoundPlan;
 import ai.brain.board.Board;
 import ai.brain.board.BoardText;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Decision;
 import ai.brain.seat.SeatInput;
@@ -89,7 +90,7 @@ public final class GameStory {
             List<Command> legal = List.of();
             for (PlayerId p : config.seats()) {
                 legal = engine.legalCommands(state, p);
-                if (!legal.isEmpty()) {
+                if (!CommandKinds.waits(legal)) {
                     seat = p;
                     break;
                 }
