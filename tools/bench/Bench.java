@@ -45,7 +45,7 @@ public class Bench {
                     long r0 = System.nanoTime();
                     ReduceResult res = engine.reduce(state, c);
                     reduceNs += System.nanoTime() - r0; reduces++;
-                    if (res instanceof ReduceResult.Reduced red) { state = red.state(); for (var e : red.events()) if (e.getClass().getSimpleName().equals("PlanningPhaseBegan")) rounds++; }
+                    if (res instanceof ReduceResult.Reduced red) { state = red.state(); for (var e : red.events()) if (e instanceof engine.event.Event.PlanningPhaseBegan) rounds++; }
                     else { System.out.println("REJECTED offered command: " + res); }
                     acted = true; steps++;
                     break;
