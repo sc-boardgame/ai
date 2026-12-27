@@ -66,7 +66,7 @@ tokens:
 # CHART version and never an image tag, and the reason a chart and its images cannot disagree.
 # A digest wins over the tag when set.
 image:
-  registry: registry.example.com
+  registry: ghcr.io
   brainRepository: sc-boardgame/ai-brain
   strategistRepository: sc-boardgame/ai-strategist
   tag: ""
