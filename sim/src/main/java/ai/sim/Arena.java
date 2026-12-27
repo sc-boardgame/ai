@@ -2,6 +2,7 @@ package ai.sim;
 
 import ai.brain.journal.DecisionRecord;
 import ai.brain.journal.InMemoryJournal;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
@@ -166,7 +167,7 @@ public final class Arena {
                     engineFailed = true;
                     break;
                 }
-                if (legal.isEmpty()) {
+                if (CommandKinds.waits(legal)) {
                     continue;
                 }
                 PlayerView view = engine.viewFor(state, seat);

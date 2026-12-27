@@ -1,6 +1,7 @@
 package ai.brain.fixtures;
 
 import ai.brain.profile.PolicyProfile;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.reflex.ReflexBot;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Decision;
@@ -48,7 +49,7 @@ public final class Games {
 
         public PlayerId whoMayAct() {
             for (PlayerId p : state.flow().turnOrder()) {
-                if (!ENGINE.legalCommands(state, p).isEmpty()) {
+                if (!CommandKinds.waits(ENGINE.legalCommands(state, p))) {
                     return p;
                 }
             }
@@ -111,7 +112,7 @@ public final class Games {
             boolean acted = false;
             for (PlayerId p : seats) {
                 List<Command> legal = ENGINE.legalCommands(state, p);
-                if (legal.isEmpty()) {
+                if (CommandKinds.waits(legal)) {
                     continue;
                 }
                 SeatInput input = new SeatInput(ENGINE.viewFor(state, p), legal, commands);

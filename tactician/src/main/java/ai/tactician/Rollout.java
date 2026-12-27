@@ -2,6 +2,7 @@ package ai.tactician;
 
 import ai.brain.board.Board;
 import ai.brain.eval.Evaluator;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Decision;
 import ai.brain.seat.SeatInput;
@@ -91,7 +92,7 @@ public final class Rollout {
                         continue;
                     }
                     List<Command> legal = engine.legalCommands(state, seat);
-                    if (legal.isEmpty()) {
+                    if (CommandKinds.waits(legal)) {
                         continue;
                     }
                     SeatInput input = new SeatInput(engine.viewFor(state, seat), legal, 1_000_000L + steps);
