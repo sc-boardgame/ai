@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/sc-boardgame/ai/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* learn from finished games through a shared notebook ([#6](https://github.com/sc-boardgame/ai/issues/6)) ([19058ea](https://github.com/sc-boardgame/ai/commit/19058ea187d547cdfe2aa157227cc0c08a5a1029))
+* let the AI think with OpenAI and Gemini as well as Claude ([#75](https://github.com/sc-boardgame/ai/issues/75)) ([9ae81f8](https://github.com/sc-boardgame/ai/commit/9ae81f86c37cdf37f5679f468939cd4fe7a9b93a))
+* play the printed scenarios ([#77](https://github.com/sc-boardgame/ai/issues/77)) ([46acfeb](https://github.com/sc-boardgame/ai/commit/46acfebe2535394b5020101d71f3d0a3c2f52e8c))
+* play with the optional rules ([#76](https://github.com/sc-boardgame/ai/issues/76)) ([88bc03e](https://github.com/sc-boardgame/ai/commit/88bc03ef5446b7eb694cde595cd0f457541b4681))
+
+
+### Bug Fixes
+
+* clear the SonarQube security findings ([#4](https://github.com/sc-boardgame/ai/issues/4)) ([30198aa](https://github.com/sc-boardgame/ai/commit/30198aa6f097a0a9ca5b55f415662863a6312df1))
+* wait while another player may react instead of destroying own pieces ([#8](https://github.com/sc-boardgame/ai/issues/8)) ([3b7c687](https://github.com/sc-boardgame/ai/commit/3b7c6873866035b0a4cc24a1263f4fba5e1b546e))
+
 ## [0.4.0](https://github.com/sc-boardgame/ai/compare/v0.3.3...v0.4.0) (2026-12-27)
 
 
