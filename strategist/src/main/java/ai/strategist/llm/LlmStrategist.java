@@ -2,7 +2,9 @@ package ai.strategist.llm;
 
 import ai.api.CallKind;
 import ai.api.Choice;
+import ai.api.GameReview;
 import ai.api.Json;
+import ai.api.NoteChange;
 import ai.api.Plan;
 import ai.api.PlanSchema;
 import ai.api.PlanValidator;
@@ -11,6 +13,8 @@ import ai.api.SituationReport;
 import ai.api.Usage;
 import ai.strategist.PlanRequest;
 import ai.strategist.PlanResponse;
+import ai.strategist.Prompt;
+import ai.strategist.ReviewResponse;
 import ai.strategist.Strategist;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -60,34 +64,17 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
     /** One synchronous call; public so a fake transport can be exercised without an executor. */
     public PlanResponse call(PlanRequest request) {
         SituationReport report = request.report();
-        ModelPolicy.Call call = policy.forKind(report.callKind());
-        LlmRequest wire = new LlmRequest(call.model(), call.effort(), call.adaptiveThinking(),
-                request.prompt().staticPrefix(), request.prompt().userText(), PlanSchema.text(report.callKind()), call.maxTokens(),
-                call.timeout());
-        LlmResult result;
-        try {
-            result = transport.send(wire);
-        } catch (LlmTransport.ProviderException e) {
-            return PlanResponse.NoPlan.of("the " + provider + " API " + (e.status() > 0 ? "refused (" + e.status() + "): " : "could not be reached: ") + e.getMessage());
-        } catch (RuntimeException e) {
-            return PlanResponse.NoPlan.of("provider failure: " + e.getClass().getSimpleName() + ": " + e.getMessage());
-        }
-        Usage usage = result.usage();
-        if (result.refused()) {
-            return new PlanResponse.NoPlan("refusal", usage);
-        }
-        if (result.truncated()) {
-            return new PlanResponse.NoPlan("output truncated at max_tokens", usage);
-        }
-        if (!result.complete()) {
-            return new PlanResponse.NoPlan("stopped: " + result.stopReason(), usage);
+        Reply reply = send(policy.forKind(report.callKind()), request.prompt(), PlanSchema.text(report.callKind()));
+        Usage usage = reply.usage();
+        if (!reply.failure().isEmpty()) {
+            return new PlanResponse.NoPlan(reply.failure(), usage);
         }
         Plan plan;
         try {
             boolean choice = report.callKind() == CallKind.CHOICE;
             plan = new Plan(report.seat(), report.seq(), report.callKind(), report.assumptions(),
-                    choice ? RoundPlan.empty() : Json.read(result.text(), RoundPlan.class),
-                    choice ? Json.read(result.text(), Choice.class) : Choice.NONE, usage, result.requestId());
+                    choice ? RoundPlan.empty() : Json.read(reply.text(), RoundPlan.class),
+                    choice ? Json.read(reply.text(), Choice.class) : Choice.NONE, usage, reply.requestId());
         } catch (IllegalArgumentException e) {
             return new PlanResponse.NoPlan("malformed plan: " + e.getMessage(), usage);
         }
@@ -96,6 +83,45 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
             return new PlanResponse.NoPlan("invalid plan: " + String.join("; ", problems), usage);
         }
         return new PlanResponse.Planned(plan);
+    }
+
+    @Override
+    public ReviewResponse review(GameReview review, Prompt prompt) {
+        Reply reply = send(policy.forReview(), prompt, PlanSchema.review());
+        if (!reply.failure().isEmpty()) {
+            return new ReviewResponse(GameReview.Answer.none(reply.failure()), reply.usage());
+        }
+        try {
+            return new ReviewResponse(GameReview.Answer.of(Json.read(reply.text(), Changes.class).changes()), reply.usage());
+        } catch (IllegalArgumentException e) {
+            return new ReviewResponse(GameReview.Answer.none("malformed review: " + e.getMessage()), reply.usage());
+        }
+    }
+
+    private record Changes(List<NoteChange> changes) {
+        private Changes {
+            changes = changes == null ? List.of() : List.copyOf(changes);
+        }
+    }
+
+    /** What came back: the whole text, or why there is none. */
+    private record Reply(String text, Usage usage, String requestId, String failure) {
+    }
+
+    private Reply send(ModelPolicy.Call call, Prompt prompt, String schema) {
+        LlmResult result;
+        try {
+            result = transport.send(new LlmRequest(call.model(), call.effort(), call.adaptiveThinking(), prompt.staticPrefix(), prompt.userText(),
+                    schema, call.maxTokens(), call.timeout()));
+        } catch (LlmTransport.ProviderException e) {
+            return new Reply("", Usage.NONE, "",
+                    "the " + provider + " API " + (e.status() > 0 ? "refused (" + e.status() + "): " : "could not be reached: ") + e.getMessage());
+        } catch (RuntimeException e) {
+            return new Reply("", Usage.NONE, "", "provider failure: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+        String failure = result.refused() ? "refusal" : result.truncated() ? "output truncated at max_tokens"
+                : result.complete() ? "" : "stopped: " + result.stopReason();
+        return new Reply(result.text(), result.usage(), result.requestId(), failure);
     }
 
     @Override

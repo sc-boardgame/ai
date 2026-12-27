@@ -98,7 +98,7 @@ public final class ReportBuilder {
                     b.mayPlaceOrder(me, p)));
         }
         List<String> players = b.state().players().values().stream().map(p -> p.id().leader()).sorted().toList();
-        SituationReport.Universe universe = new SituationReport.Universe(planets, players, memory.round(), cycle);
+        SituationReport.Universe universe = new SituationReport.Universe(planets, players, opponents(b), memory.round(), cycle);
         Assumptions assumptions = new Assumptions(input.seq(), memory.round(), profile.doctrine().name(),
                 planetsHash(b), ownFaceDown(memory));
         return new SituationReport(
@@ -108,6 +108,13 @@ public final class ReportBuilder {
                 new SituationReport.ProfileSummary(profile.doctrine().name(), profile.temperament().name(),
                         KnowledgeBase.persona(mine.faction())),
                 extras.lastPlan(), extras.budget(), extras.delta(), extras.question(), universe, assumptions);
+    }
+
+    /** The factions we play against, each once. */
+    public static List<String> opponents(Board b) {
+        return b.state().players().values().stream()
+                .filter(p -> !p.id().equals(b.me()) && !b.teammate(b.me()).equals(Optional.of(p.id())))
+                .map(p -> p.faction().name()).distinct().sorted().toList();
     }
 
     /** Our own face-down orders as the plan's assumptions list them. */

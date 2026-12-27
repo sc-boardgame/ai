@@ -137,6 +137,9 @@ public final class SeatClient implements AutoCloseable {
             drainEvents();
             String phase = getJson("api/status", false).get("phase").textValue();
             if (phase.equals("GAME_OVER")) {
+                WireCodec.ViewSnapshot last = WireCodec.decodeViewEnvelope(getJson("api/view", true));
+                catchUp(last.seq());
+                bot.finish(new SeatInput(last.view(), List.of(), last.seq()), memory);
                 return new Outcome(phase, commands, rejections, appliedSeq);
             }
             List<Command> legal = WireCodec.decodeLegalCommands(getJson("api/legal-commands", true));

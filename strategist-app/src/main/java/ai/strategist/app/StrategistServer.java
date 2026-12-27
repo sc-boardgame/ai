@@ -1,6 +1,7 @@
 package ai.strategist.app;
 
 import ai.api.CallKind;
+import ai.api.GameReview;
 import ai.api.Json;
 import ai.api.Plan;
 import ai.api.SituationReport;
@@ -17,30 +18,35 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 
 /**
  * The brain ↔ strategist API of docs/architecture.md §7.5 on the JDK's HTTP server:
  * {@code POST /v1/situations} (202; idempotent on seat, seq and call kind; a newer situation
  * cancels an older one of the same kind; urgent pre-empts background), {@code GET
  * /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=} (the long-poll: 200 with the plan, or 404 with the reason there is none),
- * {@code GET /v1/plans/latest?seat=} (200 or 404), {@code GET /healthz} and {@code GET /metrics}.
+ * {@code GET /v1/plans/latest?seat=} (200 or 404), {@code POST /v1/review} (200 once the finished game has been looked back at),
+ * {@code GET /healthz} and {@code GET /metrics}.
  * Handlers run on virtual threads so long-polls do not starve each other. Inside a pod there is no
  * auth (§7.5).
  */
 public final class StrategistServer implements AutoCloseable {
 
     private final Scheduler scheduler;
+    private final Function<GameReview, GameReview.Answer> reviewer;
     private final Metrics metrics;
     private final HttpServer server;
 
-    public StrategistServer(Scheduler scheduler, Metrics metrics, int port) throws IOException {
+    public StrategistServer(Scheduler scheduler, Function<GameReview, GameReview.Answer> reviewer, Metrics metrics, int port) throws IOException {
         this.scheduler = scheduler;
+        this.reviewer = reviewer;
         this.metrics = metrics;
         this.server = HttpServer.create(new InetSocketAddress(port), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/v1/situations", this::situations);
         server.createContext("/v1/plans/wait", this::wait);
         server.createContext("/v1/plans/latest", this::latest);
+        server.createContext("/v1/review", this::review);
         server.createContext("/healthz", ex -> respond(ex, 200, "application/json", "{\"ok\":true}"));
         server.createContext("/metrics", ex -> respond(ex, 200, "text/plain; version=0.0.4", metrics.render()));
     }
@@ -120,6 +126,23 @@ public final class StrategistServer implements AutoCloseable {
         } else {
             respond(ex, 404, "application/json", "{\"error\":\"no plan for " + seat + "\"}");
         }
+    }
+
+    private void review(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equals("POST")) {
+            respond(ex, 405, "text/plain", "POST only");
+            return;
+        }
+        GameReview review;
+        try {
+            review = Json.read(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8), GameReview.class);
+        } catch (IllegalArgumentException e) {
+            respond(ex, 400, "application/json", "{\"error\":" + Json.write(e.getMessage()) + "}");
+            return;
+        }
+        GameReview.Answer answer = reviewer.apply(review);
+        System.out.println("ai-strategist: looked back at the game: " + (answer.answered() ? answer.changes().size() + " changes" : answer.why()));
+        respond(ex, 200, "application/json", Json.write(answer));
     }
 
     private static String require(Map<String, String> q, String key) {

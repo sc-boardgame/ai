@@ -79,6 +79,24 @@ metadata:
 # A bot never calls the Kubernetes API, so its pods get no token to lose.
 automountServiceAccountToken: false
 ---
+# Source: sc-ai-bot/templates/notebook.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: game-9f3c1a2b-bot-player2-sc-ai-bot-notebook
+  labels:
+    helm.sh/chart: sc-ai-bot-0.1.0
+    app.kubernetes.io/name: sc-ai-bot
+    app.kubernetes.io/instance: game-9f3c1a2b-bot-player2
+    app.kubernetes.io/version: "0.0.0"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: sc-boardgame
+    sc-boardgame.io/component: ai-player
+    sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
+    sc-boardgame.io/seat: "player2"
+data:
+  notebook.json: "{\"notes\":[{\"id\":12,\"section\":\"battles\",\"ruleset\":\"ANY\",\"text\":\"Attack last.\",\"games\":2,\"against\":0,\"pinned\":false,\"waiting\":false}]}"
+---
 # Source: sc-ai-bot/templates/service.yaml
 apiVersion: v1
 kind: Service
@@ -208,6 +226,9 @@ spec:
               value: "600"
             - name: SC_JOURNAL
               value: "/journal/decisions.jsonl"
+            - name: SC_DIARY
+              # Beside the journal, so that a restarted container still knows its game in the review.
+              value: "/journal/diary.txt"
             - name: SC_STRATEGIST_URL
               # localhost: the sidecar shares this pod's network namespace, so the plan never
               # leaves the pod and needs no Service, no policy and no authentication.
@@ -276,6 +297,8 @@ spec:
                 secretKeyRef:
                   name: game-9f3c1a2b-bot-player2-llm
                   key: ANTHROPIC_API_KEY
+            - name: SC_NOTEBOOK
+              value: /notebook/notebook.json
           readinessProbe:
             httpGet:
               path: /healthz
@@ -294,6 +317,9 @@ spec:
           volumeMounts:
             - name: strategist-tmp
               mountPath: /tmp
+            - name: notebook
+              mountPath: /notebook
+              readOnly: true
       volumes:
         - name: brain-tmp
           emptyDir:
@@ -306,3 +332,6 @@ spec:
         - name: journal
           emptyDir:
             sizeLimit: 256Mi
+        - name: notebook
+          configMap:
+            name: game-9f3c1a2b-bot-player2-sc-ai-bot-notebook

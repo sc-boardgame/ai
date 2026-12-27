@@ -1,0 +1,10 @@
+{{- if and .Values.strategist.notebook (eq (include "sc-ai-bot.usesStrategist" .) "true") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sc-ai-bot.fullname" . }}-notebook
+  labels:
+    {{- include "sc-ai-bot.labels" . | nindent 4 }}
+data:
+  notebook.json: {{ .Values.strategist.notebook | quote }}
+{{- end }}

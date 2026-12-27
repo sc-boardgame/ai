@@ -32,7 +32,7 @@ public final class Reports {
                 new SituationReport.Universe(
                         List.of(new SituationReport.PlanetInfo("tarsonis", "Tarsonis", 3, true),
                                 new SituationReport.PlanetInfo("chau-sara", "Chau Sara", 2, true)),
-                        List.of("player1", "player2"), 2, 1),
+                        List.of("player1", "player2"), List.of("RAYNOR"), 2, 1),
                 new Assumptions(seq, 2, "CP_RACE", "h1", List.of()));
     }
 

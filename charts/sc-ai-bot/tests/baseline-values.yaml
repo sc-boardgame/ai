@@ -69,6 +69,7 @@ strategist:
   tokenCap: 2000000
   models: {}
   effort: {}
+  notebook: ""
   llm:
     existingSecret: ""
     apiKeyKey: ANTHROPIC_API_KEY

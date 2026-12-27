@@ -376,8 +376,9 @@ and answered with the first offered command (four in a row abort); `503` retries
 `Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_STRATEGIST_URL` (none: plans
 written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
-connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh; `/metrics` on the same
-port — §15). Exit code 2 if any command was rejected.
+connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh, and once the game is over; `/metrics` on the same
+port — §15). With a health port the brain stays up after the game, so that it can be asked what it
+learned (`/review`, §15). Exit code 2 if any command was rejected.
 
 `Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
 a connection to a Service with no ready endpoint is refused rather than queued, so an `IOException`
@@ -505,13 +506,14 @@ the long-poll; `Stats` feed the metrics.
 | `POST /v1/situations` | body `SituationReport`; `202 {"status":"accepted"}`, `202 {"status":"known"}` for a key already in flight or answered, `429` when the round budget is spent, `400` for a malformed report |
 | `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `404` with `{"reason"}` when the call ended without one or at the timeout (capped at 120 s) |
 | `GET /v1/plans/latest?seat=` | the newest plan of the seat, `404` if none |
+| `POST /v1/review` | body `GameReview`; `200` with its `Answer` once the finished game has been looked back at |
 | `GET /healthz` | `200 {"ok":true}` |
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
 
 `Main` reads `SC_STRATEGIST_MODE` (`anthropic` default | `openai` | `gemini` | `recorded` | `null`), the provider's `<PROVIDER>_API_KEY`,
 `SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>`, `SC_TOKEN_CAP`
 (default 400 000; 0 = none),
-`SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
+`SC_NOTEBOOK` (a file with the notes this seat plays by), `SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
 builds the adapter chain (adapter → `BudgetedStrategist` → optional `RecordingStrategist`), a
 `ContextBuilder` over the full catalog and a `Scheduler`, and serves.
 
@@ -560,9 +562,18 @@ has to pay for. `misses()` is what could not be done; the next round's report op
 `PlanSeat.history()` holds every plan settled on, where it came from, its faults and the wait; every
 decision put to the strategist is reported as a `Thought`.
 
+**The notebook.** AI players share lessons across games (`ai.api.Notebook`: notes in sections, general,
+per own faction, per opponent). The manager keeps it. A seat gets a copy when it is filled
+(`strategist.notebook` in the chart), and the notes of the sections that concern it end its static
+prefix. The seat writes down its game in a `Diary` (`SC_DIARY`): each round's board, plans, choices,
+battles, the result. When the game is over the brain stays up, and `POST /review` on its health port,
+with the notebook as it is by then, has the strategist look back once; `GET /review` returns the
+`NoteChange`s it proposes (add, confirm, contradict, merge, remove). What becomes of them is the
+manager's to decide. The review counts towards `SC_TOKEN_CAP` and is left out when that is used up.
+
 `PlanSeatFactory` (sim) builds the seat for the arena (`ai`), with an in-process strategist or none.
-`ai.sim.DeskGame <dir> [seed] [opponent]` plays a game whose strategist is whoever writes the answers
-into a directory, to judge the prompt and the plans without a provider key.
+`ai.sim.DeskGame <dir> [seed] [opponent] [notebook.json]` plays a game whose strategist is whoever writes the answers
+into a directory, the review at the end included, to judge the prompt and the plans without a provider key.
 `SC_PLAN_DESK=<dir>` does the same for a seat of a real game.
 `ai.sim.GameStory <seed> [a] [b] [--bg]` writes a whole game down to be read: the board each round,
 each plan, and what every order did.

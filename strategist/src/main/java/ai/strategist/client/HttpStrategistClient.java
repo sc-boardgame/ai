@@ -1,5 +1,6 @@
 package ai.strategist.client;
 
+import ai.api.GameReview;
 import ai.api.Json;
 import ai.api.Plan;
 import ai.api.SituationReport;
@@ -47,6 +48,21 @@ public final class HttpStrategistClient implements StrategistClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Answer.none("interrupted");
+        }
+    }
+
+    @Override
+    public GameReview.Answer review(GameReview review, Duration patience) {
+        try {
+            HttpResponse<String> answer = http.send(HttpRequest.newBuilder(base.resolve("v1/review"))
+                    .header("Content-Type", "application/json").timeout(patience)
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.write(review))).build(), HttpResponse.BodyHandlers.ofString());
+            return answer.statusCode() == 200 ? Json.read(answer.body(), GameReview.Answer.class) : GameReview.Answer.none(reason(answer));
+        } catch (IOException | IllegalArgumentException e) {
+            return GameReview.Answer.none("the planner in the AI's pod does not answer: " + e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return GameReview.Answer.none("interrupted");
         }
     }
 

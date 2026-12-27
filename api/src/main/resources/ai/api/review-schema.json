@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review",
+  "description": "Changes to the shared notebook after a game.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "changes"
+  ],
+  "properties": {
+    "changes": {
+      "type": "array",
+      "description": "Empty if the game taught nothing new.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action",
+          "note",
+          "other",
+          "section",
+          "ruleset",
+          "text",
+          "because"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "ADD",
+              "CONFIRM",
+              "CONTRADICT",
+              "MERGE",
+              "REMOVE"
+            ]
+          },
+          "note": {
+            "type": "integer",
+            "description": "The number of the note this is about; 0 for ADD."
+          },
+          "other": {
+            "type": "integer",
+            "description": "MERGE: the note that goes into the first one; else 0."
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "",
+              "opening",
+              "economy",
+              "battles",
+              "cards",
+              "winning",
+              "playing-aldaris",
+              "playing-kerrigan",
+              "playing-mengsk",
+              "playing-overmind",
+              "playing-raynor",
+              "playing-tassadar",
+              "against-aldaris",
+              "against-kerrigan",
+              "against-mengsk",
+              "against-overmind",
+              "against-raynor",
+              "against-tassadar"
+            ],
+            "description": "ADD: the section it belongs in; else empty."
+          },
+          "ruleset": {
+            "type": "string",
+            "enum": [
+              "ANY",
+              "BASE",
+              "BROOD_WAR"
+            ],
+            "description": "ADD: the game it holds for; else ANY."
+          },
+          "text": {
+            "type": "string",
+            "description": "ADD and MERGE: the note, at most 250 characters; else empty."
+          },
+          "because": {
+            "type": "string",
+            "description": "The round and what happened in it, in one sentence."
+          }
+        }
+      }
+    }
+  }
+}
