@@ -1,6 +1,7 @@
 package ai.strategist.llm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,6 +10,7 @@ import ai.api.GameReview;
 import ai.api.NoteChange;
 import ai.api.Notebook;
 import ai.api.PlanSchema;
+import ai.api.TableTalk;
 import ai.api.Usage;
 import ai.strategist.BudgetedStrategist;
 import ai.strategist.PlanRequest;
@@ -26,7 +28,7 @@ import org.junit.jupiter.api.Test;
 class LlmStrategistTest {
 
     private static final String OPUS = Provider.ANTHROPIC.defaultModel();
-    private static final ModelPolicy POLICY = ModelPolicy.of(OPUS);
+    private static final ModelPolicy POLICY = ModelPolicy.of(OPUS, Provider.ANTHROPIC.chatModel());
 
     /** Returns one scripted result (or throws) and remembers every request. */
     static final class FakeTransport implements LlmTransport {
@@ -121,6 +123,47 @@ class LlmStrategistTest {
         assertEquals(3400, meter.game("g").total());
         t.failure = new LlmTransport.ProviderException("no credit", 402, null);
         assertEquals("the Claude API refused (402): no credit", new LlmStrategist("Claude", t, POLICY, Runnable::run).review(game, prompt).answer().why());
+    }
+
+    @Test
+    void theChatHasItsOwnPromptAndOnlyItsShareOfTheTokenLimit() {
+        FakeTransport t = new FakeTransport().ok("{\"say\":\"Nice try.\",\"hint\":\"player2 says Char is open\"}");
+        TokenMeter meter = new TokenMeter(9_000);
+        BudgetedStrategist s = new BudgetedStrategist(new LlmStrategist("Claude", t, POLICY, Runnable::run), meter);
+        TableTalk talk = new TableTalk("g", "player1", "KERRIGAN", List.of("player2"), List.of(), "the board", "", List.of());
+        Prompt prompt = new Prompt("the chat's rules", "", "the chat");
+        assertEquals(new TableTalk.Answer("Nice try.", "player2 says Char is open", "", false), s.talk(talk, prompt).answer());
+        LlmRequest sent = t.requests.get(0);
+        assertEquals("the chat's rules", sent.systemPrefix());
+        assertEquals(PlanSchema.talk(), sent.schemaJson());
+        assertEquals(ModelPolicy.Effort.LOW, sent.effort());
+        assertEquals("claude-haiku-5-5", sent.model());
+
+        t.ok("not json");
+        assertTrue(s.talk(talk, prompt).answer().why().startsWith("malformed answer"));
+        assertEquals(3400, meter.game("g").total(), "counts towards the game's limit");
+        assertTrue(s.talk(talk, prompt).answer().spent(), "a quarter of the limit is used up");
+        assertEquals(2, t.requests.size());
+        assertFalse(meter.exhausted("g"), "the rest is for playing");
+
+        meter.add("other", "player1", new Usage("fake", 9_000, 0, 0, 0));
+        TableTalk late = new TableTalk("other", "player1", "KERRIGAN", List.of("player2"), List.of(), "", "", List.of());
+        assertTrue(s.talk(late, prompt).answer().spent(), "nor does it go on when the game's limit is reached");
+        assertEquals(2, t.requests.size());
+    }
+
+    @Test
+    void theChatFallsBackToThePlansModelWhereTheSmallOneIsNotOffered() {
+        FakeTransport t = new FakeTransport();
+        t.failure = new LlmTransport.ProviderException("no such model", 404, null);
+        LlmStrategist s = new LlmStrategist("Claude", t, POLICY, Runnable::run);
+        TableTalk talk = new TableTalk("g", "player1", "KERRIGAN", List.of("player2"), List.of(), "", "", List.of());
+        Prompt prompt = new Prompt("rules", "", "chat");
+        assertTrue(s.talk(talk, prompt).answer().why().contains("404"));
+        t.failure = null;
+        t.ok("{\"say\":\"Hi.\",\"hint\":\"\"}");
+        assertEquals("Hi.", s.talk(talk, prompt).answer().say());
+        assertEquals(List.of("claude-haiku-5-5", OPUS, OPUS), t.requests.stream().map(LlmRequest::model).toList());
     }
 
     @Test

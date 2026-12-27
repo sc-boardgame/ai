@@ -450,8 +450,8 @@ effort fails at start), and
 a cache breakpoint on the static prefix. Any stop
 reason but `end_turn`, an API or connection error, a malformed plan or one the validator rejects
 all become `NoPlan` with the reason; tokens are metered either way. `Provider` lists the services:
-`anthropic` (`claude-opus-5-6`, `AnthropicTransport` on `com.anthropic:anthropic-java`), `openai`
-(`gpt-6.2-sol`) and `gemini` (`gemini-4-carbon`), both on `OpenAiTransport`, which speaks the Chat
+`anthropic` (`claude-opus-5-6`, chat `claude-haiku-5-5`, `AnthropicTransport` on `com.anthropic:anthropic-java`), `openai`
+(`gpt-6.2-sol`, chat `gpt-6-luna`) and `gemini` (`gemini-4-carbon`, chat `gemini-3.5-flash-lite`), both on `OpenAiTransport`, which speaks the Chat
 Completions API through `com.openai:openai-java`; Google offers it at its own address and refuses
 OpenAI's cache options, so it is sent none. Each key is read from `<PROVIDER>_API_KEY`, and the
 SDKs' default retries cover 429/5xx. `TokenMeter` sums usage per game,
@@ -507,11 +507,12 @@ the long-poll; `Stats` feed the metrics.
 | `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `404` with `{"reason"}` when the call ended without one or at the timeout (capped at 120 s) |
 | `GET /v1/plans/latest?seat=` | the newest plan of the seat, `404` if none |
 | `POST /v1/review` | body `GameReview`; `200` with its `Answer` once the finished game has been looked back at |
+| `POST /v1/chat` | body `TableTalk`; `200` with its `Answer`: what to say in the in-game chat, and a hint for the planner |
 | `GET /healthz` | `200 {"ok":true}` |
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
 
 `Main` reads `SC_STRATEGIST_MODE` (`anthropic` default | `openai` | `gemini` | `recorded` | `null`), the provider's `<PROVIDER>_API_KEY`,
-`SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>`, `SC_TOKEN_CAP`
+`SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>`, `SC_MODEL_CHAT`, `SC_TOKEN_CAP`
 (default 400 000; 0 = none),
 `SC_NOTEBOOK` (a file with the notes this seat plays by), `SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
 builds the adapter chain (adapter → `BudgetedStrategist` → optional `RecordingStrategist`), a
@@ -570,6 +571,22 @@ battles, the result. When the game is over the brain stays up, and `POST /review
 with the notebook as it is by then, has the strategist look back once; `GET /review` returns the
 `NoteChange`s it proposes (add, confirm, contradict, merge, remove). What becomes of them is the
 manager's to decide. The review counts towards `SC_TOKEN_CAP` and is left out when that is used up.
+
+**The in-game chat.** `TableChat` (brain-app) answers what people write and comments on the seat's own
+battles, failed orders, greeting and the result, on its own thread. Opponents write there, so:
+
+- The text goes into a call of its own (`TalkPrompt`), quoted as JSON and introduced as opponents'
+  words. That call sees the public board only: no hand, no face-down orders, no plan.
+- The planner never sees the text. It gets at most a short `hint` in the chat call's own words, marked
+  as an opponent's advice, for this round and the next. From then on the `Diary` leaves out everything
+  the model put into words, so that the chat cannot write into the notebook.
+- A small model writes (`Provider.chatModel()`, or `SC_MODEL_CHAT`; the plan's model where the key has no
+  access to it): one call at most every 3 s and 40 per round (4 of them unasked), only for messages from
+  people, and a quarter of `SC_TOKEN_CAP` in all, which counts towards the cap. When that is used up it
+  says so once.
+- At most 3 hints per round go on to the planner.
+
+A seat without a strategist does not chat.
 
 `PlanSeatFactory` (sim) builds the seat for the arena (`ai`), with an in-process strategist or none.
 `ai.sim.DeskGame <dir> [seed] [opponent] [notebook.json]` plays a game whose strategist is whoever writes the answers

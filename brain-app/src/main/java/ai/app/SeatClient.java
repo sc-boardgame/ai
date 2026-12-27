@@ -48,10 +48,13 @@ import java.util.function.UnaryOperator;
  * feed the seat's memory. A {@code 422} is a bot bug: journaled, counted, and answered with the
  * first offered command so the game keeps moving.
  */
-public final class SeatClient implements AutoCloseable {
+public final class SeatClient implements TableChat.Table, AutoCloseable {
 
     /** How long the stream may trail behind a view before what it owes is given up. */
     private static final Duration STREAM_LAG = Duration.ofSeconds(15);
+    private static final long RECONNECT_MS = 250;
+    /** The server may be gone for good after the game, and the brain stays up. */
+    private static final long LONGEST_RECONNECT_MS = 4_000;
 
     /** How a run ended. */
     public record Outcome(String phase, int commands, int rejections, long lastSeq) {
@@ -71,6 +74,7 @@ public final class SeatClient implements AutoCloseable {
     private final AtomicLong lastEventSeq = new AtomicLong(-1);
     private final AtomicLong lastEventAtNanos = new AtomicLong(System.nanoTime());
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private volatile Audience audience = Audience.NONE;
     private volatile boolean streamConnected;
     private Thread streamThread;
     private SeatMemory memory;
@@ -94,6 +98,11 @@ public final class SeatClient implements AutoCloseable {
         this.pollInterval = pollInterval;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         this.memory = SeatMemory.fresh(seat);
+    }
+
+    /** Before {@link #bootstrap}, so that nothing is missed. */
+    void audience(Audience audience) {
+        this.audience = audience;
     }
 
     public PlayerId seat() {
@@ -281,6 +290,7 @@ public final class SeatClient implements AutoCloseable {
         WireCodec.EventEnvelope next = early.pollFirstEntry().getValue();
         memory = memory.afterEvent(next.event());
         appliedSeq = next.seq();
+        audience.onEvent(next.event());
     }
 
     /**
@@ -302,6 +312,43 @@ public final class SeatClient implements AutoCloseable {
                 appliedSeq = seq;
             }
         }
+    }
+
+    // --- the in-game chat -----------------------------------------------------------------------------
+
+    @Override
+    public PlayerView view() throws IOException, InterruptedException {
+        return WireCodec.decodeViewEnvelope(getJson("api/view", true)).view();
+    }
+
+    @Override
+    public Optional<List<TableChat.ChatMessage>> chatAfter(long id) throws IOException, InterruptedException {
+        HttpResponse<String> response = http.send(HttpRequest.newBuilder(base.resolve("api/chat?after=" + id))
+                .header("Authorization", "Bearer " + token).timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 404) {
+            return Optional.empty(); // a server from before the chat
+        }
+        if (response.statusCode() != 200) {
+            throw new IOException("GET api/chat -> " + response.statusCode());
+        }
+        List<TableChat.ChatMessage> messages = new ArrayList<>();
+        WireCodec.mapper().readTree(response.body()).get("messages").forEach(m -> messages.add(message(m)));
+        return Optional.of(messages);
+    }
+
+    @Override
+    public void say(String text) throws IOException, InterruptedException {
+        String body = WireCodec.mapper().createObjectNode().put("text", text).put("ai", true).toString();
+        HttpResponse<String> response = http.send(HttpRequest.newBuilder(base.resolve("api/chat"))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "application/json").timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("POST api/chat -> " + response.statusCode());
+        }
+    }
+
+    private static TableChat.ChatMessage message(JsonNode m) {
+        return new TableChat.ChatMessage(m.get("id").longValue(), m.get("from").textValue(), m.path("ai").booleanValue(), m.get("text").textValue());
     }
 
     private JsonNode getJson(String path, boolean authenticated) throws IOException, InterruptedException {
@@ -329,6 +376,7 @@ public final class SeatClient implements AutoCloseable {
 
     private void streamLoop(long fromSeq) {
         long resumeFrom = fromSeq;
+        long pause = RECONNECT_MS;
         while (!closed.get()) {
             try {
                 HttpRequest request = HttpRequest.newBuilder(base.resolve("api/events"))
@@ -342,6 +390,8 @@ public final class SeatClient implements AutoCloseable {
                     continue;
                 }
                 streamConnected = true;
+                pause = RECONNECT_MS;
+                audience.onConnected();
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
                     String id = null;
                     StringBuilder data = new StringBuilder();
@@ -374,7 +424,8 @@ public final class SeatClient implements AutoCloseable {
                 streamConnected = false;
             }
             try {
-                Thread.sleep(250);
+                Thread.sleep(pause);
+                pause = Math.min(pause * 2, LONGEST_RECONNECT_MS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -389,6 +440,8 @@ public final class SeatClient implements AutoCloseable {
                 WireCodec.EventEnvelope envelope = WireCodec.decodeEventEnvelope(node);
                 lastEventSeq.set(envelope.seq());
                 events.add(envelope);
+            } else if (node.has("message")) {
+                audience.onChat(message(node.get("message")));
             }
             // A "bootstrap-required" control frame is handled by the next /api/view read, which the
             // run loop performs before every decision anyway.

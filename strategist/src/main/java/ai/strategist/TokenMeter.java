@@ -10,10 +10,15 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class TokenMeter {
 
+    /** The part of the cap that the chat may use, and what it may use without a cap. */
+    private static final int TALK_SHARE = 4;
+    private static final long TALK_WITHOUT_CAP = 500_000;
+
     private final long capPerGame;
     private final Map<String, Usage> byGame = new ConcurrentHashMap<>();
     private final Map<String, Usage> bySeat = new ConcurrentHashMap<>();
     private final Map<String, Integer> callsBySeat = new ConcurrentHashMap<>();
+    private final Map<String, Usage> talkByGame = new ConcurrentHashMap<>();
     private final Map<String, Usage> byModel = new ConcurrentHashMap<>();
 
     /** {@code capPerGame <= 0} means no cap. */
@@ -28,6 +33,16 @@ public final class TokenMeter {
         if (usage.total() > 0) {
             byModel.merge(usage.model(), usage, Usage::plus);
         }
+    }
+
+    /** What the chat cost, on top of having been {@link #add added}. */
+    public void addTalk(String gameId, Usage usage) {
+        talkByGame.merge(gameId, usage, Usage::plus);
+    }
+
+    /** Whether the chat has used up its share. */
+    public boolean talkedOut(String gameId) {
+        return talkByGame.getOrDefault(gameId, Usage.NONE).counted() >= (capPerGame > 0 ? capPerGame / TALK_SHARE : TALK_WITHOUT_CAP);
     }
 
     /** Usage per model id, for pricing. */

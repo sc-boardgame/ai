@@ -15,7 +15,8 @@ import org.junit.jupiter.api.Test;
 class ModelPolicyTest {
 
     private static final String OPUS = Provider.ANTHROPIC.defaultModel();
-    private static final ModelPolicy POLICY = ModelPolicy.of(OPUS);
+    private static final String HAIKU = Provider.ANTHROPIC.chatModel();
+    private static final ModelPolicy POLICY = ModelPolicy.of(OPUS, HAIKU);
 
     @Test
     void thePlanAndItsRepairShareAModelAndTheRepairThinksLess() {
@@ -27,12 +28,12 @@ class ModelPolicyTest {
 
     @Test
     void anEmptyEnvironmentChangesNothing() {
-        assertEquals(POLICY.calls(), ModelPolicy.fromEnv(OPUS, Map.of()).calls());
+        assertEquals(POLICY.calls(), ModelPolicy.fromEnv(OPUS, HAIKU, Map.of()).calls());
     }
 
     @Test
     void modelAndEffortAreOverriddenPerKind() {
-        ModelPolicy p = ModelPolicy.fromEnv(OPUS, Map.of(
+        ModelPolicy p = ModelPolicy.fromEnv(OPUS, HAIKU, Map.of(
                 "SC_MODEL_DEEP", "claude-sonnet-5-6",
                 "SC_EFFORT_DEEP", "low"));
 
@@ -44,13 +45,21 @@ class ModelPolicyTest {
         // The model holds for the repair too, or the repair could not read the plan's prompt cache; its effort is its own.
         assertEquals("claude-sonnet-5-6", p.forKind(CallKind.REPAIR).model());
         assertEquals(POLICY.forKind(CallKind.REPAIR).effort(), p.forKind(CallKind.REPAIR).effort());
-        assertEquals("claude-haiku-5-5", ModelPolicy.fromEnv(OPUS, Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6",
+        assertEquals("claude-haiku-5-5", ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6",
                 "SC_MODEL_REPAIR", "claude-haiku-5-5")).forKind(CallKind.REPAIR).model());
     }
 
     @Test
+    void theChatKeepsItsSmallModelWhateverPlans() {
+        Map<String, String> env = Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6", "SC_EFFORT_DEEP", "high");
+        assertEquals(HAIKU, ModelPolicy.fromEnv(OPUS, HAIKU, env).forTalk().model());
+        assertEquals(ModelPolicy.Effort.LOW, ModelPolicy.fromEnv(OPUS, HAIKU, env).forTalk().effort());
+        assertEquals("other", ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_MODEL_CHAT", " other ")).forTalk().model());
+    }
+
+    @Test
     void whatIsChosenForThePlanHoldsForEveryThought() {
-        ModelPolicy p = ModelPolicy.fromEnv(OPUS, Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6", "SC_EFFORT_DEEP", "high"));
+        ModelPolicy p = ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6", "SC_EFFORT_DEEP", "high"));
         for (CallKind kind : CallKind.values()) {
             assertEquals("claude-sonnet-5-6", p.forKind(kind).model());
             assertEquals(kind == CallKind.REPAIR ? ModelPolicy.Effort.LOW : ModelPolicy.Effort.HIGH, p.forKind(kind).effort());
@@ -61,14 +70,14 @@ class ModelPolicyTest {
     void effortIsCaseInsensitiveAndTrimmed() {
         // The chart writes whatever the manager stored; a stray space or a capital must not be the
         // difference between a seat that starts and one that does not.
-        ModelPolicy p = ModelPolicy.fromEnv(OPUS, Map.of("SC_EFFORT_REPAIR", "  Medium "));
+        ModelPolicy p = ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_EFFORT_REPAIR", "  Medium "));
         assertEquals(ModelPolicy.Effort.MEDIUM, p.forKind(CallKind.REPAIR).effort());
     }
 
     @Test
     void blankValuesAreIgnoredRatherThanApplied() {
         // An unset chart value renders as an empty string, and "" is not a model id.
-        ModelPolicy p = ModelPolicy.fromEnv(OPUS, Map.of("SC_MODEL_DEEP", "  ", "SC_EFFORT_DEEP", ""));
+        ModelPolicy p = ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_MODEL_DEEP", "  ", "SC_EFFORT_DEEP", ""));
         assertEquals(POLICY.forKind(CallKind.DEEP), p.forKind(CallKind.DEEP));
     }
 
@@ -77,7 +86,7 @@ class ModelPolicyTest {
         // A seat asked to think less and told nothing would keep spending at HIGH, and the bill is
         // the only place that would show it.
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
-                () -> ModelPolicy.fromEnv(OPUS, Map.of("SC_EFFORT_DEEP", "maximum")));
+                () -> ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_EFFORT_DEEP", "maximum")));
         assertTrue(thrown.getMessage().contains("SC_EFFORT_DEEP"), thrown.getMessage());
         assertTrue(thrown.getMessage().contains("maximum"), thrown.getMessage());
     }
@@ -97,7 +106,7 @@ class ModelPolicyTest {
     @Test
     void anUnknownKindIsNamedInTheError() {
         ModelPolicy sparse = new ModelPolicy(Map.of(
-                CallKind.DEEP, POLICY.forKind(CallKind.DEEP)));
+                CallKind.DEEP, POLICY.forKind(CallKind.DEEP)), HAIKU);
         assertTrue(assertThrows(IllegalArgumentException.class, () -> sparse.forKind(CallKind.REPAIR))
                 .getMessage().contains("REPAIR"));
     }

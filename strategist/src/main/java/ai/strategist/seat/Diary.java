@@ -50,6 +50,14 @@ public final class Diary {
                 + (b.toPlanet().isEmpty() ? "" : ">" + b.toPlanet())).toList();
     }
 
+    /**
+     * The same without anything the model put into words: once advice from the chat went into its
+     * plans, its words may be an opponent's, and the review writes them into a notebook that every AI reads.
+     */
+    static String wordless(RoundPlan plan) {
+        return plan(new RoundPlan("", plan.orders().stream().map(o -> new RoundPlan.Order(o.type(), o.planet(), "", o.moves(), o.buys())).toList(), ""));
+    }
+
     static String plan(RoundPlan plan) {
         return plan.goal() + plan.orders().stream().map(o -> "\n  " + line(o)).collect(Collectors.joining());
     }

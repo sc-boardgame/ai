@@ -16,6 +16,7 @@ public final class PlanSchema {
     private static final String TEXT = load("plan-schema.json");
     private static final String CHOICE = load("choice-schema.json");
     private static final String REVIEW = load("review-schema.json");
+    private static final String TALK = load("talk-schema.json");
     private static final JsonNode NODE = Json.read(TEXT, JsonNode.class);
 
     private PlanSchema() {
@@ -34,6 +35,11 @@ public final class PlanSchema {
     /** The schema of the answer to a {@link GameReview}. */
     public static String review() {
         return REVIEW;
+    }
+
+    /** The schema of the answer to a {@link TableTalk}. */
+    public static String talk() {
+        return TALK;
     }
 
     /** The schema as a JSON tree. */

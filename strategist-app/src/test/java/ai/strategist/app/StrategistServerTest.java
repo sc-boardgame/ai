@@ -12,6 +12,7 @@ import ai.api.Notebook;
 import ai.api.Plan;
 import ai.api.Priority;
 import ai.api.SituationReport;
+import ai.api.TableTalk;
 import ai.api.Usage;
 import ai.strategist.BudgetedStrategist;
 import ai.strategist.PlanRequest;
@@ -56,7 +57,7 @@ class StrategistServerTest {
         server = new StrategistServer(scheduler, r -> {
             reviewed.add(r);
             return GameReview.Answer.of(List.of(CHANGE));
-        }, new Metrics(scheduler, meter), 0);
+        }, t -> new TableTalk.Answer("heard " + t.chat().size(), "", "", false), new Metrics(scheduler, meter), 0);
         server.start();
     }
 
@@ -72,6 +73,15 @@ class StrategistServerTest {
 
     private HttpResponse<String> get(String path) throws Exception {
         return http.send(HttpRequest.newBuilder(server.uri().resolve(path)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void theChatIsAnsweredOverHttp() throws Exception {
+        TableTalk talk = new TableTalk("game-1", "player1", "KERRIGAN", List.of("player2"), List.of(), "board", "",
+                List.of(new TableTalk.Line("player2", false, true, "hi")));
+        assertEquals("heard 1", new HttpStrategistClient(server.uri()).talk(talk, Duration.ofSeconds(2)).say());
+        assertEquals(400, post("v1/chat", "{\"nonsense\":1}").statusCode());
+        assertEquals(405, get("v1/chat").statusCode());
     }
 
     @Test

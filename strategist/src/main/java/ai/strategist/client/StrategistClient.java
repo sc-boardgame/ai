@@ -3,6 +3,7 @@ package ai.strategist.client;
 import ai.api.GameReview;
 import ai.api.Plan;
 import ai.api.SituationReport;
+import ai.api.TableTalk;
 import java.time.Duration;
 import java.util.Optional;
 
@@ -32,6 +33,11 @@ public interface StrategistClient {
     /** Sends a finished game to be looked back at and waits for what was learned from it. */
     default GameReview.Answer review(GameReview review, Duration patience) {
         return GameReview.Answer.none("no API key");
+    }
+
+    /** Puts the in-game chat to the strategist and waits for what to say. */
+    default TableTalk.Answer talk(TableTalk talk, Duration patience) {
+        return TableTalk.Answer.none("no API key");
     }
 
     /** A client with no strategist behind it. */

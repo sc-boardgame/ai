@@ -1,6 +1,7 @@
 package ai.strategist;
 
 import ai.api.GameReview;
+import ai.api.TableTalk;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
@@ -40,6 +41,11 @@ public final class RecordingStrategist implements Strategist {
     @Override
     public ReviewResponse review(GameReview review, Prompt prompt) {
         return inner.review(review, prompt);
+    }
+
+    @Override
+    public TalkResponse talk(TableTalk talk, Prompt prompt) {
+        return inner.talk(talk, prompt);
     }
 
     private synchronized void record(Recording r) {

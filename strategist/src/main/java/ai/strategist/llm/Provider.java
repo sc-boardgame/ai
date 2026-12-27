@@ -13,20 +13,20 @@ import java.util.Optional;
  */
 public enum Provider {
 
-    ANTHROPIC("Claude", "claude-opus-5-6") {
+    ANTHROPIC("Claude", "claude-opus-5-6", "claude-haiku-5-5") {
         @Override
         LlmTransport connect(String apiKey) {
             return AnthropicTransport.withApiKey(apiKey);
         }
     },
-    OPENAI("OpenAI", "gpt-6.2-sol") {
+    OPENAI("OpenAI", "gpt-6.2-sol", "gpt-6-luna") {
         @Override
         LlmTransport connect(String apiKey) {
             return new OpenAiTransport("https://api.openai.com/v1", apiKey, true);
         }
     },
     /** Google's OpenAI-compatible endpoint. It refuses fields it does not know, OpenAI's cache options among them. */
-    GEMINI("Gemini", "gemini-4-carbon") {
+    GEMINI("Gemini", "gemini-4-carbon", "gemini-3.5-flash-lite") {
         @Override
         LlmTransport connect(String apiKey) {
             return new OpenAiTransport("https://generativelanguage.googleapis.com/v1beta/openai", apiKey, false);
@@ -35,10 +35,12 @@ public enum Provider {
 
     private final String title;
     private final String defaultModel;
+    private final String chatModel;
 
-    Provider(String title, String defaultModel) {
+    Provider(String title, String defaultModel, String chatModel) {
         this.title = title;
         this.defaultModel = defaultModel;
+        this.chatModel = chatModel;
     }
 
     abstract LlmTransport connect(String apiKey);
@@ -56,6 +58,11 @@ public enum Provider {
         return defaultModel;
     }
 
+    /** The small, cheap model that talks in the game's chat. */
+    public String chatModel() {
+        return chatModel;
+    }
+
     public String keyVariable() {
         return name() + "_API_KEY";
     }
@@ -70,6 +77,6 @@ public enum Provider {
         if (key == null || key.isBlank()) {
             throw new IllegalArgumentException("SC_STRATEGIST_MODE=" + id() + " needs " + keyVariable());
         }
-        return new LlmStrategist(title, connect(key.trim()), ModelPolicy.fromEnv(defaultModel, env));
+        return new LlmStrategist(title, connect(key.trim()), ModelPolicy.fromEnv(defaultModel, chatModel, env));
     }
 }
