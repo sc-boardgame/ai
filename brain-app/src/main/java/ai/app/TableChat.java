@@ -6,6 +6,7 @@ import ai.brain.board.BoardText;
 import ai.brain.seat.BattleLog;
 import ai.strategist.client.StrategistClient;
 import engine.catalog.Catalog;
+import engine.state.GameState;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
@@ -49,6 +50,7 @@ final class TableChat implements Audience, Runnable {
     static final Duration STAGGER = Duration.ofSeconds(2);
     /** Nobody keeps the seat from answering by writing without a break. */
     static final Duration LONGEST_QUIET = Duration.ofSeconds(10);
+    private static final Duration SEATING = Duration.ofSeconds(5);
     static final Duration PAUSE = Duration.ofSeconds(15);
     static final int PER_ROUND = 8;
     static final int MOMENTS_PER_ROUND = 2;
@@ -77,6 +79,7 @@ final class TableChat implements Audience, Runnable {
     private boolean behind;
     /** Whether the server has a chat and this seat has read it. */
     private boolean joined;
+    private boolean introduced;
     private boolean closed;
     private boolean spent;
     private boolean excused;
@@ -244,6 +247,9 @@ final class TableChat implements Audience, Runnable {
     /** Does what is due and says how long there is nothing more to do, unless something happens. */
     Duration act() throws IOException, InterruptedException {
         catchUp();
+        if (!introduced()) {
+            return SEATING;
+        }
         Turn turn = null;
         synchronized (this) {
             if (!joined || spent || !unanswered && moment.isEmpty()) {
@@ -308,9 +314,8 @@ final class TableChat implements Audience, Runnable {
         if (missed.isEmpty()) {
             return;
         }
-        boolean first;
         synchronized (this) {
-            first = !joined;
+            boolean first = !joined;
             joined = true;
             for (ChatMessage message : missed.get()) {
                 boolean isNew = add(message);
@@ -321,16 +326,28 @@ final class TableChat implements Audience, Runnable {
                 }
             }
         }
-        if (first) {
-            Board board = new Board(table.view(), catalog);
-            List<String> seats = board.state().players().keySet().stream().map(PlayerId::leader).sorted().toList();
-            synchronized (this) {
-                place = Math.max(0, seats.indexOf(seat.leader()));
-                if (board.state().flow().round() <= 1 && chat.stream().noneMatch(m -> m.from().equals(seat.leader()))) {
-                    moment("The game is about to begin. Nobody has heard from you yet.");
-                }
+    }
+
+    /** Whether everybody has a faction; before that nobody knows who plays what. The first time, the seat greets a new game. */
+    private boolean introduced() throws IOException, InterruptedException {
+        synchronized (this) {
+            if (introduced || !joined) {
+                return true;
             }
         }
+        GameState state = table.view().state();
+        List<String> seats = state.flow().turnOrder().stream().map(PlayerId::leader).sorted().toList();
+        if (state.players().size() < seats.size()) {
+            return false;
+        }
+        synchronized (this) {
+            introduced = true;
+            place = Math.max(0, seats.indexOf(seat.leader()));
+            if (state.flow().round() <= 1 && chat.stream().noneMatch(m -> m.from().equals(seat.leader()))) {
+                moment("The game is about to begin. Nobody has heard from you yet.");
+            }
+        }
+        return true;
     }
 
     private void speak(Turn turn) throws IOException, InterruptedException {

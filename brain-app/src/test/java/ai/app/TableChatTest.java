@@ -10,6 +10,7 @@ import ai.app.TableChat.ChatMessage;
 import ai.brain.fixtures.Games;
 import ai.strategist.client.StrategistClient;
 import engine.state.Frame;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.pcollections.HashTreePSet;
 
 /** When the seat speaks, what it is shown for it, and what it costs at most. */
 class TableChatTest {
@@ -176,6 +178,26 @@ class TableChatTest {
     }
 
     @Test
+    void itCommentsOnItsOwnBattlesAndOnTheResult() throws Exception {
+        chat.onConnected();
+        PlanetId char_ = new PlanetId("char");
+        PlayerId third = new PlayerId("player3");
+        chat.onEvent(new RedactedEvent.OrderTokenPlacedInBattle(char_, 1, Games.P1, third));
+        chat.onEvent(new RedactedEvent.BattleConcluded(char_, 1, Games.P1, third));
+        pass(LONG);
+        assertEquals(List.of(), asked, "other players' battles are theirs");
+
+        chat.onEvent(new RedactedEvent.OrderTokenPlacedInBattle(char_, 1, ME, Games.P1));
+        chat.onEvent(new RedactedEvent.BattleConcluded(char_, 1, ME, Games.P1));
+        pass(LONG);
+        assertEquals("Your attack on player1 at char was beaten back. You lost nothing, player1 lost nothing.", asked.get(0).moment());
+
+        chat.onEvent(new RedactedEvent.GameEnded(null, HashTreePSet.singleton(ME)));
+        pass(LONG);
+        assertEquals("The game is over. You won! Winners: player2.", asked.get(1).moment());
+    }
+
+    @Test
     void itGreetsANewGameButNotAfterARestart() throws Exception {
         position = Games.playUntil(11, true, s -> Games.topIs(s, Frame.PlanningFrame.class));
         history = Optional.of(List.of(new ChatMessage(1, "player2", true, "Hello."), new ChatMessage(2, "player1", false, "Hi.")));
@@ -189,6 +211,19 @@ class TableChatTest {
         fresh.pass(LONG);
         assertEquals(1, fresh.asked.size());
         assertTrue(fresh.asked.get(0).moment().contains("about to begin"));
+    }
+
+    @Test
+    void itWaitsUntilEverybodyHasAFaction() throws Exception {
+        Games.Position begun = position;
+        position = Games.playUntil(11, true, s -> s.players().size() == 1);
+        chat.onConnected();
+        hears("player1", false, "Hurry up!");
+        pass(LONG);
+        assertEquals(List.of(), asked);
+        position = begun;
+        pass(LONG);
+        assertEquals("Hurry up!", asked.get(0).chat().get(0).text());
     }
 
     @Test
