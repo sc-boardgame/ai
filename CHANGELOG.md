@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/sc-boardgame/ai/compare/v0.3.3...v0.4.0) (2026-12-27)
+
+
+### Features
+
+* think before every order, in battles and at big choices ([#73](https://github.com/sc-boardgame/ai/issues/73)) ([32d7dbe](https://github.com/sc-boardgame/ai/commit/32d7dbefbdae0b3d8b0049782d6872a4ed68f573))
+
 ## [0.3.3](https://github.com/sc-boardgame/ai/compare/v0.3.2...v0.3.3) (2026-12-27)
 
 
