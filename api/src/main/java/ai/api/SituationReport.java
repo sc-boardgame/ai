@@ -30,6 +30,7 @@ public record SituationReport(
         Optional<Plan> lastPlan,
         Budget budget,
         String delta,
+        Question question,
         Universe universe,
         Assumptions assumptions) {
 
@@ -38,6 +39,7 @@ public record SituationReport(
         eventCardsHeld = List.copyOf(eventCardsHeld);
         candidates = List.copyOf(candidates);
         delta = delta == null ? "" : delta;
+        question = question == null ? Question.NONE : question;
     }
 
     /** One card in our hand, with its printed text from the catalog. */
@@ -48,6 +50,15 @@ public record SituationReport(
     public record Candidate(String command, double score, String note) {
         public Candidate {
             note = note == null ? "" : note;
+        }
+    }
+
+    /** One decision to take between numbered options (from 1), of which at most {@code most} may be taken. */
+    public record Question(String text, List<String> options, int most) {
+        public static final Question NONE = new Question("", List.of(), 0);
+
+        public Question {
+            options = List.copyOf(options);
         }
     }
 
@@ -82,7 +93,7 @@ public record SituationReport(
 
     public SituationReport withPriority(Priority p, long deadline) {
         return new SituationReport(gameId, seat, seq, callKind, p, deadline, faction, broodWar, phase, board, panels,
-                hand, eventCardsHeld, beliefs, candidates, profile, lastPlan, budget, delta, universe,
+                hand, eventCardsHeld, beliefs, candidates, profile, lastPlan, budget, delta, question, universe,
                 assumptions);
     }
 }

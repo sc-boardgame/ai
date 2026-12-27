@@ -124,13 +124,13 @@
         "models": {
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 },
-          "propertyNames": { "enum": ["deep", "repair"] },
+          "propertyNames": { "enum": ["deep", "revise", "repair", "choice"] },
           "description": "SC_MODEL_<KIND> overrides, by the strategist's own call kinds."
         },
         "effort": {
           "type": "object",
           "additionalProperties": { "enum": ["none", "low", "medium", "high"] },
-          "propertyNames": { "enum": ["deep", "repair"] },
+          "propertyNames": { "enum": ["deep", "revise", "repair", "choice"] },
           "description": "SC_EFFORT_<KIND> overrides — the API's output_config.effort. Checked here as well as in the container, because the container's check costs a CrashLoopBackOff to read."
         },
         "llm": {

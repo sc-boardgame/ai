@@ -59,8 +59,13 @@ public final class PlanTrial {
     }
 
     public Rehearsal rehearse(RoundPlan plan, SeatInput input, SeatMemory memory) {
+        return rehearse(new PlanExecutor(plan), input, memory);
+    }
+
+    /** Rehearses the rest of a round under way; {@code executor} is used up by it. */
+    public Rehearsal rehearse(PlanExecutor executor, SeatInput input, SeatMemory memory) {
         GameState start = Determinizer.sample(input.view(), catalog, memory, gameSeed ^ input.seq());
-        PlanFollower me = new PlanFollower(seat, catalog, gameSeed, new PlanExecutor(plan));
+        PlanFollower me = new PlanFollower(seat, catalog, gameSeed, executor);
         Rollout.Result r = run(start, memory, me, false, gameSeed);
         List<String> problems = new ArrayList<>();
         List<String> shortfalls = new ArrayList<>();

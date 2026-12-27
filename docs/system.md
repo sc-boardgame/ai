@@ -376,7 +376,7 @@ and answered with the first offered command (four in a row abort); `503` retries
 `Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_STRATEGIST_URL` (none: plans
 written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
-connection, last event age, rejections and who planned the latest round — Claude, or why not; 200 while connected and fresh; `/metrics` on the same
+connection, last event age, rejections and how Claude did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh; `/metrics` on the same
 port — §15). Exit code 2 if any command was rejected.
 
 `Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
@@ -404,12 +404,14 @@ tests); `JsonLinesJournal` writes one JSON object per line:
 No engine type crosses the brain ↔ strategist boundary (architecture §7.5): everything arrives
 rendered. The module depends on Jackson alone.
 
-- **`SituationReport`** — one situation: `gameId`, `seat`, `seq`, `callKind` (`deep` | `repair`),
+- **`SituationReport`** — one situation: `gameId`, `seat`, `seq`, `callKind` (`deep` | `revise` |
+  `repair` | `choice`),
   `priority`, `deadlineMs`, `faction`, `broodWar`, `phase` (text), `board` (the `BoardText`
   rendering), `panels` (one line per player, then what we can build and pay for), `hand` (id, name,
   printed text), `eventCardsHeld`, `beliefs` (text), `candidates` (the plans written by rule, with
   their scores), `profile`, `lastPlan`, `budget`, `delta` (how the last round's plan went, or what
-  is wrong with this one), `universe` (planets with id, name, area count and whether we may place
+  is wrong with this one, or what changed since), `question` (for a `choice`: numbered options and how
+  many may be taken), `universe` (planets with id, name, area count and whether we may place
   there; player ids; round and cycle) and `assumptions`. `key()` is `seat#seq#callKind`, the
   idempotency key of `POST /v1/situations`.
 - **`RoundPlan`** — `goal`, `orders[{type, planet, purpose, moves, buys}]` in the order they should
@@ -417,9 +419,11 @@ rendered. The module depends on Jackson alone.
   `{item, count, area, toPlanet}`; an area of −1 leaves it open. Every shape is closed so the same
   JSON schema, `ai/api/plan-schema.json`, is handed to the model for structured output; a test pins
   its properties and enums to the records.
+- **`Choice`** — the answer to a `choice`: `why` and `picks`, the numbers of the options in the order
+  they are carried out (`ai/api/choice-schema.json`).
 - **`Plan`** — the wire envelope: seat, `basedOnSeq`, call kind, `Assumptions` (seq, round,
   doctrine, a hash of the planets — units and bases per area, not order stacks — and our
-  face-down orders), the `RoundPlan`, `Usage` (model, input, cache-read, cache-creation and output
+  face-down orders), the `RoundPlan` or `Choice`, `Usage` (model, input, cache-read, cache-creation and output
   tokens) and the provider request id. `Assumptions.holdFor(now, revealedByUs)` is the rule the
   plan cache applies: same round, doctrine and planets hash, and every order the plan assumed
   face-down is still ours this round.
@@ -438,15 +442,17 @@ rendered. The module depends on Jackson alone.
 `(gameId, seat, seq, callKind)` from JSON lines that `RecordingStrategist` writes around any other
 adapter. `ClaudeStrategist` sends the prompt through an injectable `ClaudeTransport` with the plan
 schema as `output_config.format`, the model and effort of `ModelPolicy` per call kind
-(`claude-opus-5-6` with adaptive thinking for both: the plan at medium effort, 45 s; the repair at
-low effort, 20 s, on the same model so that it reads the plan's prompt cache; `SC_MODEL_DEEP`
-moves both, `SC_MODEL_REPAIR` and `SC_EFFORT_<KIND>` one, and an unknown effort fails at start), and
+(`claude-opus-5-6` with adaptive thinking at medium effort, up to 60 s, for a choice 45 s; the repair
+at low effort, 30 s; all on one model so that they read one prompt cache. `SC_MODEL_DEEP` moves all,
+`SC_EFFORT_DEEP` all but the repair, `SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>` one, and an unknown
+effort fails at start), and
 a cache breakpoint on the static prefix. Any stop
 reason but `end_turn`, an API or connection error, a malformed plan or one the validator rejects
 all become `NoPlan` with the reason; tokens are metered either way. `SdkTransport` is the real
 transport on `com.anthropic:anthropic-java` 2.34.0 (`AnthropicOkHttpClient.fromEnv()` reads
 `ANTHROPIC_API_KEY`; the SDK's default retries cover 429/5xx). `TokenMeter` sums usage per game,
-seat and model; `BudgetedStrategist` answers `NoPlan` once a game's cap is spent.
+seat and model; `BudgetedStrategist` answers `NoPlan` once a game's cap is spent; a cache read
+counts for a twentieth, as it costs.
 
 **Context (`ai.strategist.context`).** `RulesDigest.extract(rulesMarkdown, broodWar)` is a pure
 function from the engine's `docs/rules.md` — copied into the module's resources by the build
@@ -479,7 +485,7 @@ whose assumptions hold; `markUsed(version, seq)` records which decisions consume
 is the single-flight background planner: `submit(report)` is idempotent on the report's key, a
 newer situation of the same seat and kind cancels the older call, an urgent report cancels the
 seat's background calls, a call whose assumptions a newer situation no longer satisfies is
-cancelled, and per (seat, round) budgets bound the calls (`Limits`: the plan and one repair);
+cancelled, and per (seat, round) budgets bound the calls (`Limits`);
 arriving plans are validated against their report and stored; `await(seat, seq, kind, timeout)` is
 the long-poll; `Stats` feed the metrics.
 
@@ -500,7 +506,7 @@ the long-poll; `Stats` feed the metrics.
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
 
 `Main` reads `SC_STRATEGIST_MODE` (`claude` default | `recorded` | `null`), `ANTHROPIC_API_KEY`,
-`SC_MODEL_DEEP`/`_REPAIR` and the matching `SC_EFFORT_*`, `SC_TOKEN_CAP`
+`SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>`, `SC_TOKEN_CAP`
 (default 400 000; 0 = none),
 `SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
 builds the adapter chain (adapter → `BudgetedStrategist` → optional `RecordingStrategist`), a
@@ -515,7 +521,7 @@ SC_STRATEGIST_MODE=claude ANTHROPIC_API_KEY=... strategist-app/build/install/str
 
 There is one AI. It settles on a `RoundPlan` as soon as a Planning Phase begins, whoever places
 first (`Bot.prepare`, called by `SeatClient`), so several AI seats think at the same time and use the
-time others take to place. Then it plays the round from the plan without waiting again:
+time others take to place:
 
 1. `PlanDrafts` (`ai.tactician.round`) writes plans by rule, one per goal the board offers: found a
    base next door, take an enemy area, hold more of a planet, build up at home or at another base. Each is tried by
@@ -525,16 +531,31 @@ time others take to place. Then it plays the round from the plan without waiting
    nothing, so whatever goes wrong is the plan's own fault: an order that cannot do what it is for,
    a base or transport that cannot be bought, a base left unguarded within the enemy's reach.
 4. A faulty plan goes back once, as a `repair` call whose `delta` lists exactly those faults. If it
-   still does not work, or no answer came within `SC_PLAN_WAIT` seconds (45, everything above
+   still does not work, or no answer came within `SC_PLAN_WAIT` seconds (60, everything above
    included), the best draft is played, and the log and `/healthz` say why.
+
+Then it thinks again at every decision that matters, each within `SC_PLAN_WAIT`:
+
+- **Before every further order it places and every order it executes** (`revise`), the strategist
+  gets the plan for what is left of the round, what changed on the board since he last looked, the
+  order stacks and what would go wrong if the plan were carried on (`Rethink`), and writes the rest
+  of the round anew. `PlanExecutor.revised` matches the new plan to the tokens on the board; it is
+  rehearsed and repaired like the first, and replaces the old one unless it works less well.
+- **Battles, Leadership and Event cards, and the starting position** (`choice`) are put to him as
+  numbered options (`Questions`): the pairings, the support, all cards of a battle at once, the retreat.
+  His picks are played in turn; choices of payment, casualties and reactions stay with the fast layer.
+
+After two calls without an answer only the next round's plan is asked for. Without a strategist
+nothing is asked at all.
 
 `PlanExecutor` (`ai.playbook`) carries the plan out: tokens are placed last order first
 (`PLAN-BG-080`) and carry the plan order they stand for (`plan:<n>`), orders are revealed in the
 plan's sequence as soon as they can do their job, and the moves and purchases are made as written.
-Everything the plan leaves open — battles, cards, payments, purchases it does not name — is
+What neither the plan nor a choice settles — payments, purchases it does not name — is
 `TacticalBot`'s, which is not offered a purchase that would eat what a later order of the plan still
 has to pay for. `misses()` is what could not be done; the next round's report opens with it.
-`PlanSeat.history()` holds each round's plan, where it came from, its faults and the wait.
+`PlanSeat.history()` holds every plan settled on, where it came from, its faults and the wait; every
+decision put to the strategist is reported as a `Thought`.
 
 `PlanSeatFactory` (sim) builds the seat for the arena (`ai`), with an in-process strategist or none.
 `ai.sim.DeskGame <dir> [seed] [opponent]` plays a game whose strategist is whoever writes the answers

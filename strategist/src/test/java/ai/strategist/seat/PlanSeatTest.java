@@ -175,4 +175,67 @@ class PlanSeatTest {
     private static UnitId marine(PlayerId owner, int index) {
         return new UnitId(owner, new UnitDefId("terran_marine"), index);
     }
+
+    /** The position after {@code d}, with nobody else to act in between: enough for the seat's next decision. */
+    private static Games.Position after(Games.Position pos, Decision d) {
+        java.util.Map<PlayerId, SeatMemory> memories = new java.util.HashMap<>(pos.memories());
+        engine.state.GameState state = ((engine.ReduceResult.Reduced) Games.ENGINE.reduce(pos.state(), d.command())).state();
+        memories.put(ME, memories.get(ME).afterDecision(d));
+        while (Games.ENGINE.legalCommands(state, ME).isEmpty()) {
+            PlayerId other = new Games.Position(state, memories, 0).whoMayAct();
+            state = ((engine.ReduceResult.Reduced) Games.ENGINE.reduce(state, Games.ENGINE.legalCommands(state, other).get(0))).state();
+        }
+        return new Games.Position(state, memories, pos.commands() + 1);
+    }
+
+    private static Decision next(PlanSeat seat, Games.Position pos) {
+        return seat.decide(pos.inputFor(ME), pos.memories().get(ME));
+    }
+
+    @Test
+    void thePlanIsThoughtOverBeforeEveryPlacement() {
+        Answers client = new Answers(r -> Optional.of(r.callKind() == CallKind.DEEP ? other(r)
+                : new RoundPlan("thought over", r.lastPlan().orElseThrow().plan().orders(), "")));
+        PlanSeat seat = seat(client);
+        Decision d = first(seat);
+        Games.Position second = after(OPENING, d);
+        next(seat, second);
+        assertEquals(List.of(CallKind.DEEP, CallKind.REVISE), client.asked.stream().map(SituationReport::callKind).toList());
+        SituationReport asked = client.asked.get(1);
+        assertTrue(asked.delta().startsWith("You place your next order now, and 2 more after it."), asked.delta());
+        assertTrue(asked.delta().contains("your " + ((Command.PlaceOrder) d.command()).type()), asked.delta());
+        assertEquals(4, asked.lastPlan().orElseThrow().plan().orders().size(), "the token on the board and the three to come");
+        assertEquals("thought over", seat.history().get(1).plan().goal());
+        next(seat, second);
+        assertEquals(2, client.asked.size(), "once per decision");
+    }
+
+    @Test
+    void aChangeOfMindTakesTheTokensOnTheBoardIntoAccount() {
+        Answers client = new Answers(r -> Optional.of(r.callKind() == CallKind.DEEP ? other(r)
+                : new RoundPlan("without the token on the board", r.lastPlan().orElseThrow().plan().orders().subList(0, 3), "")));
+        PlanSeat seat = seat(client);
+        next(seat, after(OPENING, first(seat)));
+        assertEquals(CallKind.REPAIR, client.asked.get(2).callKind());
+        assertTrue(client.asked.get(2).delta().contains("is on the board already and has to be among the orders"), client.asked.get(2).delta());
+        PlanSeat.Chosen kept = seat.history().get(1);
+        assertEquals("as before", kept.source());
+        assertEquals("the strategist's", kept.plan().goal());
+        assertTrue(kept.why().startsWith("its new plan does not work"), kept.why());
+    }
+
+    @Test
+    void aStrategistWhoFallsSilentIsNotWaitedForAgainThisRound() {
+        Answers client = new Answers(r -> r.callKind() == CallKind.DEEP ? Optional.of(other(r)) : Optional.empty());
+        List<PlanSeat.Thought> thoughts = new ArrayList<>();
+        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, client, "g", Duration.ofSeconds(60), thoughts::add);
+        Games.Position pos = after(OPENING, first(seat));
+        pos = after(pos, next(seat, pos));
+        pos = after(pos, next(seat, pos));
+        assertEquals("the strategist's", seat.history().get(2).plan().goal());
+        assertEquals(List.of(CallKind.DEEP, CallKind.REVISE, CallKind.REVISE), client.asked.stream().map(SituationReport::callKind).toList());
+        next(seat, pos);
+        assertEquals(3, client.asked.size(), "after two silences only the next round's plan is asked for");
+        assertEquals(List.of(true, false, false), thoughts.stream().map(PlanSeat.Thought::answered).toList());
+    }
 }

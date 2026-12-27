@@ -14,6 +14,27 @@ public final class PlanValidator {
     private PlanValidator() {
     }
 
+    /** What is wrong with the body that answers {@code report}: a plan, or a choice between its options. */
+    public static List<String> validate(Plan answer, SituationReport report) {
+        return report.callKind() == CallKind.CHOICE ? validate(answer.choice(), report.question()) : validate(answer.plan(), report);
+    }
+
+    static List<String> validate(Choice choice, SituationReport.Question question) {
+        List<String> problems = new ArrayList<>();
+        if (choice.picks().isEmpty()) {
+            problems.add("picks: none");
+        }
+        if (choice.picks().size() > question.most()) {
+            problems.add("picks: " + choice.picks().size() + ", at most " + question.most() + " may be taken");
+        }
+        for (int pick : choice.picks()) {
+            if (pick < 1 || pick > question.options().size()) {
+                problems.add("picks: there is no option " + pick);
+            }
+        }
+        return problems;
+    }
+
     public static List<String> validate(RoundPlan plan, SituationReport report) {
         List<String> problems = new ArrayList<>();
         SituationReport.Universe u = report.universe();
@@ -28,7 +49,8 @@ public final class PlanValidator {
                 problems.add(where + ": unknown planet");
                 continue;
             }
-            if (!info.get().placeable() && u.planets().stream().anyMatch(SituationReport.PlanetInfo::placeable)) {
+            // Once tokens lie on the board the plan lists them too, wherever they are.
+            if (u.cycle() == 1 && !info.get().placeable() && u.planets().stream().anyMatch(SituationReport.PlanetInfo::placeable)) {
                 problems.add(where + ": no order may be placed there (PLAN-BG-040)");
             }
             boolean defend = o.type() == RoundPlan.OrderKind.DEFEND;

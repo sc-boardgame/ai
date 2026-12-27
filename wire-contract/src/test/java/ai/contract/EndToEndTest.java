@@ -3,6 +3,13 @@ package ai.contract;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.api.CallKind;
+import ai.api.Choice;
+import ai.api.Json;
+import ai.api.Plan;
+import ai.api.RoundPlan;
+import ai.api.SituationReport;
+import ai.api.Usage;
 import ai.app.Pacing;
 import ai.app.SeatClient;
 import ai.brain.board.Board;
@@ -99,9 +106,29 @@ class EndToEndTest {
         return new SeatClient(base, token, bot, journal, Pacing.OFF, Duration.ofMillis(300));
     }
 
-    /** The AI seat is told that a round begins while the other seat still has the first placement. */
+    /** Stays with the plan at hand and takes the first option: what matters here is when he is asked. */
+    private static final class Steady implements StrategistClient {
+        private final List<SituationReport> asked = new CopyOnWriteArrayList<>();
+
+        @Override
+        public Answer ask(SituationReport r, Duration patience) {
+            asked.add(r);
+            RoundPlan plan = !r.candidates().isEmpty() ? Json.read(r.candidates().get(0).command(), RoundPlan.class)
+                    : r.lastPlan().map(Plan::plan).orElse(RoundPlan.empty());
+            return Answer.of(new Plan(r.seat(), r.seq(), r.callKind(), r.assumptions(), plan, new Choice("", List.of(1)), Usage.NONE, ""));
+        }
+
+        private long asked(CallKind kind, String phase) {
+            return asked.stream().filter(r -> r.callKind() == kind && r.phase().startsWith(phase)).count();
+        }
+    }
+
+    /**
+     * The AI seat is told that a round begins while the other seat still has the first placement,
+     * and thinks again at every order it places and every order it executes.
+     */
     @Test
-    void aSeatPlansWhileAnotherPlacesFirst() throws Exception {
+    void aSeatThinksAtEveryOrderAndWhileAnotherPlacesFirst() throws Exception {
         Map<String, String> env = Map.of(
                 GameConfig.PLAYERS, "player1,player2",
                 GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[]}",
@@ -111,8 +138,9 @@ class EndToEndTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
-            Planner p1 = new Planner("player1");
-            Planner p2 = new Planner("player2");
+            Steady s1 = new Steady();
+            Planner p1 = new Planner("player1", s1);
+            Planner p2 = new Planner("player2", StrategistClient.NONE);
             SeatClient c1 = new SeatClient(base, "tokA", p1, new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
             SeatClient c2 = new SeatClient(base, "tokB", p2, new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
             c1.bootstrap();
@@ -122,6 +150,9 @@ class EndToEndTest {
             assertEquals(0, f1.get(300, java.util.concurrent.TimeUnit.SECONDS).rejections());
             assertEquals(0, f2.get(300, java.util.concurrent.TimeUnit.SECONDS).rejections());
             assertTrue(p1.early.get() > 0 && p2.early.get() > 0, "planned early: " + p1.early + " and " + p2.early);
+            assertEquals(p1.placed.get() - s1.asked(CallKind.DEEP, "Planning"), s1.asked(CallKind.REVISE, "Planning"), "at every order placed");
+            assertEquals(p1.revealed.get(), s1.asked(CallKind.REVISE, "Execution"), "at every order executed");
+            assertTrue(s1.asked(CallKind.CHOICE, "Battle") > 0 && s1.asked(CallKind.CHOICE, "Setup") > 0, "in battles and the setup");
             assertEquals(List.of(), p1.lapses);
             assertEquals(List.of(), p2.lapses);
             c1.close();
@@ -148,8 +179,8 @@ class EndToEndTest {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
-            Planner person = new Planner("player1");
-            Planner planner = new Planner("player2");
+            Planner person = new Planner("player1", StrategistClient.NONE);
+            Planner planner = new Planner("player2", StrategistClient.NONE);
             LoggedOpening scripted = LoggedOpening.person(person);
             LoggedOpening setup = LoggedOpening.ai(planner);
             SeatClient c1 = new SeatClient(base, "tokA", scripted, new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
@@ -183,8 +214,11 @@ class EndToEndTest {
         private final List<Command> wasted = new CopyOnWriteArrayList<>();
         private final CompletableFuture<SeatInput> secondRound = new CompletableFuture<>();
 
-        private Planner(String id) {
-            seat = new PlanSeat(new PlayerId(id), CatalogFixtures.m1Stub(), 1, StrategistClient.NONE, id, Duration.ofSeconds(45));
+        private final AtomicInteger placed = new AtomicInteger();
+        private final AtomicInteger revealed = new AtomicInteger();
+
+        private Planner(String id, StrategistClient client) {
+            seat = new PlanSeat(new PlayerId(id), CatalogFixtures.m1Stub(), 1, client, id, Duration.ofSeconds(45));
         }
 
         @Override
@@ -196,6 +230,11 @@ class EndToEndTest {
         public Decision decide(SeatInput input, SeatMemory memory) {
             check(input, memory);
             Decision decision = seat.decide(input, memory);
+            if (decision.command() instanceof Command.PlaceOrder) {
+                placed.incrementAndGet();
+            } else if (decision.command() instanceof Command.RevealOrder) {
+                revealed.incrementAndGet();
+            }
             if (memory.round() == 1 && decision.command() instanceof Command.TakeEventCardOption) {
                 wasted.add(decision.command());
             }

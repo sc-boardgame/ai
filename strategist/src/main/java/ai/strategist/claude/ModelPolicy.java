@@ -5,9 +5,9 @@ import java.time.Duration;
 import java.util.Map;
 
 /**
- * Model, effort, timeout and output size per call kind (docs/architecture.md §5.6.1). The round's
- * plan and its repair run on the same model, so that the repair reads the prompt cache the plan
- * wrote; the repair only has to fix what it is told, so it runs at low effort. Overridable per kind
+ * Model, effort, timeout and output size per call kind (docs/architecture.md §5.6.1). All kinds
+ * run on the round plan's model, so that they read the prompt cache it wrote, and think as hard as
+ * it does; only the repair, which has to fix what it is told, runs at low effort. Overridable per kind
  * from the environment ({@code SC_MODEL_*}, {@code SC_EFFORT_*}).
  */
 public record ModelPolicy(Map<CallKind, Call> calls) {
@@ -25,8 +25,10 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
     public static final String OPUS = "claude-opus-5-6";
 
     public static final ModelPolicy DEFAULT = new ModelPolicy(Map.of(
-            CallKind.DEEP, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(45), 16000),
-            CallKind.REPAIR, new Call(OPUS, Effort.LOW, true, Duration.ofSeconds(20), 8000)));
+            CallKind.DEEP, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(60), 16000),
+            CallKind.REVISE, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(60), 16000),
+            CallKind.REPAIR, new Call(OPUS, Effort.LOW, true, Duration.ofSeconds(30), 8000),
+            CallKind.CHOICE, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(45), 8000)));
 
     public ModelPolicy {
         calls = Map.copyOf(calls);
@@ -60,8 +62,9 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
 
     /**
      * The default policy with {@code SC_MODEL_<KIND>} and {@code SC_EFFORT_<KIND>} applied where
-     * set — {@code SC_MODEL_DEEP=claude-sonnet-5-6 SC_EFFORT_DEEP=low}, for instance. A model chosen
-     * for the plan holds for its repair too, unless the repair names its own.
+     * set — {@code SC_MODEL_DEEP=claude-sonnet-5-6 SC_EFFORT_DEEP=low}, for instance. What is
+     * chosen for the plan holds for the other kinds too, unless they name their own; the repair
+     * keeps its low effort.
      *
      * <p>An effort this enum does not know is a configuration mistake and is raised as one, rather
      * than silently leaving the default: a seat asked to think less and told nothing would keep
@@ -73,13 +76,16 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
         ModelPolicy p = DEFAULT;
         for (CallKind kind : CallKind.values()) {
             String model = env.get("SC_MODEL_" + kind.name());
-            if ((model == null || model.isBlank()) && kind == CallKind.REPAIR) {
+            if (model == null || model.isBlank()) {
                 model = env.get("SC_MODEL_DEEP");
             }
             if (model != null && !model.isBlank()) {
                 p = p.withModel(kind, model.trim());
             }
             String effort = env.get("SC_EFFORT_" + kind.name());
+            if ((effort == null || effort.isBlank()) && kind != CallKind.REPAIR && kind != CallKind.DEEP) {
+                effort = env.get("SC_EFFORT_DEEP");
+            }
             if (effort != null && !effort.isBlank()) {
                 p = p.withEffort(kind, effortNamed(effort.trim(), kind));
             }

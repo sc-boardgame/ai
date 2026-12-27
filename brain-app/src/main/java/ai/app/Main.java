@@ -30,10 +30,10 @@ import java.util.function.Supplier;
  *   <li>{@code SC_SEAT} — the seat to play, e.g. {@code player2}</li>
  *   <li>{@code SC_TOKEN} — that seat's bearer token; or {@code SCBG_SEAT_TOKENS} in the server's
  *       own {@code player1=tokA,player2=tokB} form, from which the seat's entry is taken</li>
- *   <li>{@code SC_STRATEGIST_URL} — the strategist sidecar that plans each round (default: none)</li>
+ *   <li>{@code SC_STRATEGIST_URL} — the strategist sidecar that thinks for the seat (default: none)</li>
  *   <li>{@code SC_PLAN_DESK} — a directory where someone answers the planning requests by hand
  *       instead of a strategist ({@link DeskGame}); for playing against people without an API key</li>
- *   <li>{@code SC_PLAN_WAIT} — seconds planning a round may take, counted from the round's start (default 45)</li>
+ *   <li>{@code SC_PLAN_WAIT} — seconds one decision may take: the round's plan, an order (default 60)</li>
  *   <li>{@code SC_GAME_ID} — the key recordings and metering use (default: the seat)</li>
  *   <li>{@code SC_SEED} — the decision seed (default: derived from the seat)</li>
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
@@ -55,7 +55,7 @@ public final class Main {
         PlayerId seat = new PlayerId(require(env, "SC_SEAT"));
         String token = tokenFor(env, seat);
         long seed = env.containsKey("SC_SEED") ? Long.parseLong(env.get("SC_SEED")) : seat.leader().hashCode();
-        AtomicReference<PlanSeat.Chosen> planned = new AtomicReference<>();
+        AtomicReference<Thinking> planned = new AtomicReference<>();
         Bot bot = bot(seat, seed, env, planned);
         Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
@@ -82,17 +82,17 @@ public final class Main {
      * The strategist is asked over HTTP; a seat without one (no {@code SC_STRATEGIST_URL}) plays
      * every round from the best plan written by rule.
      */
-    static Bot bot(PlayerId seat, long seed, Map<String, String> env, AtomicReference<PlanSeat.Chosen> planned) {
+    static Bot bot(PlayerId seat, long seed, Map<String, String> env, AtomicReference<Thinking> planned) {
         String url = env.get("SC_STRATEGIST_URL");
         StrategistClient strategist = env.containsKey("SC_PLAN_DESK") ? DeskGame.strategist(Path.of(env.get("SC_PLAN_DESK")), CatalogFixtures.m1Stub())
                 : url == null || url.isBlank() ? StrategistClient.NONE : new HttpStrategistClient(URI.create(url));
         String patience = env.get("SC_PLAN_WAIT");
         return new PlanSeat(seat, CatalogFixtures.m1Stub(), seed, strategist, env.getOrDefault("SC_GAME_ID", seat.leader()),
-                Duration.ofSeconds(patience == null || patience.isBlank() ? 45L : Long.parseLong(patience.trim())),
-                c -> {
-                    planned.set(c);
-                    System.out.printf(Locale.ROOT, "round %d: %s%s, settled in %.1f s: %s%n", c.round(), c.source(),
-                            c.why().isEmpty() ? "" : " (" + c.why() + ")", c.waited().toMillis() / 1000.0, c.plan().goal());
+                Duration.ofSeconds(patience == null || patience.isBlank() ? 60L : Long.parseLong(patience.trim())),
+                t -> {
+                    planned.updateAndGet(before -> Thinking.after(before, t));
+                    System.out.printf(Locale.ROOT, "round %d, %s: %s%s%.1f s: %s%n", t.round(), t.about(), t.answered() ? "Claude" : "no answer",
+                            t.why().isEmpty() ? ", " : " (" + t.why() + "), ", t.waited().toMillis() / 1000.0, t.result());
                 });
     }
 
@@ -124,14 +124,27 @@ public final class Main {
         return value;
     }
 
-    /** Who planned the latest round, for whoever wants to show it: null before the first one. */
-    static String planner(PlanSeat.Chosen c) {
-        return c == null ? "null" : "{\"round\":" + c.round() + ",\"claude\":" + c.byStrategist() + ",\"why\":" + Json.write(c.why())
-                + ",\"seconds\":" + c.waited().toSeconds() + "}";
+    /**
+     * How the strategist did in the round so far: whether its last answer came, else why not; the
+     * longest it took; how often it answered.
+     */
+    record Thinking(int round, boolean claude, String why, Duration longest, int thoughts) {
+
+        static Thinking after(Thinking before, PlanSeat.Thought t) {
+            boolean same = before != null && before.round() == t.round();
+            Duration longest = same && before.longest().compareTo(t.waited()) > 0 ? before.longest() : t.waited();
+            return new Thinking(t.round(), t.answered(), t.answered() ? "" : t.why(), longest, (same ? before.thoughts() : 0) + (t.answered() ? 1 : 0));
+        }
+    }
+
+    /** For whoever wants to show it: null before the first decision. */
+    static String planner(Thinking t) {
+        return t == null ? "null" : "{\"round\":" + t.round() + ",\"claude\":" + t.claude() + ",\"why\":" + Json.write(t.why())
+                + ",\"seconds\":" + t.longest().toSeconds() + ",\"thoughts\":" + t.thoughts() + "}";
     }
 
     /** {@code GET /healthz}: 200 while the event stream is connected and fresh, 503 otherwise. */
-    static HttpServer health(int port, SeatClient client, Supplier<PlanSeat.Chosen> planned) throws IOException {
+    static HttpServer health(int port, SeatClient client, Supplier<Thinking> planned) throws IOException {
         if (port <= 0) {
             return null;
         }

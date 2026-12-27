@@ -41,9 +41,10 @@ submits one of the offered commands. Inside, decisions are routed by class. Mech
 skirmishes, playing Combat cards, buying things — go to a *tactician* that samples the hidden
 information (hands, decks, face-down orders) and evaluates candidate macro-actions by running the
 real `rulesEngine` in-process. What the round is for is planned
-once, before its first order: an LLM *strategist* writes the round's four orders with their moves and
+before its first order: an LLM *strategist* writes the round's four orders with their moves and
 purchases, the plan is played through in the engine and sent back once if an order would not do its
-job, and then the fast layers carry it out exactly, without waiting again. With no model, or no
+job, and the fast layers carry it out exactly. The strategist thinks it over before every further
+order and decides battles and other big choices himself. With no model, or no
 answer in time, the seat plays the best plan written by rule. Those rules think in named *plays* from a
 playbook — multi-order procedures such as "Build below Mobilize to found a base" with their
 preconditions, stack constraints and execution scripts — which the reflex planner, the tactician and

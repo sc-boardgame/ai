@@ -13,7 +13,8 @@ import java.nio.charset.StandardCharsets;
  */
 public final class PlanSchema {
 
-    private static final String TEXT = load();
+    private static final String TEXT = load("plan-schema.json");
+    private static final String CHOICE = load("choice-schema.json");
     private static final JsonNode NODE = Json.read(TEXT, JsonNode.class);
 
     private PlanSchema() {
@@ -24,15 +25,20 @@ public final class PlanSchema {
         return TEXT;
     }
 
+    /** The schema of the answer to a call of this kind. */
+    public static String text(CallKind kind) {
+        return kind == CallKind.CHOICE ? CHOICE : TEXT;
+    }
+
     /** The schema as a JSON tree. */
     public static JsonNode node() {
         return NODE;
     }
 
-    private static String load() {
-        try (InputStream in = PlanSchema.class.getResourceAsStream("/ai/api/plan-schema.json")) {
+    private static String load(String name) {
+        try (InputStream in = PlanSchema.class.getResourceAsStream("/ai/api/" + name)) {
             if (in == null) {
-                throw new IllegalStateException("plan-schema.json missing from the classpath");
+                throw new IllegalStateException(name + " missing from the classpath");
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

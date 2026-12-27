@@ -1,5 +1,6 @@
 package ai.strategist.context;
 
+import ai.api.CallKind;
 import ai.api.Json;
 import ai.api.Plan;
 import ai.api.SituationReport;
@@ -35,8 +36,10 @@ public final class ContextBuilder {
         }
         if (r.lastPlan().isPresent()) {
             Plan last = r.lastPlan().get();
-            out.append("\n## Your last plan (").append(last.callKind().wire()).append(", round ").append(last.assumptions().round())
-                    .append(")\n").append(Json.write(last.plan())).append('\n');
+            // Of the round before only its end is left, which would read as if it had been the whole plan.
+            out.append(last.assumptions().round() == r.universe().round()
+                    ? "\n## Your plan for this round, what is still open of it\n" + Json.write(last.plan())
+                    : "\n## Your goal in round " + last.assumptions().round() + "\n" + last.plan().goal()).append('\n');
             if (!last.plan().notes().isEmpty()) {
                 out.append("Your notes then: ").append(last.plan().notes()).append('\n');
             }
@@ -65,6 +68,9 @@ public final class ContextBuilder {
             }
         }
         out.append("\n## Beliefs\n").append(r.beliefs());
+        if (r.callKind() == CallKind.CHOICE) {
+            return out.append(question(r.question())).toString();
+        }
         out.append("\n## Legal options\n");
         out.append("Planets where you may place an order (PLAN-BG-040): ");
         boolean any = false;
@@ -94,5 +100,14 @@ public final class ContextBuilder {
         }
         out.append("\nAnswer with the plan JSON.\n");
         return out.toString();
+    }
+
+    private static String question(SituationReport.Question q) {
+        StringBuilder out = new StringBuilder("\n## What you decide now\n").append(q.text()).append("\n\nOptions:\n");
+        for (int i = 0; i < q.options().size(); i++) {
+            out.append(i + 1).append(". ").append(q.options().get(i)).append('\n');
+        }
+        return out.append("\nThis is not a plan. Answer with one JSON object {\"why\": \"...\", \"picks\": [numbers]}: the numbers of the options you take, ")
+                .append(q.most() == 1 ? "exactly one" : "at most " + q.most() + ", in the order to carry them out").append(".\n").toString();
     }
 }

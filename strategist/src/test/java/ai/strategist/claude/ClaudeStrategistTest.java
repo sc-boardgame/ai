@@ -78,7 +78,7 @@ class ClaudeStrategistTest {
         assertEquals(ModelPolicy.OPUS, deep.model());
         assertEquals(ModelPolicy.Effort.MEDIUM, deep.effort());
         assertTrue(deep.adaptiveThinking());
-        assertEquals(Duration.ofSeconds(45), deep.timeout());
+        assertEquals(Duration.ofSeconds(60), deep.timeout());
         assertEquals("STATIC PREFIX", deep.systemPrefix());
         assertEquals("slow\n\nvolatile", deep.userText());
         assertEquals(PlanSchema.text(), deep.schemaJson());
@@ -86,7 +86,7 @@ class ClaudeStrategistTest {
         assertEquals(deep.model(), repair.model(), "the repair reads the prompt cache the plan wrote");
         assertEquals(deep.systemPrefix(), repair.systemPrefix());
         assertEquals(ModelPolicy.Effort.LOW, repair.effort());
-        assertEquals(Duration.ofSeconds(20), repair.timeout());
+        assertEquals(Duration.ofSeconds(30), repair.timeout());
     }
 
     @Test

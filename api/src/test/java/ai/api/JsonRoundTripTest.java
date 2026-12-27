@@ -28,7 +28,7 @@ class JsonRoundTripTest {
         SituationReport report = new SituationReport(base.gameId(), base.seat(), base.seq(), CallKind.REPAIR, Priority.URGENT,
                 8000, base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), Optional.of(Fixtures.wirePlan()),
-                base.budget(), "player2 placed on tarsonis", base.universe(), base.assumptions());
+                base.budget(), "player2 placed on tarsonis", new SituationReport.Question("Which?", List.of("a", "b"), 1), base.universe(), base.assumptions());
         assertEquals(report, Json.read(Json.write(report), SituationReport.class));
     }
 
@@ -38,6 +38,14 @@ class JsonRoundTripTest {
         assertEquals(plan, Json.read(Json.write(plan), Plan.class));
         RoundPlan body = Fixtures.plan();
         assertEquals(body, Json.read(Json.write(body), RoundPlan.class));
+    }
+
+    @Test
+    void choiceRoundTrips() {
+        Plan base = Fixtures.wirePlan();
+        Plan plan = new Plan(base.seat(), base.basedOnSeq(), CallKind.CHOICE, base.assumptions(), RoundPlan.empty(),
+                new Choice("the marine can hit it", List.of(2, 1)), base.usage(), base.providerRequestId());
+        assertEquals(plan, Json.read(Json.write(plan), Plan.class));
     }
 
     @Test

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Choice",
+  "description": "The options taken for one decision, by number.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["why", "picks"],
+  "properties": {
+    "why": { "type": "string", "description": "One or two sentences: why these." },
+    "picks": { "type": "array", "items": { "type": "integer" }, "description": "The numbers of the options taken, in the order to carry them out." }
+  }
+}

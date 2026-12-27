@@ -34,6 +34,26 @@ class PlanValidatorTest {
         assertTrue(problems.get(0).contains("PLAN-BG-040"), problems.toString());
     }
 
+    /** The planet of a token of ours may have become one where no more may be placed. */
+    @Test
+    void ordersOnTheBoardMayLieAnywhere() {
+        SituationReport.Universe u = REPORT.universe();
+        SituationReport later = new SituationReport(REPORT.gameId(), REPORT.seat(), REPORT.seq(), CallKind.REVISE, REPORT.priority(),
+                REPORT.deadlineMs(), REPORT.faction(), REPORT.broodWar(), REPORT.phase(), REPORT.board(), REPORT.panels(), REPORT.hand(),
+                REPORT.eventCardsHeld(), REPORT.beliefs(), REPORT.candidates(), REPORT.profile(), REPORT.lastPlan(), REPORT.budget(),
+                REPORT.delta(), REPORT.question(), new SituationReport.Universe(u.planets(), u.players(), u.round(), 2), REPORT.assumptions());
+        assertEquals(List.of(), PlanValidator.validate(only(build("pridewater")), later));
+    }
+
+    @Test
+    void picksAreNumbersOfOptions() {
+        SituationReport.Question q = new SituationReport.Question("", List.of("a", "b", "c"), 2);
+        assertEquals(List.of(), PlanValidator.validate(new Choice("", List.of(3, 3)), q));
+        assertEquals(List.of("picks: none"), PlanValidator.validate(new Choice("", List.of()), q));
+        assertEquals(List.of("picks: 3, at most 2 may be taken", "picks: there is no option 0", "picks: there is no option 4"),
+                PlanValidator.validate(new Choice("", List.of(0, 1, 4)), q));
+    }
+
     @Test
     void aMobilizeMustSayWhatMovesWhere() {
         assertEquals(List.of(), PlanValidator.validate(only(mobilize()), REPORT), "no moves: a reserve");

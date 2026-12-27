@@ -28,7 +28,7 @@ public final class Reports {
                 "threats: tarsonis 0; chau-sara 3",
                 List.of(new SituationReport.Candidate("BUILD tarsonis", 12.5, "economy")),
                 new SituationReport.ProfileSummary("CP_RACE", "BALANCED", "Kerrigan: ruthless"),
-                Optional.empty(), new SituationReport.Budget(400_000, 0), "",
+                Optional.empty(), new SituationReport.Budget(400_000, 0), "", SituationReport.Question.NONE,
                 new SituationReport.Universe(
                         List.of(new SituationReport.PlanetInfo("tarsonis", "Tarsonis", 3, true),
                                 new SituationReport.PlanetInfo("chau-sara", "Chau Sara", 2, true)),

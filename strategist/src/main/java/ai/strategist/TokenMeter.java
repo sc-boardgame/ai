@@ -53,7 +53,7 @@ public final class TokenMeter {
 
     /** Whether the game has spent its cap; never true without a cap. */
     public boolean exhausted(String gameId) {
-        return capPerGame > 0 && game(gameId).total() >= capPerGame;
+        return capPerGame > 0 && game(gameId).counted() >= capPerGame;
     }
 
     /** Everything metered, summed. */

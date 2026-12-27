@@ -13,6 +13,7 @@ import ai.brain.profile.PolicyProfile;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
+import engine.catalog.UnitIconSet;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
 import engine.catalog.EventCardDef;
@@ -69,11 +70,12 @@ public final class ReportBuilder {
             Optional<Plan> lastPlan,
             SituationReport.Budget budget,
             String delta,
-            List<SituationReport.Candidate> candidates) {
+            List<SituationReport.Candidate> candidates,
+            SituationReport.Question question) {
 
         public static Extras background(String gameId, CallKind kind) {
             return new Extras(gameId, kind, Priority.BACKGROUND, 45_000, Optional.empty(),
-                    new SituationReport.Budget(0, 0), "", List.of());
+                    new SituationReport.Budget(0, 0), "", List.of(), SituationReport.Question.NONE);
         }
     }
 
@@ -103,7 +105,7 @@ public final class ReportBuilder {
                 hand(mine), eventCardsHeld(b), beliefs(b, memory), extras.candidates(),
                 new SituationReport.ProfileSummary(profile.doctrine().name(), profile.temperament().name(),
                         KnowledgeBase.persona(mine.faction())),
-                extras.lastPlan(), extras.budget(), extras.delta(), universe, assumptions);
+                extras.lastPlan(), extras.budget(), extras.delta(), extras.question(), universe, assumptions);
     }
 
     /** Our own face-down orders as the plan's assumptions list them. */
@@ -244,14 +246,23 @@ public final class ReportBuilder {
         for (CardId id : mine.hand().stream().sorted(Comparator.comparingInt(CardId::index)).toList()) {
             CardDef def = catalog.cards().get(id);
             String text = switch (def) {
-                case CardDef.CombatCard.Standard s -> s.majorAttack() + "/" + s.majorHealth() + " (minor " + s.minorAttack() + "/"
-                        + s.minorHealth() + ") " + s.cardText();
-                case CardDef.CombatCard.Reinforcement r -> "reinforcement " + r.cardText();
+                case CardDef.CombatCard.Standard s -> s.majorAttack() + "/" + s.majorHealth() + " with " + icons(s.matchingUnits())
+                        + ", else " + s.minorAttack() + "/" + s.minorHealth() + ". " + s.cardText();
+                case CardDef.CombatCard.Reinforcement r -> "reinforcement for " + icons(r.matchingUnits()) + ". " + r.cardText();
                 case CardDef.TechnologyCard t -> "technology " + t.cardText();
             };
             out.add(new SituationReport.CardText("c" + id.index(), def.printedName(), text.replaceAll("\\s+", " ").trim()));
         }
         return out;
+    }
+
+    private static String icons(UnitIconSet icons) {
+        return switch (icons) {
+            case UnitIconSet.Specific s -> String.join(", ", s.units().stream().map(u -> u.key()).sorted().toList());
+            case UnitIconSet.Any a -> "any unit";
+            case UnitIconSet.OfType t -> "any " + t.type().name().toLowerCase(java.util.Locale.ROOT) + " unit";
+            case UnitIconSet.Hero h -> "the hero " + h.card();
+        };
     }
 
     List<String> eventCardsHeld(Board b) {

@@ -50,7 +50,7 @@ class ContextBuilderTest {
         SituationReport report = builder.build(in, memory, PolicyProfile.DEFAULT,
                 new ReportBuilder.Extras("game-11", CallKind.DEEP, Priority.BACKGROUND, 45_000, Optional.empty(),
                         new SituationReport.Budget(400_000, 1234), "",
-                        List.of(new SituationReport.Candidate("BUILD on home", 12.0, "economy"))));
+                        List.of(new SituationReport.Candidate("BUILD on home", 12.0, "economy")), SituationReport.Question.NONE));
 
         assertEquals(actor.leader(), report.seat());
         assertEquals(pos.commands(), report.seq());
@@ -100,9 +100,9 @@ class ContextBuilderTest {
                 8000, base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(),
                 Optional.of(Reports.plan(base, Reports.roundPlan())),
-                base.budget(), "player2 placed a token on tarsonis", base.universe(), base.assumptions());
+                base.budget(), "player2 placed a token on tarsonis", base.question(), base.universe(), base.assumptions());
         String slow = ContextBuilder.slowTier(report);
-        assertTrue(slow.contains("## Your last plan (deep, round 2)"));
+        assertTrue(slow.contains("## Your plan for this round"));
         assertTrue(slow.contains("Expand over the transport."));
         String vol = ContextBuilder.volatileTier(report);
         assertTrue(vol.contains("Call: repair (urgent)"));

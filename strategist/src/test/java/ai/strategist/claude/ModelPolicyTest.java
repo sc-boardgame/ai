@@ -46,6 +46,15 @@ class ModelPolicyTest {
     }
 
     @Test
+    void whatIsChosenForThePlanHoldsForEveryThought() {
+        ModelPolicy p = ModelPolicy.fromEnv(Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6", "SC_EFFORT_DEEP", "high"));
+        for (CallKind kind : CallKind.values()) {
+            assertEquals("claude-sonnet-5-6", p.forKind(kind).model());
+            assertEquals(kind == CallKind.REPAIR ? ModelPolicy.Effort.LOW : ModelPolicy.Effort.HIGH, p.forKind(kind).effort());
+        }
+    }
+
+    @Test
     void effortIsCaseInsensitiveAndTrimmed() {
         // The chart writes whatever the manager stored; a stray space or a capital must not be the
         // difference between a seat that starts and one that does not.

@@ -24,6 +24,7 @@ final class Fixtures {
                 Optional.empty(),
                 new SituationReport.Budget(400_000, 12_000),
                 "",
+                SituationReport.Question.NONE,
                 new SituationReport.Universe(
                         List.of(new SituationReport.PlanetInfo("tarsonis", "Tarsonis", 3, true),
                                 new SituationReport.PlanetInfo("chau-sara", "Chau Sara", 2, true),

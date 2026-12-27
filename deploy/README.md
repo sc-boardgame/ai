@@ -100,8 +100,8 @@ tag; the newest published by default) and, for a seat planned by Claude, enters 
 key** — there is no other — plus the **model** and the **effort** for the
 round plan, and a **token budget** for the whole game. Everything else is a chart default.
 
-Model and effort reach the container as `SC_MODEL_DEEP` and `SC_EFFORT_DEEP`, and drive the round's
-plan; its repair uses the same model. Left alone, neither is sent, so the seat follows the defaults
+Model and effort reach the container as `SC_MODEL_DEEP` and `SC_EFFORT_DEEP`, and drive all
+its thinking. Left alone, neither is sent, so the seat follows the defaults
 as they move. The budget is `SC_TOKEN_CAP`: once spent, the seat plays the plans written by rule for
 the rest of the game rather than stopping it.
 

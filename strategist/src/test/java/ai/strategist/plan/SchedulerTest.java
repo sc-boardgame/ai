@@ -109,7 +109,7 @@ class SchedulerTest {
         SituationReport boardChanged = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
                 base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(),
-                base.budget(), base.delta(), base.universe(), new Assumptions(11, 2, "CP_RACE", "h2", List.of()));
+                base.budget(), base.delta(), base.question(), base.universe(), new Assumptions(11, 2, "CP_RACE", "h2", List.of()));
         scheduler.submit(boardChanged);
         assertTrue(deep.future().isCancelled());
         assertEquals(Optional.of("cancelled: invalidated"), scheduler.outcomeOf(deep.report().key()));
@@ -117,6 +117,7 @@ class SchedulerTest {
 
     @Test
     void roundBudgetsBoundTheCallsPerRound() {
+        Scheduler scheduler = new Scheduler(strategist, PlanRequest::of, clock, new Scheduler.Limits(1, 1, 2));
         assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(report(10, CallKind.DEEP, Priority.BACKGROUND)));
         strategist.answerLast();
         Scheduler.Outcome second = scheduler.submit(report(11, CallKind.DEEP, Priority.BACKGROUND));
@@ -134,7 +135,7 @@ class SchedulerTest {
         SituationReport nextRound = new SituationReport(base.gameId(), base.seat(), base.seq(), base.callKind(), base.priority(),
                 base.deadlineMs(), base.faction(), base.broodWar(), base.phase(), base.board(), base.panels(), base.hand(),
                 base.eventCardsHeld(), base.beliefs(), base.candidates(), base.profile(), base.lastPlan(),
-                base.budget(), base.delta(), base.universe(), new Assumptions(20, 3, "CP_RACE", "h", List.of()));
+                base.budget(), base.delta(), base.question(), base.universe(), new Assumptions(20, 3, "CP_RACE", "h", List.of()));
         assertInstanceOf(Scheduler.Outcome.Accepted.class, scheduler.submit(nextRound));
         assertEquals(3, scheduler.stats().rejected());
         assertEquals(4, scheduler.cache("player1").size());

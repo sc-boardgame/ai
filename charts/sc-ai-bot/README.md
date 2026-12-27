@@ -58,8 +58,9 @@ Set it to `0` for a deployment that would rather fail fast than wait.
 
 ### The strategist follows the key
 
-There is one AI. With a provider key its strategist sidecar plans each round; without one, or
-whenever a plan does not arrive in time, the seat plays from the plans written by rule.
+There is one AI. With a provider key its strategist sidecar plans each round and
+thinks again at every order, battle and big choice; without one, or
+whenever an answer does not arrive in time, the seat plays from the plans written by rule.
 `seat.tier` and `seat.profile` are accepted and ignored, because older managers still send them.
 
 ### The provider key is never a value
@@ -72,9 +73,10 @@ credential anywhere in the system.
 
 ### `models` and `effort`
 
-The strategist makes one call a round, `deep`, and at most one more, `repair`, when the plan does not
-work in the rehearsal. A kind that is not named keeps the strategist's default; the repair uses the
-plan's model unless it is named itself.
+The strategist is asked for the round's plan (`deep`), for the rest of it before every further order
+(`revise`), for a correction when a plan does not work in the rehearsal (`repair`), and for battles
+and other big choices (`choice`). `deep` sets the model of all four and the effort of all but
+`repair`, unless they are named themselves.
 
 ### Why the seat token is one packed key
 

@@ -75,8 +75,8 @@ public final class DeskGame {
                 if (!request.systemPrefix().equals(lastSystem)) {
                     lastSystem = request.systemPrefix();
                     Files.writeString(desk.resolve(call + ".system.txt"), lastSystem);
-                    Files.writeString(desk.resolve("schema.json"), request.schemaJson());
                 }
+                Files.writeString(desk.resolve("schema.json"), request.schemaJson());
                 Files.writeString(desk.resolve(call + ".user.txt"), request.userText());
                 Path answer = desk.resolve(call + ".answer.json");
                 while (!Files.exists(answer)) {

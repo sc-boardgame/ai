@@ -30,9 +30,9 @@ import java.util.function.Function;
  */
 public final class Scheduler implements AutoCloseable {
 
-    /** Per (seat, round) call limits; urgent calls — the round's plan and its one repair — have their own allowance. */
+    /** Per (seat, round) call limits; urgent calls — everything a turn waits for — have their own allowance, far above what a round needs. */
     public record Limits(int backgroundDeepPerRound, int backgroundRepairPerRound, int urgentPerRound) {
-        public static final Limits DEFAULT = new Limits(1, 1, 2);
+        public static final Limits DEFAULT = new Limits(1, 1, 60);
     }
 
     /** The answer to {@link #submit}. */
@@ -155,7 +155,7 @@ public final class Scheduler implements AutoCloseable {
         }
         return switch (report.callKind()) {
             case DEEP -> "deep";
-            case REPAIR -> "repair";
+            case REPAIR, REVISE, CHOICE -> "repair";
         };
     }
 
@@ -183,7 +183,7 @@ public final class Scheduler implements AutoCloseable {
                 noPlanReasons.merge("error", 1L, Long::sum);
                 answered.put(key, "error: " + error.getClass().getSimpleName());
             } else if (response instanceof PlanResponse.Planned p) {
-                List<String> problems = PlanValidator.validate(p.plan().plan(), call.report);
+                List<String> problems = PlanValidator.validate(p.plan(), call.report);
                 if (problems.isEmpty()) {
                     planned++;
                     cache(call.report.seat()).store(p.plan());

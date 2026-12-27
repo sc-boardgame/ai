@@ -5,10 +5,12 @@ import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
  * Which strategist call a situation asks for (docs/architecture.md §5.10, §7.5): the {@code deep}
- * round plan, or the {@code repair} of one that did not work in the rehearsal. Wire form is lower case.
+ * plan as a round begins, its {@code revise} before each later order is placed or revealed, the
+ * {@code repair} of either when it did not work in the rehearsal, or a {@code choice} between
+ * numbered options. Wire form is lower case.
  */
 public enum CallKind {
-    DEEP, REPAIR;
+    DEEP, REVISE, REPAIR, CHOICE;
 
     @JsonValue
     public String wire() {

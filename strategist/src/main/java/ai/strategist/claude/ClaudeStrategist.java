@@ -1,5 +1,7 @@
 package ai.strategist.claude;
 
+import ai.api.CallKind;
+import ai.api.Choice;
 import ai.api.Json;
 import ai.api.Plan;
 import ai.api.PlanSchema;
@@ -56,7 +58,7 @@ public final class ClaudeStrategist implements Strategist, AutoCloseable {
         SituationReport report = request.report();
         ModelPolicy.Call call = policy.forKind(report.callKind());
         ClaudeRequest wire = new ClaudeRequest(call.model(), call.effort(), call.adaptiveThinking(),
-                request.prompt().staticPrefix(), request.prompt().userText(), PlanSchema.text(), call.maxTokens(),
+                request.prompt().staticPrefix(), request.prompt().userText(), PlanSchema.text(report.callKind()), call.maxTokens(),
                 call.timeout());
         ClaudeResult result;
         try {
@@ -76,18 +78,20 @@ public final class ClaudeStrategist implements Strategist, AutoCloseable {
         if (!result.complete()) {
             return new PlanResponse.NoPlan("stopped: " + result.stopReason(), usage);
         }
-        RoundPlan body;
+        Plan plan;
         try {
-            body = Json.read(result.text(), RoundPlan.class);
+            boolean choice = report.callKind() == CallKind.CHOICE;
+            plan = new Plan(report.seat(), report.seq(), report.callKind(), report.assumptions(),
+                    choice ? RoundPlan.empty() : Json.read(result.text(), RoundPlan.class),
+                    choice ? Json.read(result.text(), Choice.class) : Choice.NONE, usage, result.requestId());
         } catch (IllegalArgumentException e) {
             return new PlanResponse.NoPlan("malformed plan: " + e.getMessage(), usage);
         }
-        List<String> problems = PlanValidator.validate(body, report);
+        List<String> problems = PlanValidator.validate(plan, report);
         if (!problems.isEmpty()) {
             return new PlanResponse.NoPlan("invalid plan: " + String.join("; ", problems), usage);
         }
-        return new PlanResponse.Planned(new Plan(report.seat(), report.seq(), report.callKind(), report.assumptions(), body,
-                usage, result.requestId()));
+        return new PlanResponse.Planned(plan);
     }
 
     @Override

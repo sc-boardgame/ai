@@ -8,6 +8,7 @@ import ai.brain.reflex.Situation;
 import ai.brain.seat.Decision;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatInput;
+import ai.brain.seat.SeatMemory;
 import engine.catalog.AreaRestriction;
 import engine.catalog.BuildingDef;
 import engine.catalog.Cost;
@@ -42,20 +43,28 @@ import java.util.Set;
  * so the plan's purpose is known again when the token is revealed. What could not be done is
  * recorded in {@link #misses()} with the reason — a dry run reads it as the plan's faults.
  *
- * <p>One instance plays one round for one seat.
+ * <p>One instance plays one round for one seat, or the rest of it: {@link #revised} hands a round
+ * under way to a new plan, tokens already on the board included.
  */
 public final class PlanExecutor {
 
-    private static final String TAG = "plan:";
+    private static final String PLAN_PREFIX = "plan:";
     public static final String NAME = "plan";
 
     private final RoundPlan plan;
+    /** Which plan order each token stands for that lay on the board when this plan took over, by where it lies. */
+    private final Map<Token, Integer> taken;
+    /** What the tokens this plan places are tagged with, up to the order's number. */
+    private final String orderPrefix;
     /** Purchases made so far per plan order and buy index: workers leave no trace in the frame. */
     private final Map<String, Integer> bought = new HashMap<>();
     /** Named purchases of the Builds executed so far, with why each may fail as the Build began: the engine skips a step that offers nothing. */
     private final Map<String, String> wanted = new java.util.LinkedHashMap<>();
     private final Set<Integer> revealed = new HashSet<>();
     private int defending = -1;
+    /** One of our tokens: the {@code depth}-th of ours on the planet, counted from the bottom. */
+    private record Token(PlanetId planet, int depth) {
+    }
     /** An area of a planet. */
     private record Spot(PlanetId planet, int area) {
     }
@@ -77,7 +86,109 @@ public final class PlanExecutor {
     }
 
     public PlanExecutor(RoundPlan plan) {
+        this(plan, Map.of(), PLAN_PREFIX);
+    }
+
+    private PlanExecutor(RoundPlan plan, Map<Token, Integer> taken, String orderPrefix) {
         this.plan = plan;
+        this.taken = taken;
+        this.orderPrefix = orderPrefix;
+    }
+
+    /**
+     * Whoever plays the rest of the round from {@code next}, which lists every order still open:
+     * the tokens on the board, matched to its orders from the bottom of each stack up, and up to
+     * {@code toPlace} more. Where the two do not fit together is among its {@link #misses()}.
+     */
+    public PlanExecutor revised(RoundPlan next, SeatMemory memory, int toPlace) {
+        Map<Token, Integer> matched = new HashMap<>();
+        Map<PlanetId, List<Integer>> stacks = new HashMap<>();
+        List<String> faults = new ArrayList<>();
+        // A Star token stands for an order of any type, so it takes what the others leave.
+        for (boolean star : new boolean[] {false, true}) {
+            for (PlanetId planet : memory.ownOrders().stream().map(PlacedOrder::planet).distinct().toList()) {
+                List<PlacedOrder> stack = memory.ownOrdersOn(planet);
+                for (int depth = 0; depth < stack.size(); depth++) {
+                    OrderType type = stack.get(depth).type();
+                    if ((type == OrderType.STAR) != star) {
+                        continue;
+                    }
+                    int found = -1;
+                    for (int i = 0; i < next.orders().size(); i++) {
+                        RoundPlan.Order o = next.orders().get(i);
+                        if (o.planet().equals(planet.name()) && o.type() != RoundPlan.OrderKind.DEFEND
+                                && (star || o.type().name().equals(type.name())) && !matched.containsValue(i)) {
+                            found = i;
+                        }
+                    }
+                    if (found < 0) {
+                        faults.add("your " + type + " token on " + planet.name() + " is on the board already and has to be among the orders");
+                    } else {
+                        matched.put(new Token(planet, depth), found);
+                        stacks.computeIfAbsent(planet, x -> new ArrayList<>()).add(found);
+                    }
+                }
+            }
+        }
+        List<Integer> fresh = new ArrayList<>();
+        for (int i = 0; i < next.orders().size(); i++) {
+            if (!matched.containsValue(i)) {
+                fresh.add(i);
+            }
+        }
+        if (fresh.size() > toPlace) {
+            faults.add("you listed " + fresh.size() + " orders that are not on the board, and " + toPlace + " more may be placed");
+        }
+        matched.forEach((token, i) -> matched.forEach((below, later) -> {
+            if (token.planet().equals(below.planet()) && token.depth() == below.depth() + 1 && i > later) {
+                faults.add("on " + token.planet().name() + " your " + next.orders().get(i).type() + " lies on top of your "
+                        + next.orders().get(later).type() + ", so it is executed first: list them in that order");
+            }
+        }));
+        for (int i : fresh) {
+            RoundPlan.Order o = next.orders().get(i);
+            if (o.type() != RoundPlan.OrderKind.DEFEND
+                    && stacks.getOrDefault(new PlanetId(o.planet()), List.of()).stream().anyMatch(on -> on < i)) {
+                faults.add("a token placed on " + o.planet() + " now lies on top of yours there, so order " + (i + 1) + " (" + o.type()
+                        + ") is executed before them: list it first");
+            }
+        }
+        PlanExecutor out = new PlanExecutor(next, Map.copyOf(matched), PLAN_PREFIX + (memory.ownOrders().size() + 1) + ".");
+        out.held = held;
+        faults.forEach(f -> out.misses.add(new Miss(f, true)));
+        return out;
+    }
+
+    /**
+     * What is left of the round as a plan of its own: the orders of the tokens on the board, those
+     * the fast layer placed included, and while still {@code planning} those not placed yet.
+     */
+    public RoundPlan open(SeatMemory memory, boolean planning) {
+        java.util.TreeMap<Double, RoundPlan.Order> left = new java.util.TreeMap<>();
+        Set<Integer> onBoard = new HashSet<>();
+        for (PlanetId planet : memory.ownOrders().stream().map(PlacedOrder::planet).distinct().toList()) {
+            double below = plan.orders().size() + memory.ownOrders().size();
+            List<PlacedOrder> stack = memory.ownOrdersOn(planet);
+            for (int depth = 0; depth < stack.size(); depth++) {
+                Optional<Integer> index = indexOf(memory, planet, depth).filter(i -> i < plan.orders().size());
+                index.ifPresent(onBoard::add);
+                // A token the plan does not know is executed right before the one it lies on.
+                double at = index.map(Integer::doubleValue).orElse(below - 0.01);
+                while (left.containsKey(at)) {
+                    at -= 0.0001;
+                }
+                OrderType type = stack.get(depth).type();
+                left.put(at, index.map(i -> plan.orders().get(i)).orElseGet(() -> new RoundPlan.Order(type == OrderType.STAR
+                        ? RoundPlan.OrderKind.MOBILIZE : RoundPlan.OrderKind.valueOf(type.name()), planet.name(), "", List.of(), List.of())));
+                below = at;
+            }
+        }
+        for (int i = 0; planning && i < plan.orders().size(); i++) {
+            if (!onBoard.contains(i) && !revealed.contains(i)) {
+                left.put((double) i, plan.orders().get(i));
+            }
+        }
+        return new RoundPlan(plan.goal(), List.copyOf(left.values()), plan.notes());
     }
 
     public RoundPlan plan() {
@@ -119,7 +230,11 @@ public final class PlanExecutor {
 
     private Optional<Decision> place(Situation s) {
         Set<Integer> placed = new HashSet<>(revealed);
-        s.memory().ownOrders().forEach(o -> indexOf(o).ifPresent(placed::add));
+        s.memory().ownOrders().stream().map(PlacedOrder::planet).distinct().forEach(p -> {
+            for (int depth = 0; depth < s.memory().ownOrdersOn(p).size(); depth++) {
+                indexOf(s.memory(), p, depth).ifPresent(placed::add);
+            }
+        });
         for (int i = 0; i < plan.orders().size(); i++) {
             RoundPlan.Order o = plan.orders().get(i);
             if (o.type() != RoundPlan.OrderKind.DEFEND || !revealed.add(i)) {
@@ -141,7 +256,7 @@ public final class PlanExecutor {
             RoundPlan.Order o = plan.orders().get(i);
             Optional<Command.PlaceOrder> token = token(s, o);
             if (token.isPresent()) {
-                return Optional.of(s.decide(token.get(), NAME).withPlayInstance(TAG + i));
+                return Optional.of(s.decide(token.get(), NAME).withPlayInstance(orderPrefix + i));
             }
             miss(i, "no " + o.type() + " token left, or no order may be placed there");
         }
@@ -201,7 +316,7 @@ public final class PlanExecutor {
         List<Option> options = new ArrayList<>();
         for (Command.RevealOrder c : s.offered(Command.RevealOrder.class)) {
             List<PlacedOrder> ours = s.memory().ownOrdersOn(c.planet());
-            Optional<Integer> index = ours.isEmpty() ? Optional.empty() : indexOf(ours.get(ours.size() - 1));
+            Optional<Integer> index = ours.isEmpty() ? Optional.empty() : indexOf(s.memory(), c.planet(), ours.size() - 1);
             if (index.isEmpty()) {
                 continue;
             }
@@ -252,8 +367,9 @@ public final class PlanExecutor {
         boolean broke = o.type() == RoundPlan.OrderKind.BUILD && s.board().mine().workerPool().available() == 0
                 && s.board().mine().resourceTokens().values().stream().allMatch(n -> n == 0);
         if (execute.isPresent() && canServe(s.board(), o) && !broke) {
-            for (int i = 0; o.type() == RoundPlan.OrderKind.BUILD && i < o.buys().size(); i++) {
-                wanted.put(index.get() + "/" + i, whyNot(s.board(), new PlanetId(o.planet()), o.buys().get(i)));
+            for (int i = 0; o.type() != RoundPlan.OrderKind.MOBILIZE && i < o.buys().size(); i++) {
+                wanted.put(index.get() + "/" + i, o.type() == RoundPlan.OrderKind.BUILD ? whyNot(s.board(), new PlanetId(o.planet()), o.buys().get(i))
+                        : "not enough free workers or resources, you have it already, or the name is unknown");
             }
             return Optional.of(s.decide(execute.get(), NAME));
         }
@@ -355,12 +471,21 @@ public final class PlanExecutor {
                 .flatMap(r -> b.routePlanets(r).stream()).anyMatch(p -> !b.unitsOf(b.me(), p).isEmpty());
     }
 
+    /** The plan order under execution: its token has left the stack it was on top of ours in. */
     private Optional<Integer> current(Situation s) {
-        return s.memory().revealed().flatMap(PlanExecutor::indexOf).filter(i -> i < plan.orders().size());
+        return s.memory().revealed().flatMap(o -> {
+            Optional<Integer> before = Optional.ofNullable(taken.get(new Token(o.planet(), s.memory().ownOrdersOn(o.planet()).size())));
+            return before.or(() -> indexOf(o));
+        }).filter(i -> i < plan.orders().size());
     }
 
-    private static Optional<Integer> indexOf(PlacedOrder o) {
-        return o.playInstance().filter(i -> i.startsWith(TAG)).map(i -> Integer.parseInt(i.substring(TAG.length())));
+    private Optional<Integer> indexOf(SeatMemory memory, PlanetId planet, int depth) {
+        return Optional.ofNullable(taken.get(new Token(planet, depth))).or(() -> indexOf(memory.ownOrdersOn(planet).get(depth)));
+    }
+
+    private Optional<Integer> indexOf(PlacedOrder o) {
+        return o.playInstance().filter(i -> i.startsWith(orderPrefix)).map(i -> i.substring(orderPrefix.length()))
+                .filter(i -> !i.contains(".")).map(Integer::parseInt);
     }
 
     // ---- mobilize ------------------------------------------------------------------------------
@@ -651,10 +776,13 @@ public final class PlanExecutor {
         if (index.isEmpty()) {
             return Optional.empty();
         }
-        for (RoundPlan.Buy buy : plan.orders().get(index.get()).buys()) {
+        List<RoundPlan.Buy> buys = plan.orders().get(index.get()).buys();
+        for (int i = 0; i < buys.size(); i++) {
+            RoundPlan.Buy buy = buys.get(i);
             Optional<Command.PurchaseTechnology> c = s.offered(Command.PurchaseTechnology.class).stream()
                     .filter(t -> norm(t.techName()).equals(norm(buy.item()))).findFirst();
             if (c.isPresent()) {
+                bought.merge(index.get() + "/" + i, Math.max(1, buy.count()), Integer::sum);
                 return Optional.of(s.decide(PaymentPlanner.recompose(s.board(), c.get()), NAME + ".research"));
             }
         }

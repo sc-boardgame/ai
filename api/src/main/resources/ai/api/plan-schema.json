@@ -9,7 +9,7 @@
     "goal": { "type": "string", "description": "The one thing this round is for, in a sentence." },
     "orders": {
       "type": "array",
-      "description": "The orders still to be placed this round (four at the start), in the order they should be EXECUTED. Placement in the stacks is worked out for you.",
+      "description": "The orders still open this round (four at the start), in the order they should be EXECUTED. Placement in the stacks is worked out for you.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -52,6 +52,6 @@
         }
       }
     },
-    "notes": { "type": "string", "description": "Two to four sentences for yourself next round: what you expect and what to do after." }
+    "notes": { "type": "string", "description": "Two to four sentences for yourself, for the next time you are asked: what you expect and what to do after." }
   }
 }
