@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/sc-boardgame/ai/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* AI players read and write the in-game chat ([#10](https://github.com/sc-boardgame/ai/issues/10)) ([f510831](https://github.com/sc-boardgame/ai/commit/f510831a8ed956a74f524bd70c239e50d935cfe1))
+* play the scenario Trump Card ([#9](https://github.com/sc-boardgame/ai/issues/9)) ([78d5609](https://github.com/sc-boardgame/ai/commit/78d5609659429a899aa158c7974b1d7b2c7655db))
+
 ## [0.5.0](https://github.com/sc-boardgame/ai/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
