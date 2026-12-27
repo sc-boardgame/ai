@@ -9,6 +9,7 @@ import ai.brain.seat.Decision;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatMemory;
 import engine.command.Command;
+import engine.query.ScenarioQuery;
 import engine.state.OrderType;
 import engine.state.PlanetId;
 import java.util.ArrayList;
@@ -42,7 +43,7 @@ public final class ExecutionPolicy implements Policy {
             // The top-most of our tokens on that planet is the one that will be revealed.
             OrderType type = ours.isEmpty() ? OrderType.BUILD : ours.get(ours.size() - 1).type();
             boolean special = !ours.isEmpty() && ours.get(ours.size() - 1).special();
-            double value = revealValue(b, c.planet(), type);
+            double value = ScenarioQuery.isUnplayedOvermind(b.state(), b.me()) ? overmindsValue(b, c.planet()) : revealValue(b, c.planet(), type);
             if (ours.size() > 1) {
                 value += 0.5; // our own token waits below: revealing this one brings it closer (EXEC-BG-030)
             }
@@ -60,6 +61,12 @@ public final class ExecutionPolicy implements Policy {
             return Optional.empty();
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** {@code SCEN-BW-570}: his Mobilize goes to Dylar IV as soon as somebody on Torus can win there, else to Torus to get there. */
+    private static double overmindsValue(Board b, PlanetId planet) {
+        boolean ready = !b.unitsOf(b.me(), ScenarioQuery.TORUS).isEmpty();
+        return planet.equals(ScenarioQuery.DYLAR_IV) ? (ready ? 6 : 1) : planet.equals(ScenarioQuery.TORUS) ? 5 : 4;
     }
 
     /**

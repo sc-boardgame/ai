@@ -4,6 +4,7 @@ import engine.catalog.Faction;
 import engine.catalog.ScenarioDef;
 import engine.query.ScenarioQuery;
 import engine.query.UnitQuery;
+import engine.state.Base;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.ScenarioItem;
@@ -19,10 +20,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * What a printed scenario asks of a side ({@code SCEN-BW-220}, {@code 230}, {@code 320}, {@code
- * 470}), as areas worth being in and a score for how far along it is. Nothing here in any other game.
+ * 470}, {@code 520}), as areas worth being in and a score for how far along it is. Nothing here in any other game.
  */
 public final class ScenarioAims {
 
@@ -37,6 +39,12 @@ public final class ScenarioAims {
 
     /** What the other team of the Quest wins with ({@code SCEN-BW-230}). */
     private static final double QUEST_POINTS = 20;
+    /** What Arcturus Mengsk wins Trump Card with ({@code SCEN-BW-520}). */
+    private static final double TRUMP_CARD_POINTS = 12;
+    /** By this round two "The End Draws Near" have usually been played, which wins it for him too. */
+    private static final double TRUMP_CARD_ROUNDS = 6;
+    /** What a planet closer to Dylar IV is worth for the Psi Emitter; Jim Raynor starts three away. */
+    private static final double EMITTER_STEP = 18;
 
     /** What a unit's strength counts for in the area itself, against its plain worth of one. */
     private static final double NEARNESS = 3;
@@ -82,9 +90,45 @@ public final class ScenarioAims {
                     }
                 }
             }
+            case TRUMP_CARD -> trumpCard(b, b.faction(player), out);
             default -> { }
         }
         return out;
+    }
+
+    private static void trumpCard(Board b, Faction faction, Map<UnitLocation.InArea, Integer> out) {
+        for (Base base : b.state().bases().values()) {
+            UnitLocation.InArea area = new UnitLocation.InArea(base.planet(), base.areaIndex());
+            if (base.planet().equals(DYLAR_IV) && b.faction(base.id().owner()) == Faction.MENGSK) {
+                switch (faction) {
+                    case MENGSK -> out.put(area, KEEP);
+                    case RAYNOR -> out.put(area, TAKE);
+                    default -> { }
+                }
+            } else if (b.faction(base.id().owner()) == Faction.OVERMIND && faction != Faction.RAYNOR && faction != Faction.MENGSK) {
+                out.put(area, faction == Faction.ALDARIS ? TAKE : KEEP);
+            }
+        }
+        if (faction == Faction.ALDARIS) {
+            // SCEN-BW-580: a base falls only once no unit of the Overmind is left on its planet.
+            b.basesOf(ScenarioQuery.UNPLAYED_OVERMIND).stream()
+                    .flatMap(base -> b.unitsOf(ScenarioQuery.UNPLAYED_OVERMIND, base.planet()).stream()).flatMap(u -> u.inArea().stream()).forEach(a -> out.merge(a, TAKE, Integer::max));
+        }
+        if (faction == Faction.RAYNOR || faction == Faction.ALDARIS) {
+            // What pays Arcturus Mengsk his twelve points.
+            PlayerId mengsk = ScenarioQuery.playerOf(b.state(), Faction.MENGSK).orElseThrow();
+            b.placedPlanets().stream().flatMap(p -> every(b, p).stream())
+                    .filter(a -> b.area(a.planet(), a.areaIndex()).conquestPoints() > 0 && b.controls(mengsk, a.planet(), a.areaIndex()))
+                    .forEach(a -> out.putIfAbsent(a, HELPFUL));
+        }
+        if (faction == Faction.OVERMIND && ScenarioQuery.isPsiEmitterDeployed(b.state())) {
+            every(b, DYLAR_IV).forEach(a -> out.put(a, TAKE));
+            every(b, ScenarioQuery.TORUS).forEach(a -> out.put(a, HELPFUL));
+        }
+    }
+
+    private static List<UnitLocation.InArea> every(Board b, PlanetId planet) {
+        return IntStream.range(0, b.areaCount(planet)).mapToObj(a -> new UnitLocation.InArea(planet, a)).toList();
     }
 
     static int worth(Board b, PlayerId player, PlanetId planet, int areaIndex) {
@@ -105,7 +149,21 @@ public final class ScenarioAims {
             double seekers = CRYSTALS.stream().mapToDouble(c -> brought(b, c)).sum() - HALF_THE_GOAL * (2 - heroes(b).size());
             score += side(b, player, Faction.KERRIGAN) ? seekers : -seekers;
         }
+        if (def.get().variant() == Variant.TRUMP_CARD) {
+            double emitter = emitter(b);
+            double razed = HALF_THE_GOAL * (2 - b.basesOf(ScenarioQuery.UNPLAYED_OVERMIND).size());
+            score += (side(b, player, Faction.RAYNOR) ? emitter : -emitter) + (b.faction(player) == Faction.ALDARIS ? razed : -razed);
+        }
         return score;
+    }
+
+    /** What the Psi Emitter's place is worth to Jim Raynor: more with each step to Dylar IV, where it calls the Zerg; nothing once he fell on the way. */
+    private static double emitter(Board b) {
+        if (ScenarioQuery.isPsiEmitterDeployed(b.state())) {
+            // Each unit on Torus can win the game with the next Mobilize order.
+            return 4 * EMITTER_STEP + 20 * Math.min(3, b.unitsOf(ScenarioQuery.UNPLAYED_OVERMIND, ScenarioQuery.TORUS).size());
+        }
+        return carrier(b, ScenarioItem.PSI_EMITTER).flatMap(Unit::inArea).map(a -> EMITTER_STEP * Math.max(0, 4 - stepsHome(b, b.me(), a))).orElse(0.0);
     }
 
     /** How strong {@code player}'s side is in and near the areas it wants to stand in. */
@@ -168,6 +226,10 @@ public final class ScenarioAims {
             PlayerId other = ScenarioQuery.playerOf(b.state(), Faction.MENGSK).orElseThrow();
             return Math.max(0, 1 - b.conquestPoints(other) / QUEST_POINTS);
         }
+        if (def.isPresent() && def.get().variant() == Variant.TRUMP_CARD && b.faction(player) != Faction.MENGSK) {
+            PlayerId mengsk = ScenarioQuery.playerOf(b.state(), Faction.MENGSK).orElseThrow();
+            return Math.max(0, Math.min(1 - b.conquestPoints(mengsk) / TRUMP_CARD_POINTS, 1 - (b.state().flow().round() - 1) / TRUMP_CARD_ROUNDS));
+        }
         if (def.isEmpty() || def.get().rounds() == 0
                 || side(b, player, def.get().variant() == Variant.DESPERATE_ALLIANCE ? Faction.RAYNOR : Faction.OVERMIND)) {
             return 1;
@@ -205,10 +267,13 @@ public final class ScenarioAims {
         return b.state().units().values().stream().filter(u -> u.heroFrom().isPresent()).flatMap(u -> u.inArea().stream()).toList();
     }
 
-    // ---- crystals ------------------------------------------------------------------------------
+    // ---- crystals and the Psi Emitter ----------------------------------------------------------
 
-    /** Whether an item belongs in the area: with a base of our side, for the seekers one on Antiga Prime or Tarsonis. */
+    /** Whether an item belongs in the area: with a base of our side, for the seekers one on Antiga Prime or Tarsonis; the Psi Emitter on Dylar IV. */
     static boolean belongs(Board b, PlayerId player, PlanetId planet, int areaIndex) {
+        if (ScenarioQuery.isTrumpCard(b.state())) {
+            return planet.equals(DYLAR_IV);
+        }
         boolean base = b.baseIn(planet, areaIndex).filter(x -> b.onOneTeam(x.id().owner(), player)).isPresent();
         return base && (!side(b, player, Faction.KERRIGAN) || planet.name().equals("antiga_prime") || planet.name().equals("tarsonis"));
     }
@@ -224,6 +289,9 @@ public final class ScenarioAims {
             return 0;
         }
         Map<PlanetId, Integer> distance = distances(b, from.planet());
+        if (ScenarioQuery.isTrumpCard(b.state())) {
+            return distance.getOrDefault(DYLAR_IV, 9);
+        }
         return b.state().bases().values().stream()
                 .filter(x -> belongs(b, player, x.planet(), x.areaIndex()))
                 .mapToInt(x -> distance.getOrDefault(x.planet(), 9)).min().orElse(9) + 0.5;
@@ -248,6 +316,10 @@ public final class ScenarioAims {
 
     /** The areas an item of ours belongs in. */
     public static List<UnitLocation.InArea> homes(Board b) {
+        if (ScenarioQuery.isTrumpCard(b.state())) {
+            // Any area of Dylar IV will do: where the fewest wait.
+            return every(b, DYLAR_IV).stream().min(Comparator.comparingInt(a -> b.enemyUnitsIn(a.planet(), a.areaIndex()).size())).stream().toList();
+        }
         return b.state().bases().values().stream().map(x -> new UnitLocation.InArea(x.planet(), x.areaIndex()))
                 .filter(a -> belongs(b, b.me(), a.planet(), a.areaIndex()))
                 .sorted(Comparator.comparing(a -> a.planet().name())).toList();

@@ -6,9 +6,12 @@ import ai.brain.reflex.Policy;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
+import engine.catalog.Faction;
 import engine.command.Command;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.PlanetId;
+import engine.state.PlayerId;
 import engine.state.Unit;
 import engine.state.UnitId;
 import java.util.ArrayList;
@@ -77,6 +80,9 @@ public final class MobilizePolicy implements Policy {
         List<Command> movement = new ArrayList<>();
         movement.addAll(moves);
         movement.addAll(transports.stream().filter(t -> !t.useOffensiveModule()).toList());
+        if (ScenarioQuery.isUnplayedOvermind(b.state(), b.me())) {
+            return swarm(s, planet, transports);
+        }
         Optional<Decision> item = carry(s, planet, movement);
         if (item.isPresent()) {
             return item;
@@ -165,6 +171,27 @@ public final class MobilizePolicy implements Policy {
             }
         }
         return pass(s);
+    }
+
+    /**
+     * {@code SCEN-BW-570}: the Overmind nobody plays. A unit of his on Dylar IV wins at once, so
+     * everybody goes there and to Torus on the way, but the last one on a planet with a base of his
+     * ({@code SCEN-BW-580}). Whoever stands where they arrive is gone without a battle, so they go
+     * where most of the others stand and never where Jim Raynor does.
+     */
+    private static Optional<Decision> swarm(Situation s, PlanetId planet, List<Command.TransportUnit> transports) {
+        Board b = s.board();
+        boolean wins = planet.equals(ScenarioQuery.DYLAR_IV);
+        PlayerId raynor = ScenarioQuery.playerOf(b.state(), Faction.RAYNOR).orElseThrow();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.TransportUnit c : transports) {
+            PlanetId from = b.state().units().get(c.unit()).inArea().orElseThrow().planet();
+            boolean lastGuard = b.baseOf(b.me(), from).isPresent() && b.unitsOf(b.me(), from).size() == 1;
+            if (wins || !lastGuard && b.unitsOf(raynor, planet, c.destAreaIndex()).isEmpty()) {
+                candidates.add(new Candidate(c, b.strength(c.unit()) + 10 * b.enemyUnitsIn(planet, c.destAreaIndex()).size()));
+            }
+        }
+        return candidates.isEmpty() ? pass(s) : Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
     }
 
     /** {@code SCEN-BW-080}: picks up a crystal that lies where it does not belong, and moves one we carry towards home. */

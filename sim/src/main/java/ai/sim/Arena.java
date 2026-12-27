@@ -15,6 +15,7 @@ import engine.catalog.Catalog;
 import engine.catalog.CatalogFixtures;
 import engine.command.Command;
 import engine.event.Event;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
@@ -60,6 +61,15 @@ public final class Arena {
                 seats.add(new PlayerId("player" + i));
             }
             return new Config(seats, new Ruleset(broodWar, org.pcollections.HashTreePSet.empty()), seed, 20_000);
+        }
+
+        /** Every seat and, in Trump Card, the Overmind nobody plays after them: a bot of his own decides for him. */
+        List<PlayerId> actors() {
+            List<PlayerId> out = new ArrayList<>(seats);
+            if (ruleset.variants().contains(Variant.TRUMP_CARD)) {
+                out.add(ScenarioQuery.UNPLAYED_OVERMIND);
+            }
+            return out;
         }
 
         /** The same game with optional rules switched on ({@code VAR-*}). */
@@ -136,7 +146,7 @@ public final class Arena {
         Map<PlayerId, Bot> bots = new LinkedHashMap<>();
         Map<PlayerId, SeatMemory> memories = new HashMap<>();
         Map<PlayerId, String> names = new LinkedHashMap<>();
-        for (PlayerId seat : config.seats()) {
+        for (PlayerId seat : config.actors()) {
             BotFactory f = factories.apply(seat);
             bots.put(seat, f.create(seat, catalog, config.seed()));
             memories.put(seat, SeatMemory.fresh(seat));
@@ -157,7 +167,7 @@ public final class Arena {
             }
             boolean acted = false;
             boolean engineFailed = false;
-            for (PlayerId seat : config.seats()) {
+            for (PlayerId seat : bots.keySet()) {
                 List<Command> legal;
                 try {
                     legal = engine.legalCommands(state, seat);

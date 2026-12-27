@@ -44,7 +44,8 @@ class OptionalRulesTest {
                 new Game(4, true, Variant.EYE_OF_THE_STORM),
                 new Game(5, true, Variant.EYE_OF_THE_STORM),
                 new Game(6, true, Variant.EYE_OF_THE_STORM),
-                new Game(2, true, Variant.DESPERATE_ALLIANCE)
+                new Game(2, true, Variant.DESPERATE_ALLIANCE),
+                new Game(3, true, Variant.TRUMP_CARD)
         ).map(game -> DynamicTest.dynamicTest(game.toString(), () -> {
             List<String> played = new ArrayList<>();
             for (long seed = 1; seed <= 3; seed++) {
