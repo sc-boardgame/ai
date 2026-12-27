@@ -14,6 +14,7 @@ import ai.strategist.llm.Provider;
 import ai.strategist.client.InProcessStrategistClient;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.context.ContextBuilder;
+import ai.strategist.context.TalkPrompt;
 import ai.strategist.plan.Scheduler;
 import ai.strategist.seat.PlanSeat;
 import engine.catalog.Catalog;
@@ -75,7 +76,7 @@ public final class DeskGame {
         LlmStrategist strategist = new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel()));
         ContextBuilder context = new ContextBuilder(catalog, notebook);
         return new InProcessStrategistClient(new Scheduler(strategist, r -> new PlanRequest(r, context.prompt(r))),
-                r -> strategist.review(r, context.prompt(r)).answer());
+                r -> strategist.review(r, context.prompt(r)).answer(), t -> strategist.talk(t, TalkPrompt.of(t)).answer());
     }
 
     /** Stands in for the API: files instead of a network call. */

@@ -4,6 +4,7 @@ import ai.api.GameReview;
 import ai.api.Json;
 import ai.api.Plan;
 import ai.api.SituationReport;
+import ai.api.TableTalk;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -63,6 +64,21 @@ public final class HttpStrategistClient implements StrategistClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return GameReview.Answer.none("interrupted");
+        }
+    }
+
+    @Override
+    public TableTalk.Answer talk(TableTalk talk, Duration patience) {
+        try {
+            HttpResponse<String> answer = http.send(HttpRequest.newBuilder(base.resolve("v1/chat"))
+                    .header("Content-Type", "application/json").timeout(patience)
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.write(talk))).build(), HttpResponse.BodyHandlers.ofString());
+            return answer.statusCode() == 200 ? Json.read(answer.body(), TableTalk.Answer.class) : TableTalk.Answer.none(reason(answer));
+        } catch (IOException | IllegalArgumentException e) {
+            return TableTalk.Answer.none("the planner in the AI's pod does not answer: " + e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return TableTalk.Answer.none("interrupted");
         }
     }
 

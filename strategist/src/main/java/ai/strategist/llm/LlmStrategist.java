@@ -10,12 +10,14 @@ import ai.api.PlanSchema;
 import ai.api.PlanValidator;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
+import ai.api.TableTalk;
 import ai.api.Usage;
 import ai.strategist.PlanRequest;
 import ai.strategist.PlanResponse;
 import ai.strategist.Prompt;
 import ai.strategist.ReviewResponse;
 import ai.strategist.Strategist;
+import ai.strategist.TalkResponse;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -102,6 +104,23 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
         private Changes {
             changes = changes == null ? List.of() : List.copyOf(changes);
         }
+    }
+
+    @Override
+    public TalkResponse talk(TableTalk talk, Prompt prompt) {
+        Reply reply = send(policy.forTalk(), prompt, PlanSchema.talk());
+        if (!reply.failure().isEmpty()) {
+            return new TalkResponse(TableTalk.Answer.none(reply.failure()), reply.usage());
+        }
+        try {
+            Said said = Json.read(reply.text(), Said.class);
+            return new TalkResponse(new TableTalk.Answer(said.say(), said.hint(), "", false), reply.usage());
+        } catch (IllegalArgumentException e) {
+            return new TalkResponse(TableTalk.Answer.none("malformed answer: " + e.getMessage()), reply.usage());
+        }
+    }
+
+    private record Said(String say, String hint) {
     }
 
     /** What came back: the whole text, or why there is none. */

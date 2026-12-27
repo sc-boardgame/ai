@@ -507,6 +507,7 @@ the long-poll; `Stats` feed the metrics.
 | `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `404` with `{"reason"}` when the call ended without one or at the timeout (capped at 120 s) |
 | `GET /v1/plans/latest?seat=` | the newest plan of the seat, `404` if none |
 | `POST /v1/review` | body `GameReview`; `200` with its `Answer` once the finished game has been looked back at |
+| `POST /v1/chat` | body `TableTalk`; `200` with its `Answer`: what to say in the in-game chat, and a hint for the planner |
 | `GET /healthz` | `200 {"ok":true}` |
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
 
@@ -570,6 +571,19 @@ battles, the result. When the game is over the brain stays up, and `POST /review
 with the notebook as it is by then, has the strategist look back once; `GET /review` returns the
 `NoteChange`s it proposes (add, confirm, contradict, merge, remove). What becomes of them is the
 manager's to decide. The review counts towards `SC_TOKEN_CAP` and is left out when that is used up.
+
+**The in-game chat.** `TableChat` (brain-app) answers what people write and comments on the seat's own
+battles, failed orders, greeting and the result, on its own thread. Opponents write there, so:
+
+- The text goes into a call of its own (`TalkPrompt`), quoted as JSON and introduced as opponents'
+  words. That call sees the public board only: no hand, no face-down orders, no plan.
+- The planner never sees the text. It gets at most a short `hint` in the chat call's own words, marked
+  as an opponent's advice, for this round and the next. From then on the `Diary` leaves out everything
+  the model put into words, so that the chat cannot write into the notebook.
+- One call at most every 15 s and 8 per round (2 of them unasked), only for messages from people, and a
+  tenth of `SC_TOKEN_CAP` in all, which counts towards the cap. When that is used up it says so once.
+
+A seat without a strategist does not chat.
 
 `PlanSeatFactory` (sim) builds the seat for the arena (`ai`), with an in-process strategist or none.
 `ai.sim.DeskGame <dir> [seed] [opponent] [notebook.json]` plays a game whose strategist is whoever writes the answers

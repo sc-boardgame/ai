@@ -1,6 +1,8 @@
 package ai.strategist;
 
 import ai.api.GameReview;
+import ai.api.TableTalk;
+import ai.api.Usage;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -43,6 +45,18 @@ public final class BudgetedStrategist implements Strategist {
         }
         ReviewResponse response = inner.review(review, prompt);
         meter.add(review.gameId(), review.seat(), response.usage());
+        return response;
+    }
+
+    /** Counts towards the same cap as the plans, and may use only its share of it: nobody can talk a seat out of its thinking. */
+    @Override
+    public TalkResponse talk(TableTalk talk, Prompt prompt) {
+        if (meter.exhausted(talk.gameId()) || meter.talkedOut(talk.gameId())) {
+            return new TalkResponse(TableTalk.Answer.spent("the chat's tokens are used up for game " + talk.gameId()), Usage.NONE);
+        }
+        TalkResponse response = inner.talk(talk, prompt);
+        meter.add(talk.gameId(), talk.seat(), response.usage());
+        meter.addTalk(talk.gameId(), response.usage());
         return response;
     }
 

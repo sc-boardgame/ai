@@ -49,6 +49,12 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
         return new Call(c.model(), c.effort(), c.adaptiveThinking(), Duration.ofMinutes(3), c.maxTokens());
     }
 
+    /** The in-game chat: the plan's model, with little thought. */
+    public Call forTalk() {
+        Call c = forKind(CallKind.DEEP);
+        return new Call(c.model(), c.effort() == Effort.NONE ? Effort.NONE : Effort.LOW, c.adaptiveThinking(), Duration.ofSeconds(30), 3000);
+    }
+
     /** The same policy with one kind's model id replaced. */
     public ModelPolicy withModel(CallKind kind, String model) {
         Call c = forKind(kind);

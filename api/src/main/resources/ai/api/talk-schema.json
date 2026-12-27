@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TableTalk",
+  "description": "What to say in the in-game chat, if anything.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "say",
+    "hint"
+  ],
+  "properties": {
+    "say": {
+      "type": "string",
+      "description": "Your chat message, one or two short sentences; empty to stay silent."
+    },
+    "hint": {
+      "type": "string",
+      "description": "Tactical advice worth checking, in your own words, at most 200 characters; empty if there was none."
+    }
+  }
+}

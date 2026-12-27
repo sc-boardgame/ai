@@ -1,5 +1,6 @@
 package ai.app;
 
+import ai.api.CallKind;
 import ai.api.Json;
 import ai.api.Notebook;
 import ai.brain.journal.Journal;
@@ -22,6 +23,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -59,7 +61,9 @@ public final class Main {
         String token = tokenFor(env, seat);
         long seed = env.containsKey("SC_SEED") ? Long.parseLong(env.get("SC_SEED")) : seat.leader().hashCode();
         AtomicReference<Thinking> planned = new AtomicReference<>();
-        PlanSeat bot = bot(seat, seed, env, planned);
+        AtomicReference<Consumer<PlanSeat.Thought>> thoughts = new AtomicReference<>(t -> { });
+        StrategistClient strategist = strategist(env);
+        PlanSeat bot = bot(seat, seed, env, strategist, planned, t -> thoughts.get().accept(t));
         Review review = new Review(notebook -> bot.lookBack(notebook, Duration.ofMinutes(4)));
         Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
@@ -70,6 +74,16 @@ public final class Main {
             HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get, review);
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
+            TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, bot::heard, gameId(env, seat), System::nanoTime);
+            if (strategist != StrategistClient.NONE) {
+                client.audience(chat);
+                thoughts.set(t -> {
+                    if (t.kind() == CallKind.DEEP) {
+                        chat.roundWentWrong(bot.slips());
+                    }
+                });
+                Thread.ofVirtual().name("chat").start(chat);
+            }
             // The seat can be filled before the game server has a ready endpoint, so a refused
             // connection here means "not yet", not "never".
             Startup.awaitGame(client::bootstrap, waitForGame(env), System::nanoTime, Thread::sleep, System.out::println);
@@ -78,24 +92,34 @@ public final class Main {
             if (health == null) {
                 System.exit(outcome.rejections() == 0 ? 0 : 2);
             }
+            // Whoever runs this seat may still ask what it learned, and takes it down when he is done.
+            // Until then it stays in the chat.
+            review.gameOver();
+            Thread.currentThread().join();
         }
-        // Whoever runs this seat may still ask what it learned, and takes it down when he is done.
-        review.gameOver();
-        Thread.currentThread().join();
     }
 
     /**
      * The strategist is asked over HTTP; a seat without one (no {@code SC_STRATEGIST_URL}) plays
-     * every round from the best plan written by rule.
+     * every round from the best plan written by rule, and stays silent in the chat.
      */
-    static PlanSeat bot(PlayerId seat, long seed, Map<String, String> env, AtomicReference<Thinking> planned) {
+    private static StrategistClient strategist(Map<String, String> env) {
         String url = env.get("SC_STRATEGIST_URL");
-        StrategistClient strategist = env.containsKey("SC_PLAN_DESK") ? DeskGame.strategist(Path.of(env.get("SC_PLAN_DESK")), CatalogFixtures.m1Stub(), Notebook.EMPTY)
+        return env.containsKey("SC_PLAN_DESK") ? DeskGame.strategist(Path.of(env.get("SC_PLAN_DESK")), CatalogFixtures.m1Stub(), Notebook.EMPTY)
                 : url == null || url.isBlank() ? StrategistClient.NONE : new HttpStrategistClient(URI.create(url));
+    }
+
+    private static String gameId(Map<String, String> env, PlayerId seat) {
+        return env.getOrDefault("SC_GAME_ID", seat.leader());
+    }
+
+    static PlanSeat bot(PlayerId seat, long seed, Map<String, String> env, StrategistClient strategist, AtomicReference<Thinking> planned,
+                        Consumer<PlanSeat.Thought> thoughts) {
         String patience = env.get("SC_PLAN_WAIT");
-        return new PlanSeat(seat, CatalogFixtures.m1Stub(), seed, strategist, env.getOrDefault("SC_GAME_ID", seat.leader()),
+        return new PlanSeat(seat, CatalogFixtures.m1Stub(), seed, strategist, gameId(env, seat),
                 Duration.ofSeconds(patience == null || patience.isBlank() ? 60L : Long.parseLong(patience.trim())),
                 t -> {
+                    thoughts.accept(t);
                     planned.updateAndGet(before -> Thinking.after(before, t));
                     System.out.printf(Locale.ROOT, "round %d, %s: %s%s%.1f s: %s%n", t.round(), t.about(), t.answered() ? "answered" : "no answer",
                             t.why().isEmpty() ? ", " : " (" + t.why() + "), ", t.waited().toMillis() / 1000.0, t.result());

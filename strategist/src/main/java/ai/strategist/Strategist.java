@@ -1,6 +1,7 @@
 package ai.strategist;
 
 import ai.api.GameReview;
+import ai.api.TableTalk;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -21,6 +22,11 @@ public interface Strategist {
     /** Looks back at a finished game. Waits for the answer and never throws, as {@link #plan} never does. */
     default ReviewResponse review(GameReview review, Prompt prompt) {
         return ReviewResponse.none("nobody thinks for this seat");
+    }
+
+    /** Answers the in-game chat. Waits for the answer and never throws, as {@link #plan} never does. */
+    default TalkResponse talk(TableTalk talk, Prompt prompt) {
+        return TalkResponse.none("nobody thinks for this seat");
     }
 
     /** The adapter's name, for the journal. */
