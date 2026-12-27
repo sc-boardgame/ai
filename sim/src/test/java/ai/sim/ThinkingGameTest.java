@@ -93,7 +93,7 @@ class ThinkingGameTest {
         GameReview review = dice.reviews.get(0);
         assertEquals(1, review.opponents().size());
         String record = review.record();
-        for (int round = 1; round <= rounds; round++) {
+        for (long round = 1; round <= rounds; round++) {
             assertTrue(record.contains("=== Round " + round + "\n"), "round " + round + " in\n" + record);
         }
         assertTrue(record.contains("You choose a Leadership card") && record.contains("Your plan for the round: "), record);
