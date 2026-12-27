@@ -100,14 +100,20 @@ public final class Board {
         return VariantQuery.teamOf(state(), player).stream().filter(p -> !p.equals(player)).findFirst();
     }
 
-    /** Whether the two are the same player or teammates. */
+    /** Whether the two are the same player, teammates, or the Overmind nobody plays and Jim Raynor, who wins through him ({@code SCEN-BW-520}). */
     public boolean onOneTeam(PlayerId a, PlayerId b) {
-        return a.equals(b) || VariantQuery.areTeammates(state(), a, b);
+        return a.equals(b) || VariantQuery.areTeammates(state(), a, b) || decidesFor(a, b) || decidesFor(b, a);
     }
 
-    /** Whether our units may go there at all: never where a teammate stands ({@code RuleId.VAR_BG_080}). */
+    /** Whether {@code player} decides for the Overmind nobody plays ({@code SCEN-BW-550}). */
+    private boolean decidesFor(PlayerId player, PlayerId overmind) {
+        return ScenarioQuery.isUnplayedOvermind(state(), overmind) && faction(player) == Faction.RAYNOR;
+    }
+
+    /** Whether our units may go there at all: never where a teammate ({@code RuleId.VAR_BG_080}) or, for Jim Raynor, the Overmind stands. */
     public boolean mayEnter(PlanetId planet, int areaIndex) {
-        return !VariantQuery.isHeldByTeammate(state(), me(), planet, areaIndex);
+        return !VariantQuery.isHeldByTeammate(state(), me(), planet, areaIndex)
+                && !ScenarioQuery.isOvermindsArea(state(), me(), planet, areaIndex);
     }
 
     /** Opponents still in the game. */

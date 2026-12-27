@@ -12,6 +12,7 @@ import engine.ReduceResult;
 import engine.catalog.Catalog;
 import engine.command.Command;
 import engine.event.Event;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.OrderId;
@@ -86,7 +87,7 @@ public final class Rollout {
                     break;
                 }
                 boolean acted = false;
-                for (PlayerId seat : state.flow().turnOrder()) {
+                for (PlayerId seat : ScenarioQuery.withUnplayedOvermind(state, state.flow().turnOrder())) {
                     Bot bot = bots.get(seat);
                     if (bot == null) {
                         continue;

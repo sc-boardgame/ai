@@ -11,6 +11,7 @@ import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
 import engine.catalog.AreaRestriction;
 import engine.catalog.UnitType;
+import engine.query.ScenarioQuery;
 import engine.state.Base;
 import engine.state.PlanetId;
 import engine.state.RouteId;
@@ -161,6 +162,9 @@ public final class PlanDrafts {
             }
         }
         for (PlanetId target : b.placedPlanets()) {
+            if (ScenarioQuery.isOrderForbidden(b.state(), b.me(), target)) {
+                continue;
+            }
             boolean base = b.baseOf(b.me(), target).isPresent();
             if (!base && !b.unitsOf(b.me(), target).isEmpty()) {
                 foundHere(b, target).ifPresent(o -> {
@@ -204,7 +208,8 @@ public final class PlanDrafts {
             hold(b, keep, home).forEach(out::add);
         }
         for (UnitLocation.InArea item : ScenarioAims.inOurHands(b)) {
-            bringHome(b, item).ifPresent(orders -> out.add(plan("Bring the crystal on " + item.planet().name() + " home", orders, b, home)));
+            String goal = ScenarioQuery.isTrumpCard(b.state()) ? "Bring the Psi Emitter closer to dylar_iv" : "Bring the crystal on " + item.planet().name() + " home";
+            bringHome(b, item).ifPresent(orders -> out.add(plan(goal, orders, b, home)));
         }
         return out;
     }
@@ -359,7 +364,7 @@ public final class PlanDrafts {
         PlanetId next = nextOnTheWay(b, item.planet(), home.get().planet());
         int area = next.equals(home.get().planet()) ? home.get().areaIndex() : landingArea(b, next);
         return area < 0 || !b.mayEnter(next, area) ? Optional.empty()
-                : overRoad(b, item.planet(), next, List.of(new Move("any", 1, item.planet().name(), item.areaIndex(), area)), "Carry the crystal home");
+                : overRoad(b, item.planet(), next, List.of(new Move("any", 1, item.planet().name(), item.areaIndex(), area)), "Carry it there");
     }
 
     private static PlanetId nextOnTheWay(Board b, PlanetId from, PlanetId target) {

@@ -16,6 +16,7 @@ import engine.ReduceResult;
 import engine.catalog.Catalog;
 import engine.command.Command;
 import engine.event.Event;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
@@ -94,7 +95,7 @@ public final class CardPlacementIsmcts {
                     }
                     PlayerId actor = null;
                     List<Command> legal = List.of();
-                    for (PlayerId p : state.flow().turnOrder()) {
+                    for (PlayerId p : ScenarioQuery.withUnplayedOvermind(state, state.flow().turnOrder())) {
                         legal = engine.legalCommands(state, p);
                         if (!CommandKinds.waits(legal)) {
                             actor = p;
