@@ -14,12 +14,14 @@ import engine.catalog.Catalog;
 import engine.catalog.CatalogFixtures;
 import engine.command.Command;
 import engine.event.Event;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
 import engine.state.Ruleset;
 import engine.state.Variant;
 import engine.view.EventRedactor;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +99,10 @@ public final class Games {
     public static Position playUntil(GameState start, long seed, Predicate<GameState> stop, int maxCommands,
                                      DecisionObserver observer) {
         GameState state = start;
-        List<PlayerId> seats = List.copyOf(start.flow().turnOrder());
+        List<PlayerId> seats = new ArrayList<>(start.flow().turnOrder());
+        if (ScenarioQuery.isTrumpCard(start)) {
+            seats.add(ScenarioQuery.UNPLAYED_OVERMIND);
+        }
         Map<PlayerId, Bot> bots = new HashMap<>();
         Map<PlayerId, SeatMemory> memories = new HashMap<>();
         for (PlayerId p : seats) {

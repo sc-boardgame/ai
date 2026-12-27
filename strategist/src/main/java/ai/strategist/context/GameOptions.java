@@ -82,6 +82,22 @@ final class GameOptions {
                     + "From antiga_prime only the conquest point area of dylar_iv can be entered until you control it (the bridge). Nobody "
                     + "gains conquest points: an area's points pay that many resource tokens instead. Instead of an Event card you draw "
                     + "two Combat cards.";
+            case TRUMP_CARD -> NOT_NORMAL + switch (b.faction(b.me())) {
+                case MENGSK -> "You win with 12 conquest points, or once two \"The End Draws Near\" have been played. You lose at once when "
+                        + "your base on dylar_iv is destroyed or a Zerg unit moves to dylar_iv, and also when every base of the Overmind is "
+                        + "destroyed. ";
+                case RAYNOR -> "You win when the Terran base on dylar_iv is destroyed or a Zerg unit moves to dylar_iv. The Zerg go there "
+                        + "only once your hero has brought the PSI_EMITTER to dylar_iv: moving him to any area of it is enough. Then they "
+                        + "go to torus in one round and to dylar_iv in the next. You decide for the Overmind on his turns, but you "
+                        + "may not enter an area with his units or bases. Without conquest points for you, hurry: Arcturus Mengsk "
+                        + "wins with 12, and Aldaris when every base of the Overmind is destroyed. ";
+                default -> "You win when every base of the Overmind is destroyed, wherever it is. A base of his can only be destroyed while no "
+                        + "unit of his is left anywhere on its planet. You may not place orders on dylar_iv and gain no conquest points. "
+                        + "Hurry: Arcturus Mengsk wins with 12 of them, and Jim Raynor when the Terran base on dylar_iv is destroyed or "
+                        + "a Zerg unit moves there. ";
+            } + "unplayed_overmind is a Zerg force nobody plays: before each Planning Phase it builds on every planet where it has a base, "
+                    + "and once the PSI_EMITTER is on dylar_iv it also moves to torus or dylar_iv, destroying whoever stands in "
+                    + "the area it enters. It draws no Event cards, never retreats and defends with two Combat cards more than it has units.";
             case RANDOMIZED_FACTIONS, MORE_STARTING_PLANET_TOKENS -> null;
         });
     }

@@ -66,8 +66,8 @@ public final class GameStory {
         GameState state = GameState.newGame(TreePVector.from(config.seats()), config.ruleset(), config.seed());
         Map<PlayerId, Bot> bots = new LinkedHashMap<>();
         Map<PlayerId, SeatMemory> memories = new HashMap<>();
-        for (int i = 0; i < config.seats().size(); i++) {
-            PlayerId p = config.seats().get(i);
+        for (int i = 0; i < config.actors().size(); i++) {
+            PlayerId p = config.actors().get(i);
             bots.put(p, factories.get(i % factories.size()).create(p, catalog, config.seed()));
             memories.put(p, SeatMemory.fresh(p));
         }
@@ -88,7 +88,7 @@ public final class GameStory {
             }
             PlayerId seat = null;
             List<Command> legal = List.of();
-            for (PlayerId p : config.seats()) {
+            for (PlayerId p : config.actors()) {
                 legal = engine.legalCommands(state, p);
                 if (!CommandKinds.waits(legal)) {
                     seat = p;

@@ -1,6 +1,7 @@
 package ai.brain.board;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.brain.fixtures.Games;
@@ -11,6 +12,8 @@ import engine.state.GameState;
 import engine.state.PlanetId;
 import engine.state.Player;
 import engine.state.PlayerId;
+import engine.state.ScenarioItem;
+import engine.state.ScenarioItemPlace;
 import engine.state.UnitLocation;
 import engine.state.Variant;
 import java.util.List;
@@ -69,6 +72,41 @@ class ScenarioAimsTest {
         Faction zerg = state.players().values().stream().map(p -> p.faction()).filter(f -> f != Faction.RAYNOR).findFirst().orElseThrow();
         assertEquals(List.of(new PlanetId("dylar_iv")), ScenarioAims.destinations(as(state, zerg)));
         assertEquals(List.of(), ScenarioAims.destinations(as(state, Faction.RAYNOR)));
+    }
+
+    @Test
+    void inTrumpCardRaynorAndTheOvermindGoForDylarFourAndAldarisForTheZergBases() {
+        GameState state = firstPlanning(3, Variant.TRUMP_CARD);
+        PlanetId dylar = new PlanetId("dylar_iv");
+        Board raynor = as(state, Faction.RAYNOR);
+        assertEquals(List.of(dylar), ScenarioAims.destinations(raynor));
+        assertTrue(raynor.friendly(ScenarioQuery.UNPLAYED_OVERMIND));
+        assertFalse(raynor.opponents().contains(ScenarioQuery.UNPLAYED_OVERMIND));
+        assertEquals(1, ScenarioAims.keeps(as(state, Faction.MENGSK), ScenarioQuery.playerOf(state, Faction.MENGSK).orElseThrow()).size());
+        assertEquals(List.of(new PlanetId("antiga_prime"), new PlanetId("tarsonis")), ScenarioAims.destinations(as(state, Faction.ALDARIS)));
+        // The Zerg stay at home until the Psi Emitter calls them.
+        assertEquals(List.of(), ScenarioAims.destinations(new Board(Games.ENGINE.viewFor(state, ScenarioQuery.UNPLAYED_OVERMIND), Games.CATALOG)));
+
+        GameState called = withEmitterOn(state, new UnitLocation.InArea(dylar, 1));
+        assertEquals(List.of(dylar), ScenarioAims.destinations(new Board(Games.ENGINE.viewFor(called, ScenarioQuery.UNPLAYED_OVERMIND), Games.CATALOG)));
+        assertTrue(ScenarioAims.progress(as(called, Faction.RAYNOR), raynor.me()) > ScenarioAims.progress(raynor, raynor.me()));
+    }
+
+    /** {@code SCEN-BW-570}: once called, the Zerg march over Torus to Dylar IV and win the game for Jim Raynor. */
+    @Test
+    void theOvermindFollowsThePsiEmitter() {
+        GameState called = withEmitterOn(firstPlanning(3, Variant.TRUMP_CARD), new UnitLocation.InArea(new PlanetId("dylar_iv"), 1));
+        GameState end = Games.playUntil(called, 3, Games::isOver, Integer.MAX_VALUE, (state, seat, input, memory, decision) -> {
+        }).state();
+        Frame.GameOverFrame over = (Frame.GameOverFrame) end.flow().stack().get(0);
+        assertEquals(List.of(ScenarioQuery.playerOf(end, Faction.RAYNOR).orElseThrow()), List.copyOf(over.winners()));
+        assertTrue(end.flow().round() <= 4, () -> "round " + end.flow().round());
+    }
+
+    private static GameState withEmitterOn(GameState s, UnitLocation.InArea area) {
+        return new GameState(s.flow(), s.rng(), s.ruleset(), s.players(), s.planets(), s.routes(), s.units(), s.orders(), s.orderStacks(), s.bases(),
+                s.installations(), s.transports(), s.resourceCards(), s.eventCards(), s.eventDeck(), s.guardTokens(), s.conquestPointTokens(),
+                s.transportImmunity(), s.scenarioItems().plus(ScenarioItem.PSI_EMITTER, new ScenarioItemPlace.InArea(area.planet(), area.areaIndex())));
     }
 
     @Test

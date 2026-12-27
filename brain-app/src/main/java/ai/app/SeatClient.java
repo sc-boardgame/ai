@@ -2,6 +2,7 @@ package ai.app;
 
 import ai.brain.journal.DecisionRecord;
 import ai.brain.journal.Journal;
+import ai.brain.profile.PolicyProfile;
 import ai.brain.reflex.CommandKinds;
 import ai.brain.seat.Bot;
 import ai.brain.seat.Candidate;
@@ -9,9 +10,12 @@ import ai.brain.seat.Decision;
 import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
 import ai.brain.wire.WireCodec;
+import ai.tactician.TacticalBot;
 import com.fasterxml.jackson.databind.JsonNode;
+import engine.catalog.CatalogFixtures;
 import engine.command.Command;
 import engine.command.Rejection;
+import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
@@ -60,6 +64,8 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     private final String token;
     private final Bot bot;
     private final PlayerId seat;
+    /** Plays the Overmind nobody plays in Trump Card, from the rules alone: his turns are short and many. */
+    private final Bot overmind;
     private final Journal journal;
     private final Pacing pacing;
     private final Duration pollInterval;
@@ -85,6 +91,8 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         this.token = token;
         this.bot = bot;
         this.seat = bot.seat();
+        this.overmind = new TacticalBot(ScenarioQuery.UNPLAYED_OVERMIND, CatalogFixtures.m1Stub(), PolicyProfile.DEFAULT, seat.leader().hashCode(),
+                TacticalBot.Budget.MEDIUM);
         this.journal = journal;
         this.pacing = pacing;
         this.pollInterval = pollInterval;
@@ -165,7 +173,9 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             catchUp(snapshot.seq());
             SeatInput input = new SeatInput(snapshot.view(), legal, snapshot.seq());
             long t0 = System.nanoTime();
-            Decision decision = bot.decide(input, memory);
+            // SCEN-BW-550: Jim Raynor's seat is asked as the Overmind when it decides for him.
+            Decision decision = snapshot.view().player().equals(seat) ? bot.decide(input, memory)
+                    : overmind.decide(input, SeatMemory.fresh(overmind.seat()));
             long wall = System.nanoTime() - t0;
             journal.record(record(snapshot.seq(), decision, wall));
             pace(decision, wall);
