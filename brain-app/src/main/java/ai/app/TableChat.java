@@ -15,10 +15,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The seat in the in-game chat: answers what people write and comments on its own luck. Runs beside
@@ -81,7 +83,7 @@ final class TableChat implements Audience, Runnable {
     private boolean joined;
     private boolean introduced;
     private boolean closed;
-    private boolean spent;
+    private boolean outOfTokens;
     private boolean excused;
     private boolean woken;
     private boolean unanswered;
@@ -91,7 +93,7 @@ final class TableChat implements Audience, Runnable {
     private long momentAt;
     private int moments;
     private int calls;
-    private int failures;
+    private int failedCalls;
     private Long lastCall;
     private int place;
     private BattleLog battles = BattleLog.NONE;
@@ -149,13 +151,13 @@ final class TableChat implements Audience, Runnable {
     public synchronized void onEvent(RedactedEvent event) {
         battles = battles.afterEvent(event);
         switch (event) {
-            case RedactedEvent.PlanningPhaseBegan ignored -> {
+            case RedactedEvent.PlanningPhaseBegan _ -> {
                 calls = 0;
                 moments = 0;
-                failures = 0;
+                failedCalls = 0;
                 excused = false;
             }
-            case RedactedEvent.BattleConcluded ignored -> battles.thisRound().stream().reduce((a, b) -> b).flatMap(this::told).ifPresent(this::moment);
+            case RedactedEvent.BattleConcluded _ -> battles.thisRound().stream().reduce((a, b) -> b).flatMap(this::told).ifPresent(this::moment);
             case RedactedEvent.GameEnded ended -> {
                 calls = 0;
                 moments = 0;
@@ -252,19 +254,19 @@ final class TableChat implements Audience, Runnable {
         }
         Turn turn = null;
         synchronized (this) {
-            if (!joined || spent || !unanswered && moment.isEmpty()) {
+            if (!joined || outOfTokens || !unanswered && moment.isEmpty()) {
                 return NOTHING_TO_DO;
             }
             long now = nanos.getAsLong();
             if (due() > now) {
                 return Duration.ofNanos(due() - now);
             }
-            if (calls < PER_ROUND && failures < FAILURES) {
+            if (calls < PER_ROUND && failedCalls < FAILURES) {
                 calls++;
                 lastCall = now;
                 turn = new Turn(chat.stream().map(m -> new TableTalk.Line(m.from(), m.ai(), m.id() > answeredTo && !m.from().equals(seat.leader()), m.text()))
                         .toList(), moment);
-            } else if (!unanswered || excused || failures >= FAILURES) {
+            } else if (!unanswered || excused || failedCalls >= FAILURES) {
                 dealtWith();
                 return NOTHING_TO_DO;
             }
@@ -360,8 +362,8 @@ final class TableChat implements Audience, Runnable {
         TableTalk.Answer answer = strategist.talk(talk, PATIENCE);
         boolean asked = talk.chat().stream().anyMatch(TableTalk.Line::fresh);
         synchronized (this) {
-            failures = answer.why().isEmpty() ? 0 : failures + 1;
-            spent |= answer.spent();
+            failedCalls = answer.why().isEmpty() ? 0 : failedCalls + 1;
+            outOfTokens |= answer.spent();
         }
         if (answer.spent()) {
             if (asked) {
@@ -381,7 +383,8 @@ final class TableChat implements Audience, Runnable {
     /** One line of plain text without links, no longer than it should be. */
     static String presentable(String said) {
         String line = said.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\s]+", " ").trim();
-        if (line.matches("(?i).*(https?:|www\\.).*")) {
+        String lower = line.toLowerCase(Locale.ROOT);
+        if (Stream.of("http:", "https:", "www.").anyMatch(lower::contains)) {
             return "";
         }
         if (line.length() <= TableTalk.SAY_LIMIT) {
