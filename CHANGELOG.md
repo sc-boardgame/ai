@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/sc-boardgame/ai/compare/v0.3.2...v0.3.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** update server pin to f0ac1e8 ([#65](https://github.com/sc-boardgame/ai/issues/65)) ([5f9d600](https://github.com/sc-boardgame/ai/commit/5f9d600904ce79d6a0e75ca5a4391a50bfc2cc23))
+* **deps:** update the engine and server pins so the AI can choose Storage Facilities ([#71](https://github.com/sc-boardgame/ai/issues/71)) ([bb08277](https://github.com/sc-boardgame/ai/commit/bb08277facf102bd5d81fbdb7f331ea98675e714))
+
 ## [0.3.2](https://github.com/sc-boardgame/ai/compare/v0.3.1...v0.3.2) (2026-12-27)
 
 
