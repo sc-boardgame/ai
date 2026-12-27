@@ -20,9 +20,9 @@ final class Rethink {
     /**
      * @param toPlace orders still to be placed, 0 once orders are executed
      * @param problems what would go wrong if the plan were carried on
-     * @param seen     {@link #areas} when he last looked
+     * @param changes  {@link #changes} since he last looked
      */
-    static String text(Board b, SeatMemory memory, int toPlace, List<String> problems, Map<String, String> seen) {
+    static String text(Board b, SeatMemory memory, int toPlace, List<String> problems, List<String> changes) {
         StringBuilder out = new StringBuilder();
         if (toPlace > 0) {
             out.append("You place your next order now, ").append(toPlace == 1 ? "your last" : "and " + (toPlace - 1) + " more after it")
@@ -35,13 +35,6 @@ final class Rethink {
                     .append("List exactly the orders of your tokens on the board. The first of your list that lies on top of its stack is executed now, ")
                     .append("so write that one out completely: every move, every purchase, the technology.\n");
         }
-        List<String> changes = new ArrayList<>();
-        areas(b).forEach((area, now) -> {
-            String was = seen.getOrDefault(area, now);
-            if (!was.equals(now)) {
-                changes.add(area + ": was \"" + was + "\", is \"" + now + "\"");
-            }
-        });
         if (!changes.isEmpty()) {
             out.append("\nWhat changed on the board since you last thought about it:\n- ").append(String.join("\n- ", changes)).append('\n');
         }
@@ -63,6 +56,18 @@ final class Rethink {
             out.append("\nIf you carry on as planned:\n- ").append(String.join("\n- ", problems)).append('\n');
         }
         return out.toString().stripTrailing();
+    }
+
+    /** What is different from {@code seen}, the {@link #areas} of an earlier moment. */
+    static List<String> changes(Map<String, String> seen, Map<String, String> now) {
+        List<String> out = new ArrayList<>();
+        now.forEach((area, is) -> {
+            String was = seen.getOrDefault(area, is);
+            if (!was.equals(is)) {
+                out.add(area + ": was \"" + was + "\", is \"" + is + "\"");
+            }
+        });
+        return out;
     }
 
     /** Every area as the board text shows it, by planet and number. */

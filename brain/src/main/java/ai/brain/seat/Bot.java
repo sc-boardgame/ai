@@ -23,4 +23,8 @@ public interface Bot {
      */
     default void prepare(SeatInput input, SeatMemory memory) {
     }
+
+    /** Called when the game is over, with the last view; {@code input.legal()} is empty. */
+    default void finish(SeatInput input, SeatMemory memory) {
+    }
 }

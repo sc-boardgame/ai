@@ -1,5 +1,6 @@
 package ai.strategist.client;
 
+import ai.api.GameReview;
 import ai.api.Plan;
 import ai.api.SituationReport;
 import java.time.Duration;
@@ -27,6 +28,11 @@ public interface StrategistClient {
 
     /** Asks for the plan {@code report} calls for and waits up to {@code patience} for it. */
     Answer ask(SituationReport report, Duration patience);
+
+    /** Sends a finished game to be looked back at and waits for what was learned from it. */
+    default GameReview.Answer review(GameReview review, Duration patience) {
+        return GameReview.Answer.none("no API key");
+    }
 
     /** A client with no strategist behind it. */
     StrategistClient NONE = (report, patience) -> Answer.none("no API key");

@@ -29,7 +29,7 @@ final class Fixtures {
                         List.of(new SituationReport.PlanetInfo("tarsonis", "Tarsonis", 3, true),
                                 new SituationReport.PlanetInfo("chau-sara", "Chau Sara", 2, true),
                                 new SituationReport.PlanetInfo("pridewater", "Pridewater", 4, false)),
-                        List.of("player1", "player2"), 2, 1),
+                        List.of("player1", "player2"), List.of("RAYNOR"), 2, 1),
                 new Assumptions(42, 2, "CP_RACE", "h1", List.of()));
     }
 

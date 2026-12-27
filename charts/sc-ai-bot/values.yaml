@@ -133,6 +133,9 @@ strategist:
   # message, rather than quietly keeping the default and putting the difference on the bill.
   effort: {}
     # deep: medium
+  # The notes from earlier games this seat plays by, as JSON (`{"notes": [...]}`); the manager
+  # keeps the notebook and passes a copy. Empty = none.
+  notebook: ""
   llm:
     # The Secret holding the provider key, in this namespace: the per-seat one the manager mints
     # from the key its owner typed into the web UI. Empty = no strategist.

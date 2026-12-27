@@ -133,6 +133,10 @@
           "propertyNames": { "enum": ["deep", "revise", "repair", "choice"] },
           "description": "SC_EFFORT_<KIND> overrides — how hard the model thinks. Checked here as well as in the container, because the container's check costs a CrashLoopBackOff to read."
         },
+        "notebook": {
+          "type": "string",
+          "description": "The notes from earlier games this seat plays by, as the JSON of ai.api.Notebook. Empty: none."
+        },
         "llm": {
           "type": "object",
           "required": ["apiKeyKey"],

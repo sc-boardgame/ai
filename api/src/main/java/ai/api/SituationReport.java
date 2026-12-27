@@ -74,11 +74,12 @@ public record SituationReport(
     public record PlanetInfo(String id, String name, int areas, boolean placeable) {
     }
 
-    /** The ids a plan may reference, and where in the round we are. */
-    public record Universe(List<PlanetInfo> planets, List<String> players, int round, int cycle) {
+    /** The ids a plan may reference, and where in the round we are. {@code opponents} are factions. */
+    public record Universe(List<PlanetInfo> planets, List<String> players, List<String> opponents, int round, int cycle) {
         public Universe {
             planets = List.copyOf(planets);
             players = List.copyOf(players);
+            opponents = List.copyOf(opponents);
         }
 
         public Optional<PlanetInfo> planet(String id) {

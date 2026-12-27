@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.CallKind;
 import ai.api.Choice;
+import ai.api.GameReview;
 import ai.api.Json;
+import ai.api.Notebook;
 import ai.api.Plan;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
@@ -29,6 +31,7 @@ class ThinkingGameTest {
     private static final class Dice implements StrategistClient, Arena.BotFactory {
         final List<SituationReport> asked = new ArrayList<>();
         final List<PlanSeat.Thought> thoughts = new ArrayList<>();
+        final List<GameReview> reviews = new ArrayList<>();
         final Random random;
 
         Dice(long seed) {
@@ -48,6 +51,12 @@ class ThinkingGameTest {
             RoundPlan plan = r.callKind() == CallKind.DEEP && !r.candidates().isEmpty() ? Json.read(r.candidates().get(0).command(), RoundPlan.class)
                     : r.lastPlan().map(Plan::plan).orElse(RoundPlan.empty());
             return Answer.of(new Plan(r.seat(), r.seq(), r.callKind(), r.assumptions(), plan, Usage.NONE, ""));
+        }
+
+        @Override
+        public GameReview.Answer review(GameReview review, Duration patience) {
+            reviews.add(review);
+            return GameReview.Answer.of(List.of());
         }
 
         @Override
@@ -78,5 +87,18 @@ class ThinkingGameTest {
         assertTrue(dice.asked("You execute one of your orders now") >= 2 * rounds, "before every reveal");
         assertTrue(dice.asked("Setup: ") >= 2, "the starting position");
         assertTrue(dice.asked("You choose a Leadership card") >= 1, "the Leadership card");
+
+        PlanSeat seat = (PlanSeat) story.bots().get(new PlayerId("player1"));
+        assertTrue(seat.lookBack(Notebook.EMPTY, Duration.ofSeconds(1)).answered());
+        GameReview review = dice.reviews.get(0);
+        assertEquals(1, review.opponents().size());
+        String record = review.record();
+        for (long round = 1; round <= rounds; round++) {
+            assertTrue(record.contains("=== Round " + round + "\n"), "round " + round + " in\n" + record);
+        }
+        assertTrue(record.contains("You choose a Leadership card") && record.contains("Your plan for the round: "), record);
+        String end = record.substring(record.indexOf("=== The game is over"));
+        assertTrue(end.contains("You won. Winners: player1 (") || end.contains("You lost. Winners: player2 ("), end);
+        assertTrue(record.length() < 120_000, () -> "a two player game fits: " + record.length());
     }
 }

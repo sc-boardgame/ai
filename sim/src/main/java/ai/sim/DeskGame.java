@@ -1,6 +1,9 @@
 package ai.sim;
 
+import ai.api.Json;
+import ai.api.Notebook;
 import ai.api.Usage;
+import ai.brain.seat.Bot;
 import ai.strategist.PlanRequest;
 import ai.strategist.llm.LlmRequest;
 import ai.strategist.llm.LlmResult;
@@ -14,19 +17,21 @@ import ai.strategist.context.ContextBuilder;
 import ai.strategist.plan.Scheduler;
 import ai.strategist.seat.PlanSeat;
 import engine.catalog.Catalog;
+import engine.state.PlayerId;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A whole game whose planner answers by hand, for testing the AI without an API key:
- * {@code desk <directory> [seed] [opponent]}. Every request the strategist would send to the model is
+ * {@code desk <directory> [seed] [opponent] [notebook.json]}. Every request the strategist would send to the model is
  * written to the directory as {@code 01.system.txt} (only when it changes) and {@code 01.user.txt};
- * the game waits for the plan in {@code 01.answer.json}. Player 1 is the planned seat.
+ * the game waits for the plan in {@code 01.answer.json}. Player 1 is the planned seat, and looks back at the game when it is over.
  */
 public final class DeskGame {
 
@@ -37,10 +42,14 @@ public final class DeskGame {
         Path desk = Path.of(args[0]);
         long seed = args.length > 1 ? Long.parseLong(args[1]) : 1;
         Arena.BotFactory opponent = ArenaMain.factory(args.length > 2 ? args[2] : "ai");
-        Arena.BotFactory planned = new Arena.BotFactory() {
+        Notebook notebook = args.length > 3 ? Json.read(read(Path.of(args[3])), Notebook.class) : Notebook.EMPTY;
+        List<PlanSeat> planned = new ArrayList<>();
+        Arena.BotFactory factory = new Arena.BotFactory() {
             @Override
-            public ai.brain.seat.Bot create(engine.state.PlayerId seat, Catalog catalog, long gameSeed) {
-                return new PlanSeat(seat, catalog, gameSeed, strategist(desk, catalog), "desk-" + gameSeed, Duration.ofDays(1));
+            public Bot create(PlayerId seat, Catalog catalog, long gameSeed) {
+                PlanSeat bot = new PlanSeat(seat, catalog, gameSeed, strategist(desk, catalog, notebook), "desk-" + gameSeed, Duration.ofDays(1));
+                planned.add(bot);
+                return bot;
             }
 
             @Override
@@ -48,14 +57,25 @@ public final class DeskGame {
                 return "desk";
             }
         };
-        GameStory.play(Arena.Config.of(2, seed, true), List.of(planned, opponent)).lines().forEach(System.out::println);
+        GameStory.play(Arena.Config.of(2, seed, true), List.of(factory, opponent)).lines().forEach(System.out::println);
+        System.out.println("REVIEW " + Json.write(planned.get(0).lookBack(notebook, Duration.ofDays(1))));
         System.exit(0);
     }
 
+    private static String read(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** The real strategist, prompt and validation included, with the directory in place of the API. */
-    public static StrategistClient strategist(Path desk, Catalog catalog) {
-        return new InProcessStrategistClient(new Scheduler(new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel())),
-                r -> new PlanRequest(r, new ContextBuilder(catalog).prompt(r))));
+    public static StrategistClient strategist(Path desk, Catalog catalog, Notebook notebook) {
+        LlmStrategist strategist = new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel()));
+        ContextBuilder context = new ContextBuilder(catalog, notebook);
+        return new InProcessStrategistClient(new Scheduler(strategist, r -> new PlanRequest(r, context.prompt(r))),
+                r -> strategist.review(r, context.prompt(r)).answer());
     }
 
     /** Stands in for the API: files instead of a network call. */

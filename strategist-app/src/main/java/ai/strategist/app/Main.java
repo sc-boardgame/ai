@@ -1,5 +1,7 @@
 package ai.strategist.app;
 
+import ai.api.Json;
+import ai.api.Notebook;
 import ai.strategist.BudgetedStrategist;
 import ai.strategist.NullStrategist;
 import ai.strategist.PlanRequest;
@@ -15,6 +17,8 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -24,6 +28,7 @@ import java.util.Map;
  *   <li>{@code ANTHROPIC_API_KEY}, {@code OPENAI_API_KEY}, {@code GEMINI_API_KEY} — the credential of the provider named</li>
  *   <li>{@code SC_MODEL_DEEP}, {@code SC_MODEL_REPAIR} — model id overrides</li>
  *   <li>{@code SC_TOKEN_CAP} — tokens per game before the seat is downgraded to no plans (default 400000; 0 = none)</li>
+ *   <li>{@code SC_NOTEBOOK} — a file with the notes from earlier games ({@link Notebook} as JSON) this seat plays by (default: none)</li>
  *   <li>{@code SC_STRATEGIST_PORT} — the API port (default 8090)</li>
  *   <li>{@code SC_RECORDING} — a JSON-lines file: read in {@code recorded} mode, appended to in the other modes</li>
  * </ul>
@@ -38,14 +43,30 @@ public final class Main {
         int port = Integer.parseInt(env.getOrDefault("SC_STRATEGIST_PORT", "8090"));
         TokenMeter meter = new TokenMeter(Long.parseLong(env.getOrDefault("SC_TOKEN_CAP", "400000")));
         Strategist strategist = strategist(env, meter);
-        ContextBuilder context = new ContextBuilder(CatalogFixtures.m1Stub());
+        ContextBuilder context = new ContextBuilder(CatalogFixtures.m1Stub(), notebook(env));
         Scheduler scheduler = new Scheduler(strategist, report -> new PlanRequest(report, context.prompt(report)));
-        StrategistServer server = new StrategistServer(scheduler, new Metrics(scheduler, meter), port);
+        StrategistServer server = new StrategistServer(scheduler, r -> strategist.review(r, context.prompt(r)).answer(), new Metrics(scheduler, meter), port);
         server.start();
         System.out.println("ai-strategist: mode=" + env.getOrDefault("SC_STRATEGIST_MODE", "anthropic") + " adapter=" + strategist.name()
                 + " port=" + server.port() + " cap=" + meter.cap());
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         Thread.currentThread().join();
+    }
+
+    /** An unreadable notebook is no reason not to play. */
+    static Notebook notebook(Map<String, String> env) {
+        String file = env.get("SC_NOTEBOOK");
+        if (file == null || file.isBlank()) {
+            return Notebook.EMPTY;
+        }
+        try {
+            Notebook notebook = Json.read(Files.readString(Path.of(file)), Notebook.class);
+            System.out.println("ai-strategist: " + notebook.notes().size() + " notes from earlier games");
+            return notebook;
+        } catch (IOException | IllegalArgumentException e) {
+            System.err.println("ai-strategist: the notes from earlier games cannot be read: " + e);
+            return Notebook.EMPTY;
+        }
     }
 
     static Strategist strategist(Map<String, String> env, TokenMeter meter) throws IOException {

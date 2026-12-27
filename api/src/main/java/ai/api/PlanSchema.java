@@ -15,6 +15,7 @@ public final class PlanSchema {
 
     private static final String TEXT = load("plan-schema.json");
     private static final String CHOICE = load("choice-schema.json");
+    private static final String REVIEW = load("review-schema.json");
     private static final JsonNode NODE = Json.read(TEXT, JsonNode.class);
 
     private PlanSchema() {
@@ -28,6 +29,11 @@ public final class PlanSchema {
     /** The schema of the answer to a call of this kind. */
     public static String text(CallKind kind) {
         return kind == CallKind.CHOICE ? CHOICE : TEXT;
+    }
+
+    /** The schema of the answer to a {@link GameReview}. */
+    public static String review() {
+        return REVIEW;
     }
 
     /** The schema as a JSON tree. */

@@ -102,6 +102,11 @@ spec:
             - name: SC_JOURNAL
               value: {{ .Values.brain.journalPath | quote }}
             {{- if $strategist }}
+            {{- with .Values.brain.journalPath }}
+            - name: SC_DIARY
+              # Beside the journal, so that a restarted container still knows its game in the review.
+              value: {{ printf "%s/diary.txt" (dir .) | quote }}
+            {{- end }}
             - name: SC_STRATEGIST_URL
               # localhost: the sidecar shares this pod's network namespace, so the plan never
               # leaves the pod and needs no Service, no policy and no authentication.
@@ -185,6 +190,10 @@ spec:
                   name: {{ .Values.strategist.llm.existingSecret }}
                   key: {{ .Values.strategist.llm.apiKeyKey }}
             {{- end }}
+            {{- if .Values.strategist.notebook }}
+            - name: SC_NOTEBOOK
+              value: /notebook/notebook.json
+            {{- end }}
             {{- with .Values.strategist.javaOpts }}
             - name: JAVA_OPTS
               value: {{ . | quote }}
@@ -199,10 +208,17 @@ spec:
             timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
           resources:
             {{- toYaml .Values.strategist.resources | nindent 12 }}
-          {{- if .Values.writableVolumes.enabled }}
+          {{- if or .Values.writableVolumes.enabled .Values.strategist.notebook }}
           volumeMounts:
+            {{- if .Values.writableVolumes.enabled }}
             - name: strategist-tmp
               mountPath: /tmp
+            {{- end }}
+            {{- if .Values.strategist.notebook }}
+            - name: notebook
+              mountPath: /notebook
+              readOnly: true
+            {{- end }}
           {{- end }}
         {{- end }}
       volumes:
@@ -222,6 +238,11 @@ spec:
         - name: journal
           emptyDir:
             sizeLimit: {{ $.Values.brain.journalSizeLimit }}
+        {{- end }}
+        {{- if and $strategist .Values.strategist.notebook }}
+        - name: notebook
+          configMap:
+            name: {{ include "sc-ai-bot.fullname" . }}-notebook
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

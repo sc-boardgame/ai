@@ -43,6 +43,12 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
         return c;
     }
 
+    /** Looking back at a finished game: as the round's plan, but nobody waits for it. */
+    public Call forReview() {
+        Call c = forKind(CallKind.DEEP);
+        return new Call(c.model(), c.effort(), c.adaptiveThinking(), Duration.ofMinutes(3), c.maxTokens());
+    }
+
     /** The same policy with one kind's model id replaced. */
     public ModelPolicy withModel(CallKind kind, String model) {
         Call c = forKind(kind);

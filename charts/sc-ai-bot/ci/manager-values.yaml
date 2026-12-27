@@ -41,3 +41,5 @@ strategist:
   effort:
     deep: medium
   tokenCap: 500000
+  # Only when there are notes to play by.
+  notebook: '{"notes":[{"id":12,"section":"battles","ruleset":"ANY","text":"Attack last.","games":2,"against":0,"pinned":false,"waiting":false}]}'

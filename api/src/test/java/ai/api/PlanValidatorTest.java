@@ -41,7 +41,7 @@ class PlanValidatorTest {
         SituationReport later = new SituationReport(REPORT.gameId(), REPORT.seat(), REPORT.seq(), CallKind.REVISE, REPORT.priority(),
                 REPORT.deadlineMs(), REPORT.faction(), REPORT.broodWar(), REPORT.phase(), REPORT.board(), REPORT.panels(), REPORT.hand(),
                 REPORT.eventCardsHeld(), REPORT.beliefs(), REPORT.candidates(), REPORT.profile(), REPORT.lastPlan(), REPORT.budget(),
-                REPORT.delta(), REPORT.question(), new SituationReport.Universe(u.planets(), u.players(), u.round(), 2), REPORT.assumptions());
+                REPORT.delta(), REPORT.question(), new SituationReport.Universe(u.planets(), u.players(), u.opponents(), u.round(), 2), REPORT.assumptions());
         assertEquals(List.of(), PlanValidator.validate(only(build("pridewater")), later));
     }
 

@@ -5,7 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.CallKind;
+import ai.api.GameReview;
 import ai.api.Json;
+import ai.api.NoteChange;
+import ai.api.Notebook;
 import ai.api.Plan;
 import ai.api.Priority;
 import ai.api.SituationReport;
@@ -23,6 +26,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +40,8 @@ class StrategistServerTest {
     private final HttpClient http = HttpClient.newHttpClient();
     private StrategistServer server;
     private TokenMeter meter;
+    private final List<GameReview> reviewed = new ArrayList<>();
+    private static final NoteChange CHANGE = new NoteChange(NoteChange.Action.CONFIRM, 7, 0, "", Notebook.Scope.ANY, "", "round 2");
 
     @BeforeEach
     void start() throws Exception {
@@ -47,7 +53,10 @@ class StrategistServerTest {
                 new Recording("game-1", "player1", 43, CallKind.REPAIR, Optional.empty(), "refusal", new Usage("claude-sonnet-5", 500, 0, 0, 3))));
         meter = new TokenMeter(1_000_000);
         Scheduler scheduler = new Scheduler(new BudgetedStrategist(strategist, meter), PlanRequest::of);
-        server = new StrategistServer(scheduler, new Metrics(scheduler, meter), 0);
+        server = new StrategistServer(scheduler, r -> {
+            reviewed.add(r);
+            return GameReview.Answer.of(List.of(CHANGE));
+        }, new Metrics(scheduler, meter), 0);
         server.start();
     }
 
@@ -106,6 +115,30 @@ class StrategistServerTest {
         // opus: 9000*5 + 12000*0.5 + 800*25 = 71000 µ$; sonnet: 500*2 + 3*10 = 1030 µ$.
         assertTrue(metrics.contains("sc_strategist_cost_usd 0.072030"), metrics);
         assertEquals(22303, meter.total().total());
+    }
+
+    @Test
+    void aFinishedGameIsLookedBackAt() throws Exception {
+        GameReview review = new GameReview("game-1", "player1", "KERRIGAN", List.of("RAYNOR"), true, "=== Round 1", Notebook.EMPTY);
+        HttpStrategistClient client = new HttpStrategistClient(server.uri());
+        assertEquals(GameReview.Answer.of(List.of(CHANGE)), client.review(review, Duration.ofSeconds(5)));
+        assertEquals(List.of(review), reviewed);
+        assertEquals(400, post("v1/review", "{\"seat\":1}").statusCode());
+        assertEquals(405, get("v1/review").statusCode());
+        server.close();
+        assertTrue(client.review(review, Duration.ofSeconds(1)).why().contains("does not answer"));
+    }
+
+    @Test
+    void theNotebookIsReadFromAFile() throws Exception {
+        assertEquals(Notebook.EMPTY, Main.notebook(Map.of()));
+        assertEquals(Notebook.EMPTY, Main.notebook(Map.of("SC_NOTEBOOK", "/no/such/file")));
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("notebook", ".json");
+        Notebook notebook = new Notebook(List.of(new Notebook.Note(1, "battles", Notebook.Scope.ANY, "Attack last.", 2, 0, false, false)));
+        java.nio.file.Files.writeString(file, Json.write(notebook));
+        assertEquals(notebook, Main.notebook(Map.of("SC_NOTEBOOK", file.toString())));
+        java.nio.file.Files.writeString(file, "{");
+        assertEquals(Notebook.EMPTY, Main.notebook(Map.of("SC_NOTEBOOK", file.toString())));
     }
 
     @Test
