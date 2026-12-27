@@ -116,8 +116,8 @@
       "additionalProperties": false,
       "properties": {
         "mode": {
-          "enum": ["claude", "recorded", "null"],
-          "description": "SC_STRATEGIST_MODE. `null` needs no credential — the offline mode for a smoke test."
+          "enum": ["anthropic", "openai", "gemini", "recorded", "null"],
+          "description": "SC_STRATEGIST_MODE: the provider whose models think, or a mode without one. `null` needs no credential — the offline mode for a smoke test."
         },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "tokenCap": { "type": "integer", "minimum": 0 },
@@ -131,7 +131,7 @@
           "type": "object",
           "additionalProperties": { "enum": ["none", "low", "medium", "high"] },
           "propertyNames": { "enum": ["deep", "revise", "repair", "choice"] },
-          "description": "SC_EFFORT_<KIND> overrides — the API's output_config.effort. Checked here as well as in the container, because the container's check costs a CrashLoopBackOff to read."
+          "description": "SC_EFFORT_<KIND> overrides — how hard the model thinks. Checked here as well as in the container, because the container's check costs a CrashLoopBackOff to read."
         },
         "llm": {
           "type": "object",
@@ -140,7 +140,7 @@
           "properties": {
             "existingSecret": {
               "type": "string",
-              "description": "The Secret holding the provider key. Empty in claude mode means no strategist."
+              "description": "The Secret holding the provider key. Empty with a provider means no strategist."
             },
             "apiKeyKey": { "type": "string", "minLength": 1 },
             "apiKey": {

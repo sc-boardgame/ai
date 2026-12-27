@@ -1,4 +1,4 @@
-package ai.strategist.claude;
+package ai.strategist.llm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -17,23 +17,26 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
-/** S2 done-when: the Claude adapter, exercised through a fake transport with canned JSON. */
-class ClaudeStrategistTest {
+/** S2 done-when: the provider adapter, exercised through a fake transport with canned JSON. */
+class LlmStrategistTest {
+
+    private static final String OPUS = Provider.ANTHROPIC.defaultModel();
+    private static final ModelPolicy POLICY = ModelPolicy.of(OPUS);
 
     /** Returns one scripted result (or throws) and remembers every request. */
-    static final class FakeTransport implements ClaudeTransport {
-        final List<ClaudeRequest> requests = new ArrayList<>();
-        ClaudeResult result;
+    static final class FakeTransport implements LlmTransport {
+        final List<LlmRequest> requests = new ArrayList<>();
+        LlmResult result;
         ProviderException failure;
         boolean closed;
 
         FakeTransport ok(String text) {
-            result = new ClaudeResult("end_turn", text, new Usage("fake", 1000, 500, 0, 200), "req_ok");
+            result = new LlmResult("end_turn", text, new Usage("fake", 1000, 500, 0, 200), "req_ok");
             return this;
         }
 
         @Override
-        public ClaudeResult send(ClaudeRequest request) throws ProviderException {
+        public LlmResult send(LlmRequest request) throws ProviderException {
             requests.add(request);
             if (failure != null) {
                 throw failure;
@@ -54,7 +57,7 @@ class ClaudeStrategistTest {
     @Test
     void aValidStructuredOutputBecomesAPlanWithUsageAndRequestId() throws Exception {
         FakeTransport t = new FakeTransport().ok(Reports.roundPlanJson());
-        try (ClaudeStrategist s = new ClaudeStrategist(t, ModelPolicy.DEFAULT)) {
+        try (LlmStrategist s = new LlmStrategist("Claude", t, POLICY)) {
             PlanResponse r = s.plan(request(CallKind.DEEP)).get(5, TimeUnit.SECONDS);
             PlanResponse.Planned p = assertInstanceOf(PlanResponse.Planned.class, r);
             assertEquals(Reports.roundPlan(), p.plan().plan());
@@ -71,18 +74,18 @@ class ClaudeStrategistTest {
     @Test
     void theRequestCarriesModelEffortTimeoutSchemaAndCacheablePrefixPerCallKind() {
         FakeTransport t = new FakeTransport().ok(Reports.roundPlanJson());
-        ClaudeStrategist s = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run);
+        LlmStrategist s = new LlmStrategist("Claude", t, POLICY, Runnable::run);
         s.call(request(CallKind.DEEP));
         s.call(request(CallKind.REPAIR));
-        ClaudeRequest deep = t.requests.get(0);
-        assertEquals(ModelPolicy.OPUS, deep.model());
+        LlmRequest deep = t.requests.get(0);
+        assertEquals(OPUS, deep.model());
         assertEquals(ModelPolicy.Effort.MEDIUM, deep.effort());
         assertTrue(deep.adaptiveThinking());
         assertEquals(Duration.ofSeconds(60), deep.timeout());
         assertEquals("STATIC PREFIX", deep.systemPrefix());
         assertEquals("slow\n\nvolatile", deep.userText());
         assertEquals(PlanSchema.text(), deep.schemaJson());
-        ClaudeRequest repair = t.requests.get(1);
+        LlmRequest repair = t.requests.get(1);
         assertEquals(deep.model(), repair.model(), "the repair reads the prompt cache the plan wrote");
         assertEquals(deep.systemPrefix(), repair.systemPrefix());
         assertEquals(ModelPolicy.Effort.LOW, repair.effort());
@@ -92,8 +95,8 @@ class ClaudeStrategistTest {
     @Test
     void refusalStopReasonIsNoPlanButStillMetered() {
         FakeTransport t = new FakeTransport();
-        t.result = new ClaudeResult("refusal", "", new Usage("fake", 900, 0, 0, 5), "req_r");
-        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.DEEP));
+        t.result = new LlmResult("refusal", "", new Usage("fake", 900, 0, 0, 5), "req_r");
+        PlanResponse r = new LlmStrategist("Claude", t, POLICY, Runnable::run).call(request(CallKind.DEEP));
         PlanResponse.NoPlan n = assertInstanceOf(PlanResponse.NoPlan.class, r);
         assertEquals("refusal", n.reason());
         assertEquals(905, n.usage().total());
@@ -102,24 +105,24 @@ class ClaudeStrategistTest {
     @Test
     void anAnswerThatBrokeTheSchemaIsNoPlan() {
         FakeTransport t = new FakeTransport();
-        t.result = new ClaudeResult("schema_enforcement_failed", Reports.roundPlanJson(), new Usage("fake", 900, 0, 0, 50), "req_s");
-        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.DEEP));
+        t.result = new LlmResult("schema_enforcement_failed", Reports.roundPlanJson(), new Usage("fake", 900, 0, 0, 50), "req_s");
+        PlanResponse r = new LlmStrategist("Claude", t, POLICY, Runnable::run).call(request(CallKind.DEEP));
         assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, r).reason().contains("schema_enforcement_failed"));
     }
 
     @Test
     void truncatedOutputIsNoPlan() {
         FakeTransport t = new FakeTransport();
-        t.result = new ClaudeResult("max_tokens", "{\"orders\":[", new Usage("fake", 900, 0, 0, 4000), "req_t");
-        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.DEEP));
+        t.result = new LlmResult("max_tokens", "{\"orders\":[", new Usage("fake", 900, 0, 0, 4000), "req_t");
+        PlanResponse r = new LlmStrategist("Claude", t, POLICY, Runnable::run).call(request(CallKind.DEEP));
         assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, r).reason().contains("max_tokens"));
     }
 
     @Test
     void providerErrorsAreNoPlan() {
         FakeTransport t = new FakeTransport();
-        t.failure = new ClaudeTransport.ProviderException("overloaded_error: try later", 529);
-        PlanResponse r = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run).call(request(CallKind.REPAIR));
+        t.failure = new LlmTransport.ProviderException("overloaded_error: try later", 529);
+        PlanResponse r = new LlmStrategist("Claude", t, POLICY, Runnable::run).call(request(CallKind.REPAIR));
         PlanResponse.NoPlan n = assertInstanceOf(PlanResponse.NoPlan.class, r);
         assertTrue(n.reason().startsWith("the Claude API refused (529)"), n.reason());
         assertEquals(Usage.NONE, n.usage());
@@ -128,7 +131,7 @@ class ClaudeStrategistTest {
     @Test
     void malformedAndInvalidPlansAreNoPlanWithAReason() {
         FakeTransport t = new FakeTransport().ok("{\"orders\": \"nope\"}");
-        ClaudeStrategist s = new ClaudeStrategist(t, ModelPolicy.DEFAULT, Runnable::run);
+        LlmStrategist s = new LlmStrategist("Claude", t, POLICY, Runnable::run);
         assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, s.call(request(CallKind.DEEP))).reason().startsWith("malformed plan"));
         t.ok(Reports.roundPlanJson().replace("\"chau-sara\"", "\"korhal\""));
         PlanResponse.NoPlan invalid = assertInstanceOf(PlanResponse.NoPlan.class, s.call(request(CallKind.DEEP)));

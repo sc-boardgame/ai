@@ -7,9 +7,7 @@ import ai.strategist.RecordedStrategist;
 import ai.strategist.RecordingStrategist;
 import ai.strategist.Strategist;
 import ai.strategist.TokenMeter;
-import ai.strategist.claude.ClaudeStrategist;
-import ai.strategist.claude.ModelPolicy;
-import ai.strategist.claude.SdkTransport;
+import ai.strategist.llm.Provider;
 import ai.strategist.context.ContextBuilder;
 import ai.strategist.plan.Scheduler;
 import engine.catalog.CatalogFixtures;
@@ -22,8 +20,8 @@ import java.util.Map;
 /**
  * The strategist container's entry point (docs/architecture.md §7.2, §7.5). Environment:
  * <ul>
- *   <li>{@code SC_STRATEGIST_MODE} — {@code claude} (default) | {@code recorded} | {@code null}</li>
- *   <li>{@code ANTHROPIC_API_KEY} — the provider credential ({@code claude} mode; the SDK reads it)</li>
+ *   <li>{@code SC_STRATEGIST_MODE} — a {@link Provider}: {@code anthropic} (default), {@code openai}, {@code gemini} | {@code recorded} | {@code null}</li>
+ *   <li>{@code ANTHROPIC_API_KEY}, {@code OPENAI_API_KEY}, {@code GEMINI_API_KEY} — the credential of the provider named</li>
  *   <li>{@code SC_MODEL_DEEP}, {@code SC_MODEL_REPAIR} — model id overrides</li>
  *   <li>{@code SC_TOKEN_CAP} — tokens per game before the seat is downgraded to no plans (default 400000; 0 = none)</li>
  *   <li>{@code SC_STRATEGIST_PORT} — the API port (default 8090)</li>
@@ -44,14 +42,14 @@ public final class Main {
         Scheduler scheduler = new Scheduler(strategist, report -> new PlanRequest(report, context.prompt(report)));
         StrategistServer server = new StrategistServer(scheduler, new Metrics(scheduler, meter), port);
         server.start();
-        System.out.println("ai-strategist: mode=" + env.getOrDefault("SC_STRATEGIST_MODE", "claude") + " adapter=" + strategist.name()
+        System.out.println("ai-strategist: mode=" + env.getOrDefault("SC_STRATEGIST_MODE", "anthropic") + " adapter=" + strategist.name()
                 + " port=" + server.port() + " cap=" + meter.cap());
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         Thread.currentThread().join();
     }
 
     static Strategist strategist(Map<String, String> env, TokenMeter meter) throws IOException {
-        String mode = env.getOrDefault("SC_STRATEGIST_MODE", "claude").toLowerCase();
+        String mode = env.getOrDefault("SC_STRATEGIST_MODE", "anthropic").toLowerCase();
         String recording = env.get("SC_RECORDING");
         Strategist base = switch (mode) {
             case "null" -> NullStrategist.INSTANCE;
@@ -63,8 +61,9 @@ public final class Main {
                     yield RecordedStrategist.read(in);
                 }
             }
-            case "claude" -> new ClaudeStrategist(SdkTransport.fromEnv(), ModelPolicy.fromEnv(env));
-            default -> throw new IllegalArgumentException("unknown SC_STRATEGIST_MODE " + mode);
+            default -> Provider.named(mode)
+                    .orElseThrow(() -> new IllegalArgumentException("unknown SC_STRATEGIST_MODE " + mode))
+                    .strategist(env);
         };
         Strategist budgeted = new BudgetedStrategist(base, meter);
         if (recording != null && !mode.equals("recorded")) {

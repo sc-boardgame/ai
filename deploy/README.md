@@ -27,7 +27,7 @@ takes the Deployment with it. Deleting the game deletes all of them.
 | Image | Built from | Main class | Port | Environment |
 |---|---|---|---|---|
 | `registry.example.com/sc-boardgame/ai-brain` | [`brain-app/Dockerfile`](../brain-app/Dockerfile) | `ai.app.Main` | 8080 (`/healthz`, `/metrics`) | `SC_BASE`, `SC_SEAT`, `SC_GAME_ID`, `SCBG_SEAT_TOKENS` (or `SC_TOKEN`), `SC_SEED`, `SC_PACING`, `SC_PLAN_WAIT`, `SC_JOURNAL`, `SC_HEALTH_PORT`, `SC_WAIT_FOR_GAME`, `SC_STRATEGIST_URL`, `JAVA_OPTS` |
-| `registry.example.com/sc-boardgame/ai-strategist` | [`strategist-app/Dockerfile`](../strategist-app/Dockerfile) | `ai.strategist.app.Main` | 8090 (`/v1/*`, `/healthz`, `/metrics`) | `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_SEAT`, `SC_GAME_ID`, `SC_TOKEN_CAP`, `SC_MODEL_<KIND>`, `SC_EFFORT_<KIND>`, `ANTHROPIC_API_KEY` |
+| `registry.example.com/sc-boardgame/ai-strategist` | [`strategist-app/Dockerfile`](../strategist-app/Dockerfile) | `ai.strategist.app.Main` | 8090 (`/v1/*`, `/healthz`, `/metrics`) | `SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_SEAT`, `SC_GAME_ID`, `SC_TOKEN_CAP`, `SC_MODEL_<KIND>`, `SC_EFFORT_<KIND>`, `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` |
 
 Both are multi-stage builds of the Gradle `installDist` output onto `eclipse-temurin:25-jre`,
 running as UID 10001 with a root-owned, world-readable install tree (so OpenShift's arbitrary UID
@@ -96,8 +96,8 @@ Two things are worth repeating here because they decide what an operator has to 
 
 Nothing at game creation asks who will play which seat — that is not knowable then. Later, on the
 game page, the owner hands a still-free seat to a bot and chooses the **AI version** (an `ai` release
-tag; the newest published by default) and, for a seat planned by Claude, enters their **own API
-key** — there is no other — plus the **model** and the **effort** for the
+tag; the newest published by default) and, for a seat that a model thinks for, chooses the **provider** and enters their
+**own API key** for it — there is no other — plus the **model** and the **effort** for the
 round plan, and a **token budget** for the whole game. Everything else is a chart default.
 
 Model and effort reach the container as `SC_MODEL_DEEP` and `SC_EFFORT_DEEP`, and drive all

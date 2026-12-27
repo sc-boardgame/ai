@@ -1,4 +1,4 @@
-package ai.strategist.claude;
+package ai.strategist.llm;
 
 import java.time.Duration;
 
@@ -7,7 +7,7 @@ import java.time.Duration;
  * deliberately thin"): the model and effort, the system prefix (cached from its end), the user
  * text, the JSON schema for structured output, the output cap and the timeout.
  */
-public record ClaudeRequest(
+public record LlmRequest(
         String model,
         ModelPolicy.Effort effort,
         boolean adaptiveThinking,

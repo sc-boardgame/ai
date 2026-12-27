@@ -1,6 +1,7 @@
 package ai.strategist.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.CallKind;
@@ -123,6 +124,12 @@ class StrategistServerTest {
         java.nio.file.Path file = java.nio.file.Files.createTempFile("recording", ".jsonl");
         java.nio.file.Files.writeString(file, new Recording("g", "player1", 1, CallKind.DEEP, Optional.empty(), "x", Usage.NONE).toJsonLine() + "\n");
         assertEquals("recorded", Main.strategist(Map.of("SC_STRATEGIST_MODE", "recorded", "SC_RECORDING", file.toString()), m).name());
+        assertEquals("Claude", Main.strategist(Map.of("ANTHROPIC_API_KEY", "k"), m).name());
+        assertEquals("OpenAI", Main.strategist(Map.of("SC_STRATEGIST_MODE", "openai", "OPENAI_API_KEY", "k"), m).name());
+        assertEquals("Gemini", Main.strategist(Map.of("SC_STRATEGIST_MODE", "gemini", "GEMINI_API_KEY", "k"), m).name());
+        assertEquals("SC_STRATEGIST_MODE=openai needs OPENAI_API_KEY", assertThrows(IllegalArgumentException.class,
+                () -> Main.strategist(Map.of("SC_STRATEGIST_MODE", "openai", "ANTHROPIC_API_KEY", "k"), m)).getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Main.strategist(Map.of("SC_STRATEGIST_MODE", "nobody"), m));
         assertEquals(Metrics.costUsd(new Usage("claude-opus-5", 1_000_000, 0, 0, 0)), 5.0, 1e-9);
         assertEquals(Metrics.costUsd(new Usage("claude-haiku-4-5", 0, 0, 0, 1_000_000)), 5.0, 1e-9);
     }

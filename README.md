@@ -63,7 +63,7 @@ api/            the brain <-> strategist contract: SituationReport, Plan, the pl
 brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
 playbook/       named plays as data, play grounding, the play-driven order planner, the executor of round plans
 tactician/      the determinizer, rollouts on the embedded engine, the tactical bot, round plans written by rule and their trial
-strategist/     the Strategist port and adapters (Claude, recorded, null), context builder, knowledge base,
+strategist/     the Strategist port and adapters (Claude, OpenAI, Gemini, recorded, null), context builder, knowledge base,
                 plan cache, scheduler, the AI seat
 strategist-app/ the strategist container: the brain <-> strategist HTTP API, metrics, main, Dockerfile
 sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, whole games as text

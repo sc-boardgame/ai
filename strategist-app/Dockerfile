@@ -48,12 +48,13 @@ EXPOSE 8090
 # Environment the chart sets (charts/sc-ai-bot, the `strategist` container of a seat with a key) —
 # these are `ai.strategist.app.Main`'s own names, not chart names:
 #   SC_STRATEGIST_PORT  8090 (the brain reaches it as http://localhost:8090)
-#   SC_STRATEGIST_MODE  claude | recorded | null     (strategist.mode)
+#   SC_STRATEGIST_MODE  anthropic | openai | gemini | recorded | null  (strategist.mode)
 #   SC_SEAT, SC_GAME_ID the seat this strategist plans for, and its game
 #   SC_TOKEN_CAP        tokens for this seat's whole game  (strategist.tokenCap)
 #   SC_MODEL_DEEP, SC_MODEL_REPAIR
 #                       per-call-kind model overrides     (strategist.models)
-#   ANTHROPIC_API_KEY   from the Secret named by strategist.llm.existingSecret — a per-seat one
+#   ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY
+#                       the provider's, from the Secret named by strategist.llm.existingSecret — a per-seat one
 #                       the manager mints from the owner's key, or a shared one; never a value
 ENV SC_STRATEGIST_PORT=8090 \
     JAVA_OPTS="-XX:+UseSerialGC -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom"

@@ -1,7 +1,7 @@
 // The strategist library (docs/architecture.md §7.1): the Strategist port and its adapters, the
 // context builder with the generated static prefix and the knowledge base, the plan cache, the
 // scheduler, the contingency and surprise evaluation, the brain-side Hard seat. Depends on brain,
-// playbook and the api; the Anthropic SDK is used only by ClaudeStrategist.
+// playbook and the api; the provider SDKs are used only by the transports of ai.strategist.llm.
 plugins {
     `java-library`
     `java-test-fixtures`
@@ -15,8 +15,9 @@ dependencies {
     implementation("sc-boardgame:engine")
     implementation("org.pcollections:pcollections:5.0.0")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
-    // docs/architecture.md §5.6.1: the official Anthropic Java SDK, pinned.
+    // docs/architecture.md §5.6.1: the official Java SDKs, pinned.
     implementation("com.anthropic:anthropic-java:3.27.0")
+    implementation("com.openai:openai-java:5.12.1")
     testImplementation(testFixtures(project(":brain")))
     testFixturesImplementation(project(":api"))
 }

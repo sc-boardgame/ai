@@ -66,13 +66,18 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- end }}
 
+{{/* Do a provider's models think for this seat, rather than a recording or nobody? */}}
+{{- define "sc-ai-bot.usesProvider" -}}
+{{- if has .Values.strategist.mode (list "recorded" "null") -}}false{{- else -}}true{{- end -}}
+{{- end }}
+
 {{/*
 Does this seat run the strategist sidecar? It does when there is something behind it: a provider key
-in `claude` mode, or one of the modes that needs none. A seat without one plays from the plans
+for the provider in `strategist.mode`, or one of the modes that needs none. A seat without one plays from the plans
 written by rule and has no use for the container.
 */}}
 {{- define "sc-ai-bot.usesStrategist" -}}
-{{- if or (ne .Values.strategist.mode "claude") .Values.strategist.llm.existingSecret -}}true{{- else -}}false{{- end -}}
+{{- if or (ne (include "sc-ai-bot.usesProvider" .) "true") .Values.strategist.llm.existingSecret -}}true{{- else -}}false{{- end -}}
 {{- end }}
 
 {{/*

@@ -32,7 +32,8 @@ thing to bury inside another release for three concrete reasons:
 | `seat.seed` | the game's seed, **as a string** → `SC_SEED` |
 | `game.url` | the game server's in-cluster Service → `SC_BASE` |
 | `tokens.existingSecret` | the game's token Secret; the packed `seatTokens` key → `SCBG_SEAT_TOKENS` |
-| `strategist.llm.existingSecret` | the Secret holding `ANTHROPIC_API_KEY`; empty means no strategist |
+| `strategist.mode` | whose models think: `anthropic`, `openai` or `gemini` |
+| `strategist.llm.existingSecret` | the Secret holding that provider's key; empty means no strategist |
 | `strategist.models` / `.effort` | `SC_MODEL_<KIND>` / `SC_EFFORT_<KIND>`, per call kind |
 | `strategist.tokenCap` | `SC_TOKEN_CAP` — what this seat may spend on planning, whole game |
 | `brain.waitForGameSeconds` | how long a game server that is still starting is given to answer → `SC_WAIT_FOR_GAME` |
@@ -98,7 +99,7 @@ during a game's first minute.
 `policyTypes: [Egress]` only, so ingress is untouched and `/metrics` stays scrapeable. Egress is
 the game's own server pods (selected by the `game-id` label its chart sets), DNS on **53 and
 5353** — 5353 is the pod port OpenShift's CoreDNS listens on, and a policy naming only 53 blocks
-every lookup on this cluster — and, for a `claude` strategist seat, 443 to everything outside the
+every lookup on this cluster — and, for a seat with a provider key, 443 to everything outside the
 private ranges. Kubernetes policies select pods rather than containers, so the brain
 shares that last allowance; it holds no credential to use it with, and a pod without a strategist
 has no route out at all.

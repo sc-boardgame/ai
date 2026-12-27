@@ -176,8 +176,8 @@ spec:
             - name: SC_EFFORT_{{ $kind | upper }}
               value: {{ $effort | quote }}
             {{- end }}
-            {{- if eq .Values.strategist.mode "claude" }}
-            - name: ANTHROPIC_API_KEY
+            {{- if eq (include "sc-ai-bot.usesProvider" .) "true" }}
+            - name: {{ .Values.strategist.mode | upper }}_API_KEY
               # Never a value, always a reference: the key belongs to the Secret the manager wrote
               # it into, and nothing puts it in a manifest, a values file or a log line.
               valueFrom:

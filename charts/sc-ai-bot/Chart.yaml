@@ -38,6 +38,6 @@ annotations:
   # Kubernetes — this chart creates no OpenShift-only object.
   platform: openshift-4/kubernetes-1.25+
   # The brain reads SC_BASE / SC_SEAT / SCBG_SEAT_TOKENS / SC_TIER / SC_PROFILE / SC_SEED and the
-  # strategist reads SC_STRATEGIST_MODE / SC_TOKEN_CAP / SC_MODEL_* / ANTHROPIC_API_KEY. An image
+  # strategist reads SC_STRATEGIST_MODE / SC_TOKEN_CAP / SC_MODEL_* / <PROVIDER>_API_KEY. An image
   # built before those existed ignores them and plays nothing, which still goes Ready.
   minimumAiFeatures: env-seat,packed-seat-tokens,strategist-http

@@ -114,9 +114,10 @@ brain:
 # Rendered when `llm.existingSecret` names a key, or in a mode that needs none. A seat without it
 # plays from the plans written by rule.
 strategist:
-  # SC_STRATEGIST_MODE: `claude` calls the provider; `recorded` replays a recording; `null`
+  # SC_STRATEGIST_MODE: `anthropic`, `openai` or `gemini`, whose models then think for the seat and
+  # whose key the Secret below holds; `recorded` replays a recording; `null`
   # answers "no plan" and needs no credential — the offline mode for a smoke test.
-  mode: claude
+  mode: anthropic
   port: 8090
   # SC_TOKEN_CAP: tokens this seat may spend before it silently falls back to the plans
   # written by rule for the rest of the game. `0` removes the cap.
@@ -125,7 +126,7 @@ strategist:
   # `repair` and `choice` follow its model, and all but `repair` its effort, unless named themselves.
   models: {}
     # deep: claude-opus-5-6
-  # `none` | `low` | `medium` | `high` — the API's output_config.effort. `none` sends none at all.
+  # `none` | `low` | `medium` | `high` — how hard the model thinks. `none` leaves it to the provider.
   # An effort the strategist does not know makes the container exit at start with the name in the
   # message, rather than quietly keeping the default and putting the difference on the bill.
   effort: {}
@@ -134,6 +135,7 @@ strategist:
     # The Secret holding the provider key, in this namespace: the per-seat one the manager mints
     # from the key its owner typed into the web UI. Empty = no strategist.
     existingSecret: ""
+    # The key inside that Secret, whichever provider it is for.
     apiKeyKey: ANTHROPIC_API_KEY
   resources:
     requests:
@@ -206,7 +208,7 @@ terminationGracePeriodSeconds: 30
 # Egress only, and tight: a bot needs its own game server and DNS, nothing else. `policyTypes`
 # names Egress alone, so ingress is untouched and `/metrics` stays scrapeable.
 #
-# On a `claude` strategist seat a second rule opens 443 to everything outside the private ranges.
+# On a seat that a provider thinks for, a second rule opens 443 to everything outside the private ranges.
 # Kubernetes policies select PODS, not containers, so the brain shares that allowance — it holds
 # no credential to use it with, and a pod without a strategist has no route out at all.
 networkPolicy:
@@ -224,7 +226,7 @@ networkPolicy:
   dnsPorts:
     - 53
     - 5353
-  # The CIDRs a `claude` seat may reach on 443, minus the cluster's own. Everything private is
+  # The CIDRs a seat with a provider may reach on 443, minus the cluster's own. Everything private is
   # excepted so an open egress rule cannot become a path to another namespace.
   llmEgressCidr: 0.0.0.0/0
   llmEgressExcept:

@@ -1,0 +1,31 @@
+# A test fixture like manager-values.yaml, for a seat whose owner chose another provider.
+seat:
+  gameId: 9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8
+  player: player2
+  # The GAME's seed, as a string all the way down, so a bot's choices replay with the game they
+  # were made in.
+  seed: "4242"
+
+game:
+  # The game server's in-cluster Service — never its public Route.
+  url: http://game-9f3c1a2b-sc-game-server.sc-games.svc:7070
+
+tokens:
+  # The same Secret the game server reads. Created by the manager before either release exists.
+  existingSecret: game-9f3c1a2b-tokens
+
+strategist:
+  mode: openai
+  llm:
+    # Minted by the manager from the key its owner typed in, for this seat only, and deleted with
+    # the seat. It is the ONLY way a key reaches a bot.
+    existingSecret: game-9f3c1a2b-bot-player2-llm
+    # Sent even though the chart defaults it: the manager writes that Secret itself, so it is the
+    # authority on the key's name and the two cannot drift.
+    apiKeyKey: OPENAI_API_KEY
+  # Only because this seat's owner chose them; otherwise neither key is sent.
+  models:
+    deep: gpt-6.2-sol
+  effort:
+    deep: medium
+  tokenCap: 500000

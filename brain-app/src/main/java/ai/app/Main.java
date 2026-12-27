@@ -91,7 +91,7 @@ public final class Main {
                 Duration.ofSeconds(patience == null || patience.isBlank() ? 60L : Long.parseLong(patience.trim())),
                 t -> {
                     planned.updateAndGet(before -> Thinking.after(before, t));
-                    System.out.printf(Locale.ROOT, "round %d, %s: %s%s%.1f s: %s%n", t.round(), t.about(), t.answered() ? "Claude" : "no answer",
+                    System.out.printf(Locale.ROOT, "round %d, %s: %s%s%.1f s: %s%n", t.round(), t.about(), t.answered() ? "answered" : "no answer",
                             t.why().isEmpty() ? ", " : " (" + t.why() + "), ", t.waited().toMillis() / 1000.0, t.result());
                 });
     }
@@ -128,7 +128,7 @@ public final class Main {
      * How the strategist did in the round so far: whether its last answer came, else why not; the
      * longest it took; how often it answered.
      */
-    record Thinking(int round, boolean claude, String why, Duration longest, int thoughts) {
+    record Thinking(int round, boolean answered, String why, Duration longest, int thoughts) {
 
         static Thinking after(Thinking before, PlanSeat.Thought t) {
             boolean same = before != null && before.round() == t.round();
@@ -137,9 +137,9 @@ public final class Main {
         }
     }
 
-    /** For whoever wants to show it: null before the first decision. */
+    /** For whoever wants to show it: null before the first decision. {@code claude} says that the strategist answered, whoever it is. */
     static String planner(Thinking t) {
-        return t == null ? "null" : "{\"round\":" + t.round() + ",\"claude\":" + t.claude() + ",\"why\":" + Json.write(t.why())
+        return t == null ? "null" : "{\"round\":" + t.round() + ",\"claude\":" + t.answered() + ",\"why\":" + Json.write(t.why())
                 + ",\"seconds\":" + t.longest().toSeconds() + ",\"thoughts\":" + t.thoughts() + "}";
     }
 

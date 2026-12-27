@@ -1,4 +1,4 @@
-package ai.strategist.claude;
+package ai.strategist.llm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -16,17 +16,19 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 /** The SDK request is shaped as §5.6.1 says, checked without a network. */
-class SdkTransportTest {
+class AnthropicTransportTest {
 
-    private static final ClaudeRequest SMALL = new ClaudeRequest(ModelPolicy.OPUS, ModelPolicy.Effort.LOW, true, "", "USER",
+    private static final String OPUS = Provider.ANTHROPIC.defaultModel();
+
+    private static final LlmRequest SMALL = new LlmRequest(OPUS, ModelPolicy.Effort.LOW, true, "", "USER",
             PlanSchema.text(), 100, Duration.ofSeconds(5));
 
     @Test
     void paramsCarrySchemaEffortThinkingAndACachedSystemPrefix() {
-        ClaudeRequest req = new ClaudeRequest(ModelPolicy.OPUS, ModelPolicy.Effort.HIGH, true, "PREFIX", "USER",
+        LlmRequest req = new LlmRequest(OPUS, ModelPolicy.Effort.HIGH, true, "PREFIX", "USER",
                 PlanSchema.text(), 8000, Duration.ofSeconds(45));
-        MessageCreateParams p = SdkTransport.params(req);
-        assertEquals(ModelPolicy.OPUS, p.model().asString());
+        MessageCreateParams p = AnthropicTransport.params(req);
+        assertEquals(OPUS, p.model().asString());
         assertEquals(8000, p.maxTokens());
         OutputConfig output = p.outputConfig().orElseThrow();
         assertEquals(OutputConfig.Effort.HIGH, output.effort().orElseThrow());
@@ -42,9 +44,9 @@ class SdkTransportTest {
 
     @Test
     void aCallWithoutEffortOrThinkingSendsNeitherNorAnEmptySystem() {
-        ClaudeRequest req = new ClaudeRequest("claude-haiku-4-5", ModelPolicy.Effort.NONE, false, "", "USER",
+        LlmRequest req = new LlmRequest("claude-haiku-4-5", ModelPolicy.Effort.NONE, false, "", "USER",
                 PlanSchema.text(), 1500, Duration.ofSeconds(15));
-        MessageCreateParams p = SdkTransport.params(req);
+        MessageCreateParams p = AnthropicTransport.params(req);
         assertTrue(p.outputConfig().orElseThrow().effort().isEmpty());
         assertTrue(p.thinking().isEmpty());
         assertTrue(p.system().isEmpty());
@@ -64,8 +66,8 @@ class SdkTransportTest {
         });
         api.start();
         String url = "http://127.0.0.1:" + api.getAddress().getPort();
-        try (SdkTransport transport = new SdkTransport(AnthropicOkHttpClient.builder().apiKey("sk-ant-test").baseUrl(url).build())) {
-            ClaudeTransport.ProviderException e = assertThrows(ClaudeTransport.ProviderException.class, () -> transport.send(SMALL));
+        try (AnthropicTransport transport = new AnthropicTransport(AnthropicOkHttpClient.builder().apiKey("sk-ant-test").baseUrl(url).build())) {
+            LlmTransport.ProviderException e = assertThrows(LlmTransport.ProviderException.class, () -> transport.send(SMALL));
             assertEquals(400, e.status());
             assertEquals("Your credit balance is too low.", e.getMessage());
         } finally {
@@ -75,8 +77,8 @@ class SdkTransportTest {
 
     @Test
     void aKeyThatCannotBeSentIsNotQuoted() {
-        String message = assertThrows(ClaudeTransport.ProviderException.class, () -> {
-            try (SdkTransport transport = SdkTransport.withApiKey("sk-ant-secret\nrest")) {
+        String message = assertThrows(LlmTransport.ProviderException.class, () -> {
+            try (AnthropicTransport transport = AnthropicTransport.withApiKey("sk-ant-secret\nrest")) {
                 transport.send(SMALL);
             }
         }).getMessage();

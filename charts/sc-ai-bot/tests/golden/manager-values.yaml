@@ -253,7 +253,7 @@ spec:
             - name: SC_STRATEGIST_PORT
               value: "8090"
             - name: SC_STRATEGIST_MODE
-              value: "claude"
+              value: "anthropic"
             - name: SC_SEAT
               value: "player2"
             - name: SC_GAME_ID

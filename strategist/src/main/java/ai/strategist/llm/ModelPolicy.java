@@ -1,4 +1,4 @@
-package ai.strategist.claude;
+package ai.strategist.llm;
 
 import ai.api.CallKind;
 import java.time.Duration;
@@ -12,23 +12,24 @@ import java.util.Map;
  */
 public record ModelPolicy(Map<CallKind, Call> calls) {
 
-    /** Effort as the API's {@code output_config.effort}; {@code NONE} sends no effort. */
+    /** How hard the model thinks; {@code NONE} sends no effort and leaves it to the provider. */
     public enum Effort { NONE, LOW, MEDIUM, HIGH }
 
     /**
-     * {@code adaptiveThinking} sends {@code thinking: {type: adaptive}}; models that still take a
-     * token budget run without thinking instead.
+     * {@code adaptiveThinking} sends {@code thinking: {type: adaptive}} to Claude; its models that
+     * still take a token budget run without thinking instead. The other providers do not read it.
      */
     public record Call(String model, Effort effort, boolean adaptiveThinking, Duration timeout, long maxTokens) {
     }
 
-    public static final String OPUS = "claude-opus-5-6";
-
-    public static final ModelPolicy DEFAULT = new ModelPolicy(Map.of(
-            CallKind.DEEP, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(60), 16000),
-            CallKind.REVISE, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(60), 16000),
-            CallKind.REPAIR, new Call(OPUS, Effort.LOW, true, Duration.ofSeconds(30), 8000),
-            CallKind.CHOICE, new Call(OPUS, Effort.MEDIUM, true, Duration.ofSeconds(45), 8000)));
+    /** The policy with every kind on this model. */
+    public static ModelPolicy of(String model) {
+        return new ModelPolicy(Map.of(
+                CallKind.DEEP, new Call(model, Effort.MEDIUM, true, Duration.ofSeconds(60), 16000),
+                CallKind.REVISE, new Call(model, Effort.MEDIUM, true, Duration.ofSeconds(60), 16000),
+                CallKind.REPAIR, new Call(model, Effort.LOW, true, Duration.ofSeconds(30), 8000),
+                CallKind.CHOICE, new Call(model, Effort.MEDIUM, true, Duration.ofSeconds(45), 8000)));
+    }
 
     public ModelPolicy {
         calls = Map.copyOf(calls);
@@ -61,7 +62,7 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
     }
 
     /**
-     * The default policy with {@code SC_MODEL_<KIND>} and {@code SC_EFFORT_<KIND>} applied where
+     * The policy on the provider's default model with {@code SC_MODEL_<KIND>} and {@code SC_EFFORT_<KIND>} applied where
      * set — {@code SC_MODEL_DEEP=claude-sonnet-5-6 SC_EFFORT_DEEP=low}, for instance. What is
      * chosen for the plan holds for the other kinds too, unless they name their own; the repair
      * keeps its low effort.
@@ -72,8 +73,8 @@ public record ModelPolicy(Map<CallKind, Call> calls) {
      * MODEL cannot be caught here — only the provider knows which ids exist — so it is left to the
      * first call, which fails with the provider's own message.
      */
-    public static ModelPolicy fromEnv(Map<String, String> env) {
-        ModelPolicy p = DEFAULT;
+    public static ModelPolicy fromEnv(String defaultModel, Map<String, String> env) {
+        ModelPolicy p = of(defaultModel);
         for (CallKind kind : CallKind.values()) {
             String model = env.get("SC_MODEL_" + kind.name());
             if (model == null || model.isBlank()) {

@@ -5,7 +5,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * The strategist port (docs/architecture.md §5.6.1): one operation, {@code plan}, asynchronous so
  * the scheduler of §5.10 can run it on the opponents' time and cancel it when its assumptions are
- * invalidated. Adapters: {@link ClaudeStrategist} (the model), {@link RecordedStrategist}
+ * invalidated. Adapters: {@link ai.strategist.llm.LlmStrategist} (a provider's model), {@link RecordedStrategist}
  * (journaled responses), {@link NullStrategist} (no plan, ever).
  */
 public interface Strategist {

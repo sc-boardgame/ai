@@ -1,14 +1,14 @@
-package ai.strategist.claude;
+package ai.strategist.llm;
 
 /**
- * The injectable seam under {@link ClaudeStrategist}: sends one {@link ClaudeRequest} and returns
- * the {@link ClaudeResult}, or throws {@link ProviderException} for anything the SDK reports
- * (status errors, connection errors, timeouts). {@link SdkTransport} is the real one; tests use a
- * fake returning canned JSON.
+ * The injectable seam under {@link LlmStrategist}: sends one {@link LlmRequest} and returns
+ * the {@link LlmResult}, or throws {@link ProviderException} for anything the SDK reports
+ * (status errors, connection errors, timeouts). {@link AnthropicTransport} and {@link OpenAiTransport}
+ * are the real ones; tests use a fake returning canned JSON.
  */
-public interface ClaudeTransport extends AutoCloseable {
+public interface LlmTransport extends AutoCloseable {
 
-    ClaudeResult send(ClaudeRequest request) throws ProviderException;
+    LlmResult send(LlmRequest request) throws ProviderException;
 
     @Override
     default void close() {

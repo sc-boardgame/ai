@@ -32,7 +32,7 @@ Modules and the direction of dependencies:
 | `api` | the brain ↔ strategist contract: `SituationReport`, `Plan`, `RoundPlan`, the plan JSON schema and its validator | Jackson only |
 | `playbook` | named plays as data, play grounding, the play-driven order planner, the executor of round plans | `brain`, `api` |
 | `tactician` | the determinizer, rollouts on the embedded engine, the tactical bot, round-plan drafts and their trial | `brain`, `playbook` |
-| `strategist` | the `Strategist` port and adapters (Claude on the Anthropic SDK, recorded, null), the context builder with the rules digest, static prefix and knowledge base, the plan cache and scheduler, the strategist client, the AI seat | `brain`, `playbook`, `tactician`, `api`, Anthropic Java SDK |
+| `strategist` | the `Strategist` port and adapters (model providers on their SDKs, recorded, null), the context builder with the rules digest, static prefix and knowledge base, the plan cache and scheduler, the strategist client, the AI seat | `brain`, `playbook`, `tactician`, `api`, Anthropic Java SDK |
 | `strategist-app` | the strategist container: the §7.5 HTTP API, metrics, `main` | `strategist`, `api` |
 | `sim` | the arena, random baseline, ladder, CLI, whole games as text, the offline tasks | `brain`, `playbook`, `tactician`, `strategist` |
 | `brain-app` | HTTP/SSE seat client, environment configuration, `/healthz`, `/metrics`, `main`; the brain image's Dockerfile | `brain`, `playbook`, `tactician`, `sim`, `strategist` |
@@ -376,7 +376,7 @@ and answered with the first offered command (four in a row abort); `503` retries
 `Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_STRATEGIST_URL` (none: plans
 written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
-connection, last event age, rejections and how Claude did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh; `/metrics` on the same
+connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh; `/metrics` on the same
 port — §15). Exit code 2 if any command was rejected.
 
 `Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
@@ -440,17 +440,20 @@ rendered. The module depends on Jackson alone.
 `PlanResponse` is `Planned(plan)` or `NoPlan(reason, usage)` — never an exception.
 `NullStrategist` never plans. `RecordedStrategist` replays `Recording`s keyed by
 `(gameId, seat, seq, callKind)` from JSON lines that `RecordingStrategist` writes around any other
-adapter. `ClaudeStrategist` sends the prompt through an injectable `ClaudeTransport` with the plan
-schema as `output_config.format`, the model and effort of `ModelPolicy` per call kind
-(`claude-opus-5-6` with adaptive thinking at medium effort, up to 60 s, for a choice 45 s; the repair
+adapter. `LlmStrategist` sends the prompt through an injectable `LlmTransport` with the plan
+schema for structured output, the model and effort of `ModelPolicy` per call kind
+(the provider's default model at medium effort, Claude with adaptive thinking, up to 60 s, for a choice 45 s; the repair
 at low effort, 30 s; all on one model so that they read one prompt cache. `SC_MODEL_DEEP` moves all,
 `SC_EFFORT_DEEP` all but the repair, `SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>` one, and an unknown
 effort fails at start), and
 a cache breakpoint on the static prefix. Any stop
 reason but `end_turn`, an API or connection error, a malformed plan or one the validator rejects
-all become `NoPlan` with the reason; tokens are metered either way. `SdkTransport` is the real
-transport on `com.anthropic:anthropic-java` 2.34.0 (`AnthropicOkHttpClient.fromEnv()` reads
-`ANTHROPIC_API_KEY`; the SDK's default retries cover 429/5xx). `TokenMeter` sums usage per game,
+all become `NoPlan` with the reason; tokens are metered either way. `Provider` lists the services:
+`anthropic` (`claude-opus-5-6`, `AnthropicTransport` on `com.anthropic:anthropic-java`), `openai`
+(`gpt-6.2-sol`) and `gemini` (`gemini-4-carbon`), both on `OpenAiTransport`, which speaks the Chat
+Completions API through `com.openai:openai-java`; Google offers it at its own address and refuses
+OpenAI's cache options, so it is sent none. Each key is read from `<PROVIDER>_API_KEY`, and the
+SDKs' default retries cover 429/5xx. `TokenMeter` sums usage per game,
 seat and model; `BudgetedStrategist` answers `NoPlan` once a game's cap is spent; a cache read
 counts for a twentieth, as it costs.
 
@@ -505,7 +508,7 @@ the long-poll; `Stats` feed the metrics.
 | `GET /healthz` | `200 {"ok":true}` |
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
 
-`Main` reads `SC_STRATEGIST_MODE` (`claude` default | `recorded` | `null`), `ANTHROPIC_API_KEY`,
+`Main` reads `SC_STRATEGIST_MODE` (`anthropic` default | `openai` | `gemini` | `recorded` | `null`), the provider's `<PROVIDER>_API_KEY`,
 `SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>`, `SC_TOKEN_CAP`
 (default 400 000; 0 = none),
 `SC_STRATEGIST_PORT` (8090) and `SC_RECORDING` (read in `recorded` mode, appended to otherwise),
@@ -514,7 +517,7 @@ builds the adapter chain (adapter → `BudgetedStrategist` → optional `Recordi
 
 ```
 ./gradlew :strategist-app:installDist
-SC_STRATEGIST_MODE=claude ANTHROPIC_API_KEY=... strategist-app/build/install/strategist-app/bin/strategist-app
+SC_STRATEGIST_MODE=anthropic ANTHROPIC_API_KEY=... strategist-app/build/install/strategist-app/bin/strategist-app
 ```
 
 ## 15. The AI seat (`ai.strategist.seat.PlanSeat`)
@@ -572,7 +575,7 @@ each plan, and what every order did.
 | `brain-app` | the `/metrics` exposition: counters by cluster and provider, histogram buckets, the stall heuristic, scraped over HTTP |
 | `playbook` | play definitions; plays found at the first Planning phase; the expansion's Build ranks first and its Mobilize ranks first once the Build is placed, as ordinary tokens while the Special Order Pool has no room; timing fit |
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, bad area indices and Mobilizes without moves; the assumptions rule |
-| `strategist` | the AI seat over a scripted strategist: a plan that works is played as written, a faulty one goes back once with the reason, one that stays broken or never comes is replaced by the best draft; the Claude adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shape without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close) |
+| `strategist` | the AI seat over a scripted strategist: a plan that works is played as written, a faulty one goes back once with the reason, one that stays broken or never comes is replaced by the best draft; the provider adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shapes without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close) |
 | `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, the reason on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
 | `tactician` | round plans: the opening expansion founds its base, a Build before the landing and a move without a transport are reported, the best draft has no fault; determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; an opponent's revealed habits shift his sampled tokens while the sample still redacts to the view; the tactical bot plays whole games without rejections, commits a stance per order and round (the same order id is searched afresh after the next `PlanningPhaseBegan`), journals every stance it weighed and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
 | `sim` | reported games replayed from their issue's journal to the decision reported and decided again by the container's bot (ui-browser#71: the Medium bot lands on Pridewater in both rounds, and buys a technology its units can use instead of Cloaking Field; the AI seat founds its second base in the first round of #71 and #88 and uses every order of #89's second); a whole game of the AI in which almost no order does nothing; the post-mortem: arena verdicts deterministic with non-negative regret, the report and position export, and a server journal plus a bot journal rating the same decisions as the arena did; seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays |
@@ -628,7 +631,7 @@ directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain
 `SC_JOURNAL=/journal/decisions.jsonl`, `SC_WAIT_FOR_GAME` (`brain.waitForGameSeconds`);
 `ai-strategist` runs `ai.strategist.app.Main` on 8090
 (`SC_STRATEGIST_PORT`, `SC_STRATEGIST_MODE`, `SC_TOKEN_CAP`, `SC_MODEL_*`, `SC_EFFORT_*`,
-`ANTHROPIC_API_KEY`).
+`<PROVIDER>_API_KEY`).
 
 **Pipelines.** `.github/workflows/ci.yml` verifies on GitHub — the wire-manifest gate, then
 compile and the whole suite against the `.engine-ref`/`.server-ref` checkouts — and
@@ -658,8 +661,8 @@ additionally gets `SC_STRATEGIST_URL=http://localhost:8090` and the `strategist`
 key is never a value, only the name of a Secret; `values.schema.json` refuses
 `strategist.llm.apiKey`, a `probes.liveness` block (`/healthz` goes 503 after 90 s of silence,
 which a slow *human* turn also produces) and a pinned `runAsUser`. Egress is the game's own pods
-on 7070 and DNS on 53 **and 5353**, plus 443 outside the private ranges for a `claude` strategist
-seat; ingress is untouched so `/metrics` stays scrapeable.
+on 7070 and DNS on 53 **and 5353**, plus 443 outside the private ranges for a seat with a
+provider key; ingress is untouched so `/metrics` stays scrapeable.
 
 **Manager.** `game_seat` records who plays a seat and what they run: `controller` (`HUMAN|AI`),
 `bot_version` (the `sc-ai-bot` chart

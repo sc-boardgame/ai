@@ -38,7 +38,7 @@ spec:
         - protocol: TCP
           port: {{ . }}
         {{- end }}
-    {{- if and $strategist (eq .Values.strategist.mode "claude") }}
+    {{- if and $strategist (eq (include "sc-ai-bot.usesProvider" .) "true") }}
     # 3. The provider, on 443 — everything outside the private ranges. Kubernetes policies select
     #    PODS, not containers, so the brain shares this allowance; it holds no credential to use
     #    it with, and a seat without a strategist gets no rule 3 at all.

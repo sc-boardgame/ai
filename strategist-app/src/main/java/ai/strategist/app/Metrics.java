@@ -15,13 +15,21 @@ import java.util.Map;
 public final class Metrics {
 
     /** Prices per million tokens: input, output, cache read. Models not listed cost as the default one. */
-    static final Map<String, double[]> PRICES = Map.of(
-            "claude-opus-5-6", new double[] {4.0, 20.0, 0.2},
-            "claude-opus-5", new double[] {5.0, 25.0, 0.5},
-            "claude-sonnet-5-6", new double[] {2.0, 10.0, 0.1},
-            "claude-sonnet-5", new double[] {2.0, 10.0, 0.2},
-            "claude-haiku-5-5", new double[] {0.1, 0.5, 0.01},
-            "claude-haiku-4-5", new double[] {1.0, 5.0, 0.1});
+    static final Map<String, double[]> PRICES = Map.ofEntries(
+            entry("claude-opus-5-6", 4.0, 20.0, 0.2),
+            entry("claude-opus-5", 5.0, 25.0, 0.5),
+            entry("claude-sonnet-5-6", 2.0, 10.0, 0.1),
+            entry("claude-sonnet-5", 2.0, 10.0, 0.2),
+            entry("claude-haiku-5-5", 0.1, 0.5, 0.01),
+            entry("claude-haiku-4-5", 1.0, 5.0, 0.1),
+            entry("gpt-6.3-astra", 8.0, 40.0, 0.4),
+            entry("gpt-6.2-sol", 2.0, 10.0, 0.1),
+            entry("gemini-4-carbon", 4.0, 20.0, 0.2),
+            entry("gemini-4-hydrogen", 1.5, 7.5, 0.075));
+
+    private static Map.Entry<String, double[]> entry(String model, double input, double output, double cacheRead) {
+        return Map.entry(model, new double[] {input, output, cacheRead});
+    }
 
     private final Scheduler scheduler;
     private final TokenMeter meter;

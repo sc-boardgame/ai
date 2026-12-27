@@ -1,4 +1,4 @@
-package ai.strategist.claude;
+package ai.strategist.llm;
 
 import ai.api.Json;
 import ai.api.Usage;
@@ -21,31 +21,26 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@link ClaudeTransport} on the official Anthropic Java SDK (docs/architecture.md §5.6.1):
+ * {@link LlmTransport} on the official Anthropic Java SDK (docs/architecture.md §5.6.1):
  * {@code messages.create} with the system prefix as one cache-controlled text block, the user
  * turn, {@code output_config.format} carrying the plan schema, {@code output_config.effort} and
  * adaptive thinking per the {@link ModelPolicy}, and a per-request timeout. The SDK's default
- * retries cover 429/5xx. The client is built from the environment ({@code ANTHROPIC_API_KEY}).
+ * retries cover 429/5xx.
  */
-public final class SdkTransport implements ClaudeTransport {
+public final class AnthropicTransport implements LlmTransport {
 
     private final AnthropicClient client;
 
-    public SdkTransport(AnthropicClient client) {
+    public AnthropicTransport(AnthropicClient client) {
         this.client = client;
     }
 
-    /** A client reading {@code ANTHROPIC_API_KEY} (and the usual proxy variables) from the environment. */
-    public static SdkTransport fromEnv() {
-        return new SdkTransport(AnthropicOkHttpClient.fromEnv());
-    }
-
-    public static SdkTransport withApiKey(String apiKey) {
-        return new SdkTransport(AnthropicOkHttpClient.builder().apiKey(apiKey).build());
+    public static AnthropicTransport withApiKey(String apiKey) {
+        return new AnthropicTransport(AnthropicOkHttpClient.builder().apiKey(apiKey).build());
     }
 
     @Override
-    public ClaudeResult send(ClaudeRequest request) throws ProviderException {
+    public LlmResult send(LlmRequest request) throws ProviderException {
         MessageCreateParams params = params(request);
         RequestOptions options = RequestOptions.builder().timeout(request.timeout()).build();
         Message message;
@@ -65,8 +60,8 @@ public final class SdkTransport implements ClaudeTransport {
         com.anthropic.models.messages.Usage u = message.usage();
         Usage usage = new Usage(message.model().asString(), u.inputTokens(), u.cacheReadInputTokens().orElse(0L),
                 u.cacheCreationInputTokens().orElse(0L), u.outputTokens());
-        String stop = message.stopReason().map(s -> s.asString()).orElse("end_turn");
-        return new ClaudeResult(stop, text.toString(), usage, message.id());
+        String stop = message.stopReason().map(s -> s.asString()).orElse(LlmResult.DONE);
+        return new LlmResult(stop, text.toString(), usage, message.id());
     }
 
     /** What the API gives as the reason, such as a key it does not know or an account without credit. */
@@ -82,7 +77,7 @@ public final class SdkTransport implements ClaudeTransport {
     }
 
     /** The request as the SDK sends it; separated so it can be checked without a network. */
-    public static MessageCreateParams params(ClaudeRequest request) {
+    public static MessageCreateParams params(LlmRequest request) {
         OutputConfig.Builder output = OutputConfig.builder().format(JsonOutputFormat.builder().schema(schema(request.schemaJson())).build());
         switch (request.effort()) {
             case LOW -> output.effort(OutputConfig.Effort.LOW);

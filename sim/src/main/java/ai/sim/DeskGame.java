@@ -2,11 +2,12 @@ package ai.sim;
 
 import ai.api.Usage;
 import ai.strategist.PlanRequest;
-import ai.strategist.claude.ClaudeRequest;
-import ai.strategist.claude.ClaudeResult;
-import ai.strategist.claude.ClaudeStrategist;
-import ai.strategist.claude.ClaudeTransport;
-import ai.strategist.claude.ModelPolicy;
+import ai.strategist.llm.LlmRequest;
+import ai.strategist.llm.LlmResult;
+import ai.strategist.llm.LlmStrategist;
+import ai.strategist.llm.LlmTransport;
+import ai.strategist.llm.ModelPolicy;
+import ai.strategist.llm.Provider;
 import ai.strategist.client.InProcessStrategistClient;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.context.ContextBuilder;
@@ -23,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A whole game whose planner answers by hand, for testing the AI without an API key:
- * {@code desk <directory> [seed] [opponent]}. Every request the strategist would send to Claude is
+ * {@code desk <directory> [seed] [opponent]}. Every request the strategist would send to the model is
  * written to the directory as {@code 01.system.txt} (only when it changes) and {@code 01.user.txt};
  * the game waits for the plan in {@code 01.answer.json}. Player 1 is the planned seat.
  */
@@ -53,12 +54,12 @@ public final class DeskGame {
 
     /** The real strategist, prompt and validation included, with the directory in place of the API. */
     public static StrategistClient strategist(Path desk, Catalog catalog) {
-        return new InProcessStrategistClient(new Scheduler(new ClaudeStrategist(new Desk(desk), ModelPolicy.fromEnv(java.util.Map.of())),
+        return new InProcessStrategistClient(new Scheduler(new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel())),
                 r -> new PlanRequest(r, new ContextBuilder(catalog).prompt(r))));
     }
 
     /** Stands in for the API: files instead of a network call. */
-    private static final class Desk implements ClaudeTransport {
+    private static final class Desk implements LlmTransport {
         private final Path desk;
         private final AtomicInteger calls = new AtomicInteger();
         private String lastSystem = "";
@@ -68,7 +69,7 @@ public final class DeskGame {
         }
 
         @Override
-        public ClaudeResult send(ClaudeRequest request) throws ProviderException {
+        public LlmResult send(LlmRequest request) throws ProviderException {
             String call = String.format("%02d", calls.incrementAndGet());
             try {
                 Files.createDirectories(desk);
@@ -82,7 +83,7 @@ public final class DeskGame {
                 while (!Files.exists(answer)) {
                     Thread.sleep(200);
                 }
-                return new ClaudeResult("end_turn", Files.readString(answer), Usage.NONE, call);
+                return new LlmResult(LlmResult.DONE, Files.readString(answer), Usage.NONE, call);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (InterruptedException e) {

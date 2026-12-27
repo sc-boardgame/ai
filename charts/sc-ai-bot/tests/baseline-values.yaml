@@ -64,7 +64,7 @@ brain:
   javaOpts: ""
 
 strategist:
-  mode: claude
+  mode: anthropic
   port: 8090
   tokenCap: 2000000
   models: {}
