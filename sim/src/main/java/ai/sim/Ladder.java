@@ -1,6 +1,7 @@
 package ai.sim;
 
 import engine.state.PlayerId;
+import engine.state.Variant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,15 +39,16 @@ public final class Ladder {
         this.arena = arena;
     }
 
-    public Result run(Arena.BotFactory a, Arena.BotFactory b, int games, long firstSeed, boolean broodWar, int players) {
-        return run(a, b, games, firstSeed, broodWar, players, true);
+    public Result run(Arena.BotFactory a, Arena.BotFactory b, int games, long firstSeed, boolean broodWar, int players,
+                      Variant... options) {
+        return run(a, b, games, firstSeed, broodWar, players, true, options);
     }
 
     public Result run(Arena.BotFactory a, Arena.BotFactory b, int games, long firstSeed, boolean broodWar,
-                      int players, boolean parallel) {
+                      int players, boolean parallel, Variant... options) {
         IntStream seeds = IntStream.range(0, games);
         List<GameRecord> records = (parallel ? seeds.parallel() : seeds)
-                .mapToObj(i -> playOne(a, b, firstSeed + i, i, broodWar, players))
+                .mapToObj(i -> playOne(a, b, firstSeed + i, i, broodWar, players, options))
                 .toList();
         int finished = 0, stalled = 0, errors = 0, capped = 0, winsA = 0, winsB = 0, shared = 0, rejections = 0;
         double commands = 0, rounds = 0, millis = 0;
@@ -80,8 +82,9 @@ public final class Ladder {
                 rejections, commands / n, rounds / n, millis / n, records);
     }
 
-    private GameRecord playOne(Arena.BotFactory a, Arena.BotFactory b, long seed, int index, boolean broodWar, int players) {
-        Arena.Config config = Arena.Config.of(players, seed, broodWar);
+    private GameRecord playOne(Arena.BotFactory a, Arena.BotFactory b, long seed, int index, boolean broodWar, int players,
+                               Variant... options) {
+        Arena.Config config = Arena.Config.of(players, seed, broodWar).with(options);
         // Alternate which factory sits first; remaining seats alternate too.
         Map<PlayerId, Arena.BotFactory> assignment = new LinkedHashMap<>();
         List<PlayerId> seats = new ArrayList<>(config.seats());

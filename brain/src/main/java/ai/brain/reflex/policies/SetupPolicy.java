@@ -8,6 +8,7 @@ import ai.brain.seat.Decision;
 import engine.catalog.LeadershipCardDef;
 import engine.catalog.UnitDefId;
 import engine.command.Command;
+import engine.query.VariantQuery;
 import engine.state.Planet;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
@@ -74,7 +75,8 @@ public final class SetupPolicy implements Policy {
                     score += b.strength(b.def(u));
                 }
                 score += def.startingWorkers() * 0.5 + def.startingTransports();
-                if (def.specialVictoryTrait() && s.profile().doctrine() == ai.brain.profile.Doctrine.SPECIAL_VICTORY_RUSH) {
+                if (def.specialVictoryTrait() && !VariantQuery.galacticConquest(b.state())
+                        && s.profile().doctrine() == ai.brain.profile.Doctrine.SPECIAL_VICTORY_RUSH) {
                     score += 10;
                 }
                 if (def.heroTrait()) {
@@ -122,7 +124,7 @@ public final class SetupPolicy implements Policy {
     }
 
     static double bookAreaValue(ai.brain.profile.OpeningBook.Weights w, Board b, engine.state.PlanetId planet, int area) {
-        double v = b.area(planet, area).conquestPoints() * w.conquest();
+        double v = b.area(planet, area).conquestPoints() * w.conquest() * b.conquestPointValue() / 8.0;
         var res = b.resourceOf(planet, area);
         if (res.isPresent()) {
             v += res.get().capacity() * (res.get().type() == engine.catalog.ResourceType.GAS ? w.gas() : w.minerals());

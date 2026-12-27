@@ -106,6 +106,8 @@ public final class CommandKinds {
             case Command.DiscardCombatCards c -> Preference.ACT;
             case Command.ChooseRegroupingResourceTokens c -> Preference.ACT;
             case Command.UndepleteResourceCards c -> Preference.ACT;
+            case Command.ExecuteOrderRemovingToken c -> Preference.ACT;
+            case Command.TakeOwedResourceTokens c -> Preference.ACT;
             case Command.PlacePlanet c -> Preference.ACT;
             case Command.PlaceBase c -> Preference.ACT;
             case Command.PlaceZAxisRoute c -> Preference.ACT;

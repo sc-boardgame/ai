@@ -112,6 +112,14 @@ public final class ExecutionPolicy implements Policy {
             if (desperate.isPresent()) {
                 return Optional.of(s.decide(desperate.get(), NAME));
             }
+            // VAR-BW-170: with Disposable Special Orders the order is worth its token wherever it does something.
+            Optional<Command.ExecuteOrderRemovingToken> spend =
+                    s.offered(Command.ExecuteOrderRemovingToken.class).stream().findFirst();
+            boolean useful = spend.isPresent() && s.memory().revealed()
+                    .map(o -> revealValue(b, o.planet(), o.type()) >= 3).orElse(true);
+            if (useful) {
+                return Optional.of(s.decide(spend.get(), NAME));
+            }
             return events.isEmpty() ? Optional.empty() : Optional.of(s.decide(events.get(0), NAME));
         }
         // The view blanks every order, so the revealed token's planet comes from our own memory of the

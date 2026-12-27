@@ -88,7 +88,8 @@ public final class DecisionRouter {
                     yield Cluster.EXECUTION_REVEAL;
                 }
                 if (kinds.contains(Command.ExecuteOrder.class) || kinds.contains(Command.TakeEventCardOption.class)
-                        || kinds.contains(Command.UseDesperateMeasures.class)) {
+                        || kinds.contains(Command.UseDesperateMeasures.class) || kinds.contains(Command.UseDoubleTime.class)
+                        || kinds.contains(Command.ExecuteOrderRemovingToken.class)) {
                     yield Cluster.EXECUTION_EXECUTE_OR_EVENT;
                 }
                 if (kinds.contains(Command.DeclineOrderRevealReaction.class) || kinds.contains(Command.UseMaelstromReaction.class)) {

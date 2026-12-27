@@ -379,6 +379,8 @@ class BugReportReplayTest {
                 if (p.get("key").asText().equals("player2")) {
                     ((ObjectNode) p.get("value")).set("specialOrderPool", mapper.createArrayNode());
                 }
+                ((ObjectNode) p.get("value")).set("lostComponents", // newer than the report
+                        mapper.readTree("{\"specialOrders\":[],\"bases\":0}"));
             }
             ArrayNode stack = (ArrayNode) root.get("flow").get("stack");
             stack.insert(0, mapper.readTree("{\"@kind\":\"BattleFrame\",\"step\":\"RESOLVE_RETREATS\",\"awaiting\":\"ATTACKER\","

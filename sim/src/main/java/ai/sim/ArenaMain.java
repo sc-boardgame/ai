@@ -7,7 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board] [--strict]} where
+ * Command line: {@code arena [games] [a] [b] [--bw] [--players N] [--seed S] [--stalls] [--games] [--journal] [--board] [--strict]
+ * [--option GALACTIC_CONQUEST,TEAM_PLAY]} where
  * {@code a}/{@code b} name a bot: {@code ai} (the opponent people play, without a language model),
  * {@code random}, or one of its layers alone: {@code reflex}, {@code reflex:<DOCTRINE>:<TEMPERAMENT>}, {@code tactical},
  * {@code tactical:<samples>[:<battle>[:<planning>]]}.
@@ -32,6 +33,7 @@ public final class ArenaMain {
         boolean journal = false;
         boolean board = false;
         boolean strict = false;
+        engine.state.Variant[] options = {};
         int positional = 0;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -43,6 +45,8 @@ public final class ArenaMain {
                 case "--journal" -> journal = true;
                 case "--board" -> board = true;
                 case "--strict" -> strict = true;
+                case "--option" -> options = java.util.Arrays.stream(args[++i].split(","))
+                        .map(engine.state.Variant::valueOf).toArray(engine.state.Variant[]::new);
                 default -> {
                     switch (positional++) {
                         case 0 -> games = Integer.parseInt(args[i]);
@@ -55,7 +59,7 @@ public final class ArenaMain {
         }
         if (board) {
             Arena arena = new Arena();
-            Arena.Config config = Arena.Config.of(players, seed, broodWar);
+            Arena.Config config = Arena.Config.of(players, seed, broodWar).with(options);
             Arena.BotFactory fa = factory(a);
             Arena.BotFactory fb = factory(b);
             GameRecord r = arena.play(config, seat -> seat.leader().equals("player1") ? fa : fb, (round, state) -> {
@@ -66,7 +70,7 @@ public final class ArenaMain {
             System.out.println("=== end: " + r.outcome() + " winners=" + r.winners() + " cp=" + r.conquestPoints());
             return;
         }
-        Ladder.Result result = new Ladder(new Arena()).run(factory(a), factory(b), games, seed, broodWar, players);
+        Ladder.Result result = new Ladder(new Arena()).run(factory(a), factory(b), games, seed, broodWar, players, options);
         System.out.println(result.summary());
         Map<String, Integer> stalls = new java.util.TreeMap<>();
         for (GameRecord r : result.records()) {

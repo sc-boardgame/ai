@@ -18,6 +18,7 @@ import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
 import engine.state.Ruleset;
+import engine.state.Variant;
 import engine.view.EventRedactor;
 import engine.view.PlayerView;
 import java.util.ArrayList;
@@ -58,6 +59,12 @@ public final class Arena {
                 seats.add(new PlayerId("player" + i));
             }
             return new Config(seats, new Ruleset(broodWar, org.pcollections.HashTreePSet.empty()), seed, 20_000);
+        }
+
+        /** The same game with optional rules switched on ({@code VAR-*}). */
+        public Config with(Variant... variants) {
+            return new Config(seats, new Ruleset(ruleset.broodWar(), org.pcollections.HashTreePSet.from(List.of(variants))),
+                    seed, stepCap);
         }
     }
 

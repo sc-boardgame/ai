@@ -17,11 +17,13 @@ import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
 import engine.state.Ruleset;
+import engine.state.Variant;
 import engine.view.EventRedactor;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import org.pcollections.HashTreePSet;
 import org.pcollections.TreePVector;
 
@@ -61,6 +63,12 @@ public final class Games {
         return GameState.newGame(TreePVector.from(List.of(P1, P2)), new Ruleset(broodWar, HashTreePSet.empty()), seed);
     }
 
+    /** A new game with optional rules ({@code VAR-*}), its Setup not yet begun. */
+    public static GameState newGame(long seed, boolean broodWar, int players, Variant... options) {
+        List<PlayerId> seats = IntStream.rangeClosed(1, players).mapToObj(i -> new PlayerId("player" + i)).toList();
+        return GameState.newGame(TreePVector.from(seats), new Ruleset(broodWar, HashTreePSet.from(List.of(options))), seed);
+    }
+
     /** Called with every decision a bot makes while a game is driven, so a test can assert on it. */
     @FunctionalInterface
     public interface DecisionObserver {
@@ -81,10 +89,17 @@ public final class Games {
     /** As above, showing {@code observer} every decision as it is made. */
     public static Position playUntil(long seed, boolean broodWar, Predicate<GameState> stop, int maxCommands,
                                      DecisionObserver observer) {
-        GameState state = newGame(seed, broodWar);
+        return playUntil(newGame(seed, broodWar), seed, stop, maxCommands, observer);
+    }
+
+    /** As above, from a game of the caller's making. */
+    public static Position playUntil(GameState start, long seed, Predicate<GameState> stop, int maxCommands,
+                                     DecisionObserver observer) {
+        GameState state = start;
+        List<PlayerId> seats = List.copyOf(start.flow().turnOrder());
         Map<PlayerId, Bot> bots = new HashMap<>();
         Map<PlayerId, SeatMemory> memories = new HashMap<>();
-        for (PlayerId p : List.of(P1, P2)) {
+        for (PlayerId p : seats) {
             bots.put(p, new ReflexBot(p, CATALOG, PolicyProfile.DEFAULT, seed));
             memories.put(p, SeatMemory.fresh(p));
         }
@@ -94,7 +109,7 @@ public final class Games {
                 return new Position(state, Map.copyOf(memories), commands);
             }
             boolean acted = false;
-            for (PlayerId p : List.of(P1, P2)) {
+            for (PlayerId p : seats) {
                 List<Command> legal = ENGINE.legalCommands(state, p);
                 if (legal.isEmpty()) {
                     continue;
@@ -109,7 +124,7 @@ public final class Games {
                 state = red.state();
                 memories.put(p, memories.get(p).afterDecision(d));
                 for (Event e : red.events()) {
-                    for (PlayerId q : List.of(P1, P2)) {
+                    for (PlayerId q : seats) {
                         memories.put(q, memories.get(q).afterEvent(EventRedactor.redact(e, q)));
                     }
                 }

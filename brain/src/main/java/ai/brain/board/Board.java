@@ -14,6 +14,8 @@ import engine.query.RegroupingQuery;
 import engine.query.SpecialOrderQuery;
 import engine.query.UnitDefQuery;
 import engine.query.UnitQuery;
+import engine.query.VariantQuery;
+import engine.query.WinQuery;
 import engine.state.Base;
 import engine.state.Frame;
 import engine.state.GameState;
@@ -86,10 +88,30 @@ public final class Board {
         return state().flow().stack().isEmpty() ? Optional.empty() : Optional.of(state().flow().stack().get(0));
     }
 
+    /** Whether {@code player} is us or, under Team Play, our teammate ({@code RuleId.VAR_BG_080}). */
+    public boolean friendly(PlayerId player) {
+        return onOneTeam(me(), player);
+    }
+
+    /** {@code player}'s teammate under Team Play, if he has one. */
+    public Optional<PlayerId> teammate(PlayerId player) {
+        return VariantQuery.teamOf(state(), player).stream().filter(p -> !p.equals(player)).findFirst();
+    }
+
+    /** Whether the two are the same player or teammates. */
+    public boolean onOneTeam(PlayerId a, PlayerId b) {
+        return a.equals(b) || VariantQuery.areTeammates(state(), a, b);
+    }
+
+    /** Whether our units may go there at all: never where a teammate stands ({@code RuleId.VAR_BG_080}). */
+    public boolean mayEnter(PlanetId planet, int areaIndex) {
+        return !VariantQuery.isHeldByTeammate(state(), me(), planet, areaIndex);
+    }
+
     /** Opponents still in the game. */
     public List<PlayerId> opponents() {
         return state().players().values().stream()
-                .filter(p -> !p.id().equals(me()) && !p.eliminated())
+                .filter(p -> !friendly(p.id()) && !p.eliminated())
                 .map(Player::id)
                 .sorted(java.util.Comparator.comparing(PlayerId::leader))
                 .toList();
@@ -173,6 +195,29 @@ public final class Board {
      */
     public static final int STRATEGIC_AREA_VALUE = 6;
 
+    /** Galactic Conquest and Survival: no points, no Special Victory, only the last one standing wins. */
+    public boolean wonByEliminationOnly() {
+        return VariantQuery.galacticConquest(state()) || VariantQuery.survival(state());
+    }
+
+    /**
+     * What one printed conquest point of an area is worth to hold: most of all where it counts
+     * towards victory, about two resources where it pays a resource token instead (Survival, {@code
+     * RuleId.VAR_BW_200}), nothing where nobody gains any (Galactic Conquest, {@code RuleId.VAR_BG_010}).
+     */
+    public int conquestPointValue() {
+        if (VariantQuery.survival(state())) {
+            return 2;
+        }
+        return VariantQuery.galacticConquest(state()) ? 0 : 8;
+    }
+
+    /** Whether holding the area earns something by itself: a conquest point that counts, or a strategic area. */
+    public boolean paysByItself(PlanetId planet, int areaIndex) {
+        AreaDef def = area(planet, areaIndex);
+        return def.conquestPoints() * conquestPointValue() > 0 || broodWar() && def.strategic();
+    }
+
     /**
      * A cheap static worth of an area. Conquest points dominate: a controlled conquest area pays
      * every Regrouping ({@code REGR-BG-110}) toward the only score that ends the game
@@ -185,7 +230,7 @@ public final class Board {
         AreaDef def = area(planet, areaIndex);
         int resources = resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
         int strategic = broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0;
-        return def.conquestPoints() * 8 + resources + strategic;
+        return def.conquestPoints() * conquestPointValue() + resources + strategic;
     }
 
     /**
@@ -203,7 +248,7 @@ public final class Board {
      */
     public int standingWorth(PlanetId planet, int areaIndex) {
         AreaDef def = area(planet, areaIndex);
-        int worth = def.conquestPoints() * 8 + (broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0);
+        int worth = def.conquestPoints() * conquestPointValue() + (broodWar() && def.strategic() ? STRATEGIC_AREA_VALUE : 0);
         boolean settled = baseOf(me(), planet).isPresent() && !hasEnemyBaseOn(planet) && enemyUnitsOn(planet).isEmpty();
         if (!settled) {
             worth += resourceOf(planet, areaIndex).map(ResourceCardDef::capacity).orElse(0);
@@ -254,11 +299,11 @@ public final class Board {
     }
 
     public List<Unit> enemyUnitsIn(PlanetId planet, int areaIndex) {
-        return unitsIn(planet, areaIndex).stream().filter(u -> !UnitQuery.controllerOf(u).equals(me())).toList();
+        return unitsIn(planet, areaIndex).stream().filter(u -> !friendly(UnitQuery.controllerOf(u))).toList();
     }
 
     public List<Unit> enemyUnitsOn(PlanetId planet) {
-        return unitsOn(planet).stream().filter(u -> !UnitQuery.controllerOf(u).equals(me())).toList();
+        return unitsOn(planet).stream().filter(u -> !friendly(UnitQuery.controllerOf(u))).toList();
     }
 
     public int areaIndexOf(Unit unit) {
@@ -341,7 +386,7 @@ public final class Board {
 
     public boolean hasEnemyBaseOn(PlanetId planet) {
         return state().bases().values().stream()
-                .anyMatch(b -> !b.id().owner().equals(me()) && b.planet().equals(planet));
+                .anyMatch(b -> !friendly(b.id().owner()) && b.planet().equals(planet));
     }
 
     public List<Transport> transportsOf(PlayerId player) {
@@ -372,8 +417,9 @@ public final class Board {
                 .toList();
     }
 
+    /** What {@code player} has towards the Normal Victory: his team's points together under Team Play. */
     public int conquestPoints(PlayerId player) {
-        return player(player).conquestPoints();
+        return WinQuery.conquestPointsTowardVictory(state(), player);
     }
 
     /** Areas of {@code planet} where {@code player} has units. */

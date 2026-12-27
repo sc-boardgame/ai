@@ -27,6 +27,8 @@ import engine.query.LeadershipChoiceQuery;
 import engine.query.RegroupingQuery;
 import engine.query.ResourcePaymentQuery;
 import engine.query.UnitQuery;
+import engine.query.VariantQuery;
+import engine.query.WinQuery;
 import engine.state.Base;
 import engine.state.CardId;
 import engine.state.EventCard;
@@ -101,7 +103,7 @@ public final class ReportBuilder {
                 planetsHash(b), ownFaceDown(memory));
         return new SituationReport(
                 extras.gameId(), me.leader(), input.seq(), extras.callKind(), extras.priority(), extras.deadlineMs(),
-                mine.faction().name(), b.broodWar(), phase(b, memory, input), BoardText.render(b), panels(b) + means(b),
+                mine.faction().name(), b.broodWar(), phase(b, memory, input), BoardText.render(b), GameOptions.describe(b) + panels(b) + means(b),
                 hand(mine), eventCardsHeld(b), beliefs(b, memory), extras.candidates(),
                 new SituationReport.ProfileSummary(profile.doctrine().name(), profile.temperament().name(),
                         KnowledgeBase.persona(mine.faction())),
@@ -181,6 +183,7 @@ public final class ReportBuilder {
             Player pl = b.player(p);
             out.append(p.leader()).append(p.equals(b.me()) ? " (you) " : " ").append(pl.faction())
                     .append(pl.eliminated() ? " ELIMINATED" : "")
+                    .append(b.teammate(p).map(t -> ", teammate " + t.leader()).orElse(""))
                     .append(": cp ").append(pl.conquestPoints())
                     .append(", workers ").append(pl.workerPool().available()).append(" free of ")
                     .append(pl.workerPool().available() + pl.workerPool().unavailable()
@@ -307,18 +310,11 @@ public final class ReportBuilder {
             }
         }
         out.append("Event deck: ").append(b.view().eventDeckSize()).append(" cards left, stage reached ").append(stage)
-                .append(", \"The End Draws Near\" resolved ").append(endDrawsNear).append(" (two end the game, WIN-BG-070).\n");
-        int threshold = engine.query.WinQuery.normalVictoryThreshold(b.state(), catalog, b.me());
-        out.append("Conquest pace (cp now + income per round, victory at ").append(threshold).append("): ");
-        for (PlayerId p : b.state().players().keySet().stream().sorted(Comparator.comparing(PlayerId::leader)).toList()) {
-            out.append(p.leader()).append(' ').append(b.conquestPoints(p)).append('+')
-                    .append(income(b, p)).append("; ");
+                .append(b.wonByEliminationOnly() ? ".\n" : ", \"The End Draws Near\" resolved " + endDrawsNear
+                        + " (two end the game, WIN-BG-070).\n");
+        if (!b.wonByEliminationOnly()) {
+            conquestPace(out, b);
         }
-        out.append('\n');
-        b.state().players().keySet().stream().filter(p -> b.conquestPoints(p) + income(b, p) >= threshold)
-                .sorted(Comparator.comparing(PlayerId::leader)).forEach(p -> out.append(p.equals(b.me())
-                        ? "You reach the victory threshold at the end of this round if you keep your conquest income.\n"
-                        : p.leader() + " reaches the victory threshold at the end of this round unless you take conquest income from him.\n"));
         List<SeatMemory.RevealedOrder> reveals = memory.revealedThisRound();
         if (!reveals.isEmpty()) {
             out.append("Orders revealed this round: ");
@@ -342,5 +338,25 @@ public final class ReportBuilder {
                     .append(b.transportsOf(opp).size()).append(" transports.\n");
         }
         return out.toString();
+    }
+
+    /** Who is how close to the Normal Victory; under Team Play each player's numbers are his team's together. */
+    private void conquestPace(StringBuilder out, Board b) {
+        List<PlayerId> players = b.state().players().keySet().stream().filter(p -> !b.player(p).eliminated())
+                .sorted(Comparator.comparing(PlayerId::leader)).toList();
+        out.append("Conquest pace (cp now + income per round, of the cp needed to win): ");
+        StringBuilder close = new StringBuilder();
+        for (PlayerId p : players) {
+            int points = b.conquestPoints(p);
+            int income = VariantQuery.teamOf(b.state(), p).stream().mapToInt(member -> income(b, member)).sum();
+            int threshold = WinQuery.normalVictoryThreshold(b.state(), catalog, p);
+            out.append(p.leader()).append(' ').append(points).append('+').append(income).append(" of ").append(threshold).append("; ");
+            if (points + income >= threshold) {
+                close.append(p.equals(b.me()) ? "You reach the victory threshold at the end of this round if you keep your conquest income.\n"
+                        : b.friendly(p) ? "" : p.leader()
+                        + " reaches the victory threshold at the end of this round unless you take conquest income from him.\n");
+            }
+        }
+        out.append('\n').append(close);
     }
 }

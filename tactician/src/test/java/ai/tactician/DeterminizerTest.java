@@ -8,6 +8,7 @@ import engine.command.Command;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
+import engine.state.Variant;
 import engine.view.PlayerView;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,18 @@ class DeterminizerTest {
             Games.Position pos = Games.playUntil(seed, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
             check(pos, Games.P1, seed);
             check(pos, Games.P2, seed);
+        }
+    }
+
+    @Test
+    void positionsWithOptionalRulesRoundTrip() {
+        for (Variant option : List.of(Variant.SURVIVAL, Variant.DISPOSABLE_SPECIAL_ORDERS, Variant.NO_LEADERSHIP_CARDS,
+                Variant.LARGER_GALAXY, Variant.MORE_STARTING_PLANET_TOKENS)) {
+            Games.Position pos = Games.playUntil(Games.newGame(4, true, 2, option), 4,
+                    s -> Games.topIs(s, Frame.BattleFrame.class), Integer.MAX_VALUE, (state, seat, input, memory, decision) -> {
+                    });
+            check(pos, Games.P1, 7);
+            check(pos, Games.P2, 8);
         }
     }
 

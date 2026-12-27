@@ -7,6 +7,7 @@ import engine.catalog.ResourceCardDef;
 import engine.catalog.SpecialVictoryObjective;
 import engine.query.RegroupingQuery;
 import engine.query.ResourcePaymentQuery;
+import engine.query.VariantQuery;
 import engine.query.WinQuery;
 import engine.state.Base;
 import engine.state.CardId;
@@ -35,6 +36,9 @@ public final class Evaluator {
     public record Score(double total, Map<String, Double> terms) {
     }
 
+    /** What an opponent out of the game is worth where nothing else wins it. */
+    private static final double ELIMINATION = 200;
+
     private final Weights w;
 
     public Evaluator(Weights w) {
@@ -50,14 +54,27 @@ public final class Evaluator {
         Map<String, Double> terms = new LinkedHashMap<>();
         double own = ownTerms(b, seat, terms);
         double best = 0;
+        double sum = 0;
+        int out = 0;
         for (Player p : b.state().players().values()) {
-            if (p.id().equals(seat) || p.eliminated()) {
+            if (b.onOneTeam(p.id(), seat)) {
                 continue;
             }
-            best = Math.max(best, ownTerms(b, p.id(), new LinkedHashMap<>()));
+            if (p.eliminated()) {
+                out++;
+                continue;
+            }
+            double theirs = ownTerms(b, p.id(), new LinkedHashMap<>());
+            best = Math.max(best, theirs);
+            sum += theirs;
         }
         int opponents = Math.max(1, b.state().players().size() - 1);
         double paranoia = -w.paranoia() * best / opponents;
+        if (b.wonByEliminationOnly()) {
+            // Only what the others lose brings the win closer, so it counts as much as our own gain.
+            paranoia = -sum / opponents;
+            own += put(terms, "eliminations", ELIMINATION * out);
+        }
         terms.put("paranoia", paranoia);
         return new Score(own + paranoia, terms);
     }
@@ -71,10 +88,11 @@ public final class Evaluator {
         double total = 0;
 
         int threshold = WinQuery.normalVictoryThreshold(b.state(), b.catalog(), seat);
-        double cp = w.conquestPoints() * p.conquestPoints() * (1 + 2.0 * p.conquestPoints() / threshold);
+        int points = b.conquestPoints(seat);
+        double cp = w.conquestPoints() * points * (1 + 2.0 * points / threshold);
         total += put(terms, "conquestPoints", cp);
         int income = RegroupingQuery.conquestPointsControlled(b.state(), b.catalog(), seat);
-        total += put(terms, "conquestIncome", w.conquestIncome() * income);
+        total += put(terms, "conquestIncome", w.conquestIncome() * income * b.conquestPointValue() / 8.0);
 
         int workers = p.workerPool().available() + p.workerPool().unavailable()
                 + p.workerPool().working().values().stream().mapToInt(Integer::intValue).sum();
@@ -85,7 +103,8 @@ public final class Evaluator {
         total += put(terms, "workers", w.workers() * Math.min(workers, capacity + 2));
         total += put(terms, "resourceCapacity", w.resourceCapacity() * capacity);
         total += put(terms, "territory", w.territory() * territory(b, seat));
-        total += put(terms, "bases", w.bases() * b.basesOf(seat).size());
+        // VAR-BW-200: in Survival a lost base never comes back, and the last one takes the player with it.
+        total += put(terms, "bases", w.bases() * b.basesOf(seat).size() * (VariantQuery.survival(b.state()) ? 2 : 1));
 
         double army = 0;
         Set<PlanetId> planets = new HashSet<>();
@@ -180,6 +199,9 @@ public final class Evaluator {
 
     /** Fraction of the faction's Special Victory objective achieved, in {@code [0, 1]}. */
     public static double objectiveProgress(Board b, PlayerId seat) {
+        if (VariantQuery.galacticConquest(b.state()) || VariantQuery.specialVictoryCardsUnused(b.state())) {
+            return 0; // VAR-BG-010, VAR-BW-185: no Special Victory in this game
+        }
         SpecialVictoryObjective objective = b.catalog().specialVictoryObjectives().get(b.faction(seat));
         if (objective == null) {
             return 0;
@@ -219,7 +241,7 @@ public final class Evaluator {
                 int mine = RegroupingQuery.controlledAreaCount(b.state(), b.catalog(), seat);
                 int bestOther = 0;
                 for (PlayerId other : b.state().players().keySet()) {
-                    if (!other.equals(seat)) {
+                    if (!b.onOneTeam(other, seat)) {
                         bestOther = Math.max(bestOther, RegroupingQuery.controlledAreaCount(b.state(), b.catalog(), other));
                     }
                 }

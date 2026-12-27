@@ -12,6 +12,7 @@ import engine.query.CatalogAvailabilityQuery;
 import engine.query.FactionSheetQuery;
 import engine.query.LeadershipCardOfferingQuery;
 import engine.query.OrderPlacementQuery;
+import engine.query.SetupQuery;
 import engine.state.BattleSide;
 import engine.state.BattleStep;
 import engine.state.CardId;
@@ -119,7 +120,8 @@ public final class Determinizer {
                     p.buildingLevels(), p.moduleCounts(), TreePVector.from(pile),
                     isMe ? p.hand() : HashTreePSet.from(hand), p.discardPile(), p.technologyDeck(),
                     p.playAreaTechnologies(), p.eliminated(), p.resourceTokens(), p.chosenLeadershipCards(),
-                    p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards()));
+                    p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards(),
+                    p.lostComponents()));
         }
 
         // --- the flow stack: battle placeholders and leadership commitments -----------------------
@@ -136,11 +138,12 @@ public final class Determinizer {
 
         // --- the Event deck ---------------------------------------------------------------------
         List<EventCardId> unseenEvents = new ArrayList<>();
-        for (EventCardId id : catalog.eventCards().keySet()) {
+        for (EventCardId id : SetupQuery.eventCardsInGame(state, catalog).keySet()) {
             if (!state.eventCards().containsKey(id)) {
                 unseenEvents.add(id);
             }
         }
+        unseenEvents.sort(java.util.Comparator.comparingInt(EventCardId::index));
         Collections.shuffle(unseenEvents, new java.util.Random(rnd.nextLong()));
         unseenEvents.sort((a, b) -> stageOf(catalog, a).compareTo(stageOf(catalog, b)));
         PMap<EventCardId, EventCard> eventCards = state.eventCards();
@@ -156,6 +159,12 @@ public final class Determinizer {
                         ? new EventCardLocation.Revealed(held.getKey()) : new EventCardLocation.DrawnUnread(held.getKey());
                 eventCards = eventCards.plus(id, new EventCard(id, location));
             }
+        }
+        // The top card's stage is printed on its back: nothing of an earlier stage is left in the deck,
+        // least of all in one rebuilt from the discarded Stage III cards (VAR-BG-030).
+        Stage top = view.eventDeckTopStage();
+        if (top != null) {
+            unseenEvents.removeIf(id -> stageOf(catalog, id).compareTo(top) < 0);
         }
         PVector<EventCardId> deck = TreePVector.from(take(unseenEvents, view.eventDeckSize()));
 
@@ -201,7 +210,8 @@ public final class Determinizer {
             Map<OrderType, Integer> special = new EnumMap<>(OrderType.class);
             for (OrderType t : OrderType.values()) {
                 normal.put(t, sheet.normalOrderTokenCounts().getOrDefault(t, 0));
-                special.put(t, sheet.specialOrderTokenCounts().getOrDefault(t, 0) - p.specialOrderPool().getOrDefault(t, 0));
+                special.put(t, sheet.specialOrderTokenCounts().getOrDefault(t, 0) - p.specialOrderPool().getOrDefault(t, 0)
+                        - p.lostComponents().specialOrders().getOrDefault(t, 0));
             }
             for (SeatMemory.RevealedOrder r : memory.revealedBy(p.id())) {
                 Map<OrderType, Integer> m = r.special() ? special : normal;
@@ -485,7 +495,7 @@ public final class Determinizer {
             List<LeadershipCardId> options = new ArrayList<>();
             for (Map.Entry<LeadershipCardId, LeadershipCardDef> e : catalog.leadershipCards().entrySet()) {
                 if (e.getValue().faction() == p.faction() && e.getValue().stage() == choice.stage()
-                        && !p.chosenLeadershipCards().contains(e.getKey()) && LeadershipCardOfferingQuery.isOffered(e.getValue())) {
+                        && !p.chosenLeadershipCards().contains(e.getKey()) && LeadershipCardOfferingQuery.isOffered(state, e.getValue())) {
                     options.add(e.getKey());
                 }
             }

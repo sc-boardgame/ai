@@ -361,9 +361,11 @@ public final class PlanExecutor {
         }
         List<Command.ExecuteOrder> executes = s.offered(Command.ExecuteOrder.class);
         OrderType type = OrderType.valueOf(o.type().name());
-        Optional<Command.ExecuteOrder> execute = executes.stream()
+        // A gold order the Special Order Pool has no room for still goes at the cost of its token (VAR-BW-170).
+        Optional<Command> execute = executes.stream()
                 .filter(e -> e.starEffectiveType().orElse(type) == type)
-                .min(Comparator.comparing(Command.ExecuteOrder::starTreatAsSpecial));
+                .min(Comparator.comparing(Command.ExecuteOrder::starTreatAsSpecial)).map(Command.class::cast)
+                .or(() -> s.offered(Command.ExecuteOrderRemovingToken.class).stream().findFirst().map(Command.class::cast));
         boolean broke = o.type() == RoundPlan.OrderKind.BUILD && s.board().mine().workerPool().available() == 0
                 && s.board().mine().resourceTokens().values().stream().allMatch(n -> n == 0);
         if (execute.isPresent() && canServe(s.board(), o) && !broke) {
@@ -408,7 +410,7 @@ public final class PlanExecutor {
         List<Integer> areas = new ArrayList<>();
         for (int a = 0; a < b.areaCount(planet); a++) {
             boolean lost = held.contains(new Spot(planet, a)) && !b.enemyUnitsIn(planet, a).isEmpty();
-            if (lost || b.isEmpty(planet, a) && pays(b, planet, a)) {
+            if (b.mayEnter(planet, a) && (lost || b.isEmpty(planet, a) && pays(b, planet, a))) {
                 areas.add(a);
             }
         }
@@ -448,7 +450,7 @@ public final class PlanExecutor {
 
     /** Whether holding the area is worth something without a base: a conquest or a strategic area. */
     private static boolean pays(Board b, PlanetId planet, int area) {
-        return b.area(planet, area).conquestPoints() > 0 || b.broodWar() && b.area(planet, area).strategic();
+        return b.paysByItself(planet, area);
     }
 
     private static double strength(Board b, List<Unit> units) {

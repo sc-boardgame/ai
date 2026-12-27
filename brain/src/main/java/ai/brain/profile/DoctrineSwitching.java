@@ -21,7 +21,7 @@ public final class DoctrineSwitching {
         PlayerId me = b.me();
         Tempo tempo = Tempo.of(b, round);
         int myCp = b.conquestPoints(me);
-        int leader = b.state().players().keySet().stream().filter(p -> !p.equals(me)).mapToInt(b::conquestPoints).max().orElse(0);
+        int leader = b.state().players().keySet().stream().filter(p -> !b.friendly(p)).mapToInt(b::conquestPoints).max().orElse(0);
         return switch (current) {
             case SPECIAL_VICTORY_RUSH -> round >= 4 && Evaluator.objectiveProgress(b, me) <= 0.34
                     ? Optional.of(Doctrine.CP_RACE) : Optional.empty();

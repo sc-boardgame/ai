@@ -40,12 +40,12 @@ public final class ThreatMap {
         for (PlanetId planet : b.placedPlanets()) {
             Threat t = Threat.NONE;
             for (Unit u : b.unitsOn(planet)) {
-                if (!engine.query.UnitQuery.controllerOf(u).equals(defender)) {
+                if (!b.onOneTeam(engine.query.UnitQuery.controllerOf(u), defender)) {
                     t = t.plus(b.strength(u.id()), 1);
                 }
             }
             for (PlayerId enemy : b.state().players().keySet()) {
-                if (enemy.equals(defender)) {
+                if (b.onOneTeam(enemy, defender)) {
                     continue;
                 }
                 // Each neighbour once, however many transports of his lead here.

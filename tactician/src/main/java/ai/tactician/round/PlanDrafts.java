@@ -145,7 +145,7 @@ public final class PlanDrafts {
                 });
             }
             for (int a = 0; a < b.areaCount(target); a++) {
-                if (!b.enemyUnitsIn(target, a).isEmpty() || b.baseIn(target, a).filter(x -> !x.id().owner().equals(b.me())).isPresent()) {
+                if (!b.enemyUnitsIn(target, a).isEmpty() || b.baseIn(target, a).filter(x -> !b.friendly(x.id().owner())).isPresent()) {
                     int area = a;
                     attack(b, target, a).ifPresent(m -> {
                         String goal = "Take area " + area + " of " + target.name();
@@ -397,7 +397,7 @@ public final class PlanDrafts {
      */
     private static boolean pays(Board b, PlanetId planet, int area) {
         return b.standingWorth(planet, area) > 0 && (b.baseOf(b.me(), planet).isPresent()
-                || b.area(planet, area).conquestPoints() > 0 || b.broodWar() && b.area(planet, area).strategic());
+                || b.paysByItself(planet, area)) && b.mayEnter(planet, area);
     }
 
     /** Our units in one area, and how many of them stay. */

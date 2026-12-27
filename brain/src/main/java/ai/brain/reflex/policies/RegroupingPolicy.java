@@ -9,9 +9,11 @@ import engine.catalog.CardDef;
 import engine.catalog.EventCardDef;
 import engine.catalog.EventCardEffect;
 import engine.catalog.LeadershipCardDef;
+import engine.catalog.ResourceType;
 import engine.command.Command;
 import engine.command.EventCardResolution;
 import engine.query.EventCardTurnQuery;
+import engine.query.ResourcePaymentQuery;
 import engine.query.UnitQuery;
 import engine.state.CardId;
 import engine.state.EventCardId;
@@ -22,6 +24,7 @@ import engine.state.ResourceCardId;
 import engine.state.Unit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,8 +49,28 @@ public final class RegroupingPolicy implements Policy {
             case REGROUPING_PLAY_EVENT_CARD -> eventCards(s);
             case DISCARD_TO_HAND_LIMIT -> discard(s);
             case REGROUPING_LEADERSHIP_EFFECT -> leadershipEffect(s);
+            case REGROUPING_CHOICE -> owedTokens(s);
             default -> Optional.empty();
         };
+    }
+
+    /**
+     * Survival's resource tokens in place of conquest points ({@code VAR-BW-200}): split them so that
+     * minerals and gas come out even, counting what our Resource cards and tokens already give.
+     */
+    private Optional<Decision> owedTokens(Situation s) {
+        Board b = s.board();
+        Map<ResourceType, Integer> have = new EnumMap<>(ResourceType.class);
+        b.mine().resourceTokens().forEach((type, n) -> have.merge(type, n, Integer::sum));
+        for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), b.me())) {
+            ResourcePaymentQuery.typeOf(b.state(), b.catalog(), card).ifPresent(type -> have.merge(type,
+                    ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0), Integer::sum));
+        }
+        int gap = have.getOrDefault(ResourceType.MINERAL, 0) - have.getOrDefault(ResourceType.GAS, 0);
+        return s.offered(Command.TakeOwedResourceTokens.class).stream()
+                .min(Comparator.comparingInt(c -> Math.abs(gap + c.tokens().getOrDefault(ResourceType.MINERAL, 0)
+                        - c.tokens().getOrDefault(ResourceType.GAS, 0))))
+                .map(c -> s.decide(c, NAME));
     }
 
     private Optional<Decision> eventCards(Situation s) {

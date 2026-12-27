@@ -4,6 +4,7 @@ import ai.brain.board.Board;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatMemory;
 import engine.command.Command;
+import engine.query.VariantQuery;
 import engine.state.PlanetId;
 
 /**
@@ -34,6 +35,9 @@ public final class SpecialOrderBudget {
     /** A gold token we could not execute if we revealed it: an order slot traded for an Event card. */
     public static final double DEAD = -10;
 
+    /** Disposable Special Orders ({@code VAR-BW-170}): it works, but only once, so only as a tiebreak. */
+    public static final double SPENT = 0.3;
+
     private SpecialOrderBudget() {
     }
 
@@ -45,7 +49,8 @@ public final class SpecialOrderBudget {
     public static boolean executable(Board b, PlanetId planet) {
         return !b.broodWar()
                 || b.controlsStrategicAreaOn(b.me(), planet)
-                || b.specialOrderPoolRoom() > 0;
+                || b.specialOrderPoolRoom() > 0
+                || VariantQuery.allowsDisposableSpecialOrders(b.state());
     }
 
     /**
@@ -80,6 +85,9 @@ public final class SpecialOrderBudget {
         if (b.controlsStrategicAreaOn(b.me(), c.planet())) {
             return REDUNDANT;
         }
-        return roomLeft(b, memory) > 0 ? USEFUL : DEAD;
+        if (roomLeft(b, memory) > 0) {
+            return USEFUL;
+        }
+        return VariantQuery.allowsDisposableSpecialOrders(b.state()) ? SPENT : DEAD;
     }
 }
