@@ -10,7 +10,6 @@ import engine.catalog.CatalogFixtures;
 import engine.catalog.ResourceType;
 import engine.catalog.Side;
 import engine.command.Command;
-import engine.state.LeadershipCardId;
 import engine.state.LeadershipCardResolution;
 import engine.state.OrderType;
 import engine.state.PlayerId;
@@ -50,7 +49,9 @@ final class LoggedOpening implements Bot {
     static LoggedOpening person(Bot rest) {
         return new LoggedOpening(rest, List.of(
                 offered(c -> c instanceof Command.ChooseFaction f && f.faction().name().equals("RAYNOR")),
-                legal -> storageFacilities(),
+                offered(c -> c instanceof Command.ChooseLeadershipCard l && named(l, "Storage Facilities")
+                        && l.resolution().equals(Optional.of(new LeadershipCardResolution.GrantsResourceTokensChoice(
+                                Map.of(ResourceType.MINERAL, 3))))),
                 offered(c -> c instanceof Command.PlacePlanet p && p.planet().name().equals("halcyon")),
                 offered(c -> c instanceof Command.DeclineBasePlacement),
                 offered(c -> attached(c, "antiga_prime", "halcyon", Side.SOUTH, Side.NORTH)),
@@ -115,14 +116,6 @@ final class LoggedOpening implements Bot {
 
     private static Step offered(Predicate<Command> meant) {
         return legal -> legal.stream().filter(meant).findFirst();
-    }
-
-    /** The engine accepts this card with a choice of tokens but doesn't list it among the legal commands. */
-    private static Optional<Command> storageFacilities() {
-        LeadershipCardId card = CatalogFixtures.m1Stub().leadershipCards().entrySet().stream()
-                .filter(e -> e.getValue().printedName().equals("Storage Facilities")).findFirst().orElseThrow().getKey();
-        return Optional.of(new Command.ChooseLeadershipCard(new PlayerId("player1"), card,
-                Optional.of(new LeadershipCardResolution.GrantsResourceTokensChoice(Map.of(ResourceType.MINERAL, 3)))));
     }
 
     private static boolean attached(Command c, String planet, String to, Side at, Side with) {
