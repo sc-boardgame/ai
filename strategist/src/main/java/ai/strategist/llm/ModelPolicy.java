@@ -50,9 +50,9 @@ public record ModelPolicy(Map<CallKind, Call> calls, String chatModel) {
         return new Call(c.model(), c.effort(), c.adaptiveThinking(), Duration.ofMinutes(3), c.maxTokens());
     }
 
-    /** The in-game chat: a small model with little thought. */
+    /** The in-game chat: a small model, which needs a thought to tell whether it is meant. */
     public Call forTalk() {
-        return new Call(chatModel, Effort.LOW, true, Duration.ofSeconds(30), 3000);
+        return new Call(chatModel, Effort.MEDIUM, true, Duration.ofSeconds(30), 4000);
     }
 
     /** The same policy with one kind's model id replaced. */

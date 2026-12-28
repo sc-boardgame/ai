@@ -2,11 +2,13 @@ package ai.app;
 
 import ai.api.TableTalk;
 import ai.brain.board.Board;
-import ai.brain.board.BoardText;
 import ai.brain.seat.BattleLog;
 import ai.strategist.client.StrategistClient;
+import ai.strategist.context.TableText;
 import engine.catalog.Catalog;
 import engine.state.GameState;
+import engine.state.OrderType;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
@@ -16,8 +18,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
-import java.util.function.Consumer;
+import java.util.TreeSet;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -43,6 +46,16 @@ final class TableChat implements Audience, Runnable {
         PlayerView view() throws IOException, InterruptedException;
     }
 
+    /** The part of the seat that plays. Hints go to it, and what it says about moves the others have seen comes back. */
+    interface Planner {
+        void heard(String hint);
+
+        /** Why this seat gave the order that was just revealed, as the others may know it, or empty. */
+        String reason(OrderType type, PlanetId planet);
+
+        String reasonToDefend(PlanetId planet);
+    }
+
     record ChatMessage(long id, String from, boolean ai, String text) {
     }
 
@@ -55,12 +68,16 @@ final class TableChat implements Audience, Runnable {
     private static final Duration SEATING = Duration.ofSeconds(5);
     static final Duration PAUSE = Duration.ofSeconds(3);
     static final int PER_ROUND = 40;
-    static final int MOMENTS_PER_ROUND = 4;
-    static final int HINTS_PER_ROUND = 3;
+    static final int MOMENTS_PER_ROUND = 1;
+    static final int HINTS_PER_ROUND = 5;
     static final String BUSY = "Enough talk for this round, I have a war to run.";
     static final String SPENT = "That was all the small talk I had for this game. Let the units speak.";
 
+    /** One answer in this many may be a joke. */
+    static final int JOKE_EVERY = 4;
+
     private static final int SHOWN_MESSAGES = 20;
+    private static final int REMEMBERED = 10;
     private static final int FAILURES = 3;
     private static final Duration PATIENCE = Duration.ofSeconds(40);
     private static final Duration NOTHING_TO_DO = Duration.ofHours(1);
@@ -69,7 +86,7 @@ final class TableChat implements Audience, Runnable {
     private final Catalog catalog;
     private final Table table;
     private final StrategistClient strategist;
-    private final Consumer<String> hints;
+    private final Planner planner;
     private final String gameId;
     private final LongSupplier nanos;
 
@@ -99,15 +116,22 @@ final class TableChat implements Audience, Runnable {
     private Long lastCall;
     private int place;
     private BattleLog battles = BattleLog.NONE;
+    private final TableStory story;
+    private final List<String> said = new ArrayList<>();
+    private int plainAnswers;
+    /** The seats known to be played by an AI. */
+    private final TreeSet<String> ais = new TreeSet<>();
 
-    TableChat(PlayerId seat, Catalog catalog, Table table, StrategistClient strategist, Consumer<String> hints, String gameId, LongSupplier nanos) {
+    TableChat(PlayerId seat, Catalog catalog, Table table, StrategistClient strategist, Planner planner, String gameId, LongSupplier nanos) {
         this.seat = seat;
         this.catalog = catalog;
         this.table = table;
         this.strategist = strategist;
-        this.hints = hints;
+        this.planner = planner;
         this.gameId = gameId;
         this.nanos = nanos;
+        this.story = new TableStory(seat, catalog, planner);
+        ais.add(seat.leader());
     }
 
     // ---- what happens at the table -------------------------------------------------------------
@@ -131,6 +155,15 @@ final class TableChat implements Audience, Runnable {
         if (message.id() <= missedFrom || chat.stream().anyMatch(m -> m.id() == message.id())) {
             return false;
         }
+        if (message.ai()) {
+            ais.add(message.from());
+        }
+        if (message.from().equals(seat.leader())) {
+            said.add(message.text());
+            if (said.size() > REMEMBERED) {
+                said.remove(0);
+            }
+        }
         chat.add(message);
         chat.sort(Comparator.comparingLong(ChatMessage::id));
         if (chat.size() > SHOWN_MESSAGES) {
@@ -152,6 +185,7 @@ final class TableChat implements Audience, Runnable {
     @Override
     public synchronized void onEvent(RedactedEvent event) {
         battles = battles.afterEvent(event);
+        story.onEvent(event, battles);
         switch (event) {
             case RedactedEvent.PlanningPhaseBegan _ -> {
                 calls = 0;
@@ -204,8 +238,7 @@ final class TableChat implements Audience, Runnable {
     }
 
     private static String units(List<String> lost) {
-        return lost.isEmpty() ? "nothing" : lost.stream().distinct().map(u -> lost.stream().filter(u::equals).count() + " " + u)
-                .collect(Collectors.joining(" and "));
+        return TableStory.counted(lost);
     }
 
     // ---- the seat's own thread -----------------------------------------------------------------
@@ -247,7 +280,7 @@ final class TableChat implements Audience, Runnable {
     }
 
     /** What the seat reacts to. */
-    private record Turn(List<TableTalk.Line> chat, String moment) {
+    private record Turn(List<TableTalk.Line> chat, String moment, String story, String name, List<String> said, boolean mayJoke) {
     }
 
     /** Does what is due and says how long there is nothing more to do, unless something happens. */
@@ -269,7 +302,7 @@ final class TableChat implements Audience, Runnable {
                 calls++;
                 lastCall = now;
                 turn = new Turn(chat.stream().map(m -> new TableTalk.Line(m.from(), m.ai(), m.id() > answeredTo && !m.from().equals(seat.leader()), m.text()))
-                        .toList(), moment);
+                        .toList(), moment, story.text(), name(), List.copyOf(said), !moment.isEmpty() || plainAnswers >= JOKE_EVERY - 1);
             } else if (!unanswered || excused || failedCalls >= FAILURES) {
                 dealtWith();
                 return NOTHING_TO_DO;
@@ -290,6 +323,11 @@ final class TableChat implements Audience, Runnable {
         long turn = QUIET.toNanos() + STAGGER.toNanos() * place;
         long at = unanswered ? Math.min(lastWritten + turn, firstUnanswered + LONGEST_QUIET.toNanos() + STAGGER.toNanos() * place) : momentAt + turn;
         return lastCall == null ? at : Math.max(at, lastCall + PAUSE.toNanos());
+    }
+
+    /** What the manager calls this seat on everybody's screen: AI players are numbered by seat if there are several. */
+    private String name() {
+        return ais.size() == 1 ? "AI" : "AI " + (ais.headSet(seat.leader()).size() + 1);
     }
 
     private void dealtWith() {
@@ -360,11 +398,13 @@ final class TableChat implements Audience, Runnable {
         // The board as far as everybody can see it, and nothing else of what this seat knows.
         Board b = new Board(table.view(), catalog);
         Optional<PlayerId> ally = b.teammate(seat);
-        TableTalk talk = new TableTalk(gameId, seat.leader(), b.faction(seat).name(),
+        Map<String, String> factions = b.state().players().keySet().stream().collect(Collectors.toMap(PlayerId::leader, p -> b.faction(p).name()));
+        TableTalk talk = new TableTalk(gameId, seat.leader(), turn.name(),
                 b.state().players().keySet().stream().filter(p -> !p.equals(seat) && !ally.equals(Optional.of(p))).map(PlayerId::leader).sorted().toList(),
-                ally.map(PlayerId::leader).stream().toList(), BoardText.render(b), turn.moment(), turn.chat());
+                ally.map(PlayerId::leader).stream().toList(),
+                new TableTalk.Table(b.broodWar(), factions, TableText.situation(b), turn.story()), turn.moment(), turn.chat(), turn.said(), turn.mayJoke());
         TableTalk.Answer answer = strategist.talk(talk, PATIENCE);
-        boolean asked = talk.chat().stream().anyMatch(TableTalk.Line::fresh);
+        boolean asked = talk.asked();
         synchronized (this) {
             failedCalls = answer.why().isEmpty() ? 0 : failedCalls + 1;
             outOfTokens |= answer.spent();
@@ -376,10 +416,13 @@ final class TableChat implements Audience, Runnable {
             return;
         }
         if (asked && !answer.hint().isBlank() && mayPassOn()) {
-            hints.accept(answer.hint());
+            planner.heard(answer.hint());
         }
         String line = presentable(answer.say());
         if (!line.isEmpty()) {
+            synchronized (this) {
+                plainAnswers = turn.mayJoke() ? 0 : plainAnswers + 1;
+            }
             table.say(line);
         }
     }

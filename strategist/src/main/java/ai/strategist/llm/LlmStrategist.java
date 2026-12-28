@@ -121,7 +121,9 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
         }
         try {
             Said said = Json.read(reply.text(), Said.class);
-            return new TalkResponse(new TableTalk.Answer(said.say(), said.hint(), "", false), reply.usage());
+            // A small model likes to talk: what it says to messages it finds are not for it is dropped here.
+            boolean speaks = !talk.asked() || !talk.moment().isEmpty() || said.concernsUs();
+            return new TalkResponse(new TableTalk.Answer(speaks ? said.say() : "", said.concernsUs() ? said.hint() : "", "", false), reply.usage());
         } catch (IllegalArgumentException e) {
             return new TalkResponse(TableTalk.Answer.none("malformed answer: " + e.getMessage()), reply.usage());
         }
@@ -131,7 +133,10 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
         return new ModelPolicy.Call(policy.forKind(CallKind.DEEP).model(), c.effort(), c.adaptiveThinking(), c.timeout(), c.maxTokens());
     }
 
-    private record Said(String say, String hint) {
+    private record Said(String concerns, String say, String hint) {
+        boolean concernsUs() {
+            return "you".equals(concerns) || "about_you".equals(concerns);
+        }
     }
 
     /** What came back: the whole text, or why there is none, with the HTTP status if the provider refused. */

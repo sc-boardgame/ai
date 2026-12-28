@@ -25,12 +25,33 @@ public final class RulesDigest {
     private static final Pattern SECTION = Pattern.compile("^## ([A-Z]+) — (.*)$");
     private static final Pattern MARKER = Pattern.compile("\\*\\*\\(replaced under Brood War → [A-Z-]+\\d+\\)\\*\\*\\s*|_\\((Brood War|supersedes [^)]*)\\)_\\s*");
     private static final Set<Integer> BATTLE_KEPT = Set.of(40);
+    /** What people ask about in the chat but the planner does not decide: control, who can hit whom, the abilities. */
+    private static final List<String> TALK_SECTIONS = List.of("CORE", "GVF", "KEY");
+    private static final String ID = "[A-Z]+-B[GW]-(?:\\d{3}|\\*)";
+    /** The number at the start of a rule, a bracket that only points elsewhere, and a pointer at the end of a sentence or bracket. */
+    private static final Pattern POINTER = Pattern.compile("(?<=^- )\\[" + ID + "\\] |\\s*\\((?:(?:see|cf\\.|per|usable per) )?" + ID + "[^()]*\\)|[;:,] see " + ID + "(?=[).])| \\([^()]*see "
+            + ID + "\\)", Pattern.MULTILINE);
+    private static final Pattern MENTION = Pattern.compile(ID);
 
     private RulesDigest() {
     }
 
     public static String extract(String rulesMarkdown, boolean broodWar) {
-        StringBuilder out = new StringBuilder("# Rules digest\n\nRule ids in brackets are the engine's; cite them in notes.\n");
+        return "# Rules digest\n\nRule ids in brackets are the engine's; cite them in notes.\n" + sections(rulesMarkdown, broodWar, false);
+    }
+
+    /** The rules for the in-game chat: whole battles and the abilities too, and no rule ids, which nobody at a table says. */
+    public static String forTalk(String rulesMarkdown, boolean broodWar) {
+        return withoutNumbers("# The rules\n" + sections(rulesMarkdown, broodWar, true));
+    }
+
+    /** The same text without rule numbers, which mean nothing to players. */
+    static String withoutNumbers(String text) {
+        return MENTION.matcher(POINTER.matcher(text.replaceAll("\\(" + ID + ", (Stage III only) " + ID, "($1")).replaceAll("")).replaceAll("another rule");
+    }
+
+    private static String sections(String rulesMarkdown, boolean broodWar, boolean talk) {
+        StringBuilder out = new StringBuilder();
         String section = null;
         StringBuilder rule = null;
         boolean keepRule = false;
@@ -40,7 +61,7 @@ public final class RulesDigest {
                 flush(out, rule, keepRule);
                 rule = null;
                 String prefix = s.group(1);
-                boolean wanted = SECTIONS.contains(prefix) || (broodWar && BROOD_WAR_SECTIONS.contains(prefix));
+                boolean wanted = SECTIONS.contains(prefix) || (broodWar && BROOD_WAR_SECTIONS.contains(prefix)) || (talk && TALK_SECTIONS.contains(prefix));
                 section = wanted ? prefix : null;
                 if (wanted) {
                     out.append("\n## ").append(prefix).append(" — ").append(s.group(2).trim()).append('\n');
@@ -57,7 +78,7 @@ public final class RulesDigest {
                 boolean bw = r.group(3).equals("BW");
                 int number = Integer.parseInt(r.group(4));
                 keepRule = broodWar ? !struck : !bw;
-                if (keepRule && section.equals("BTL")) {
+                if (keepRule && !talk && section.equals("BTL")) {
                     keepRule = number >= 250 || BATTLE_KEPT.contains(number);
                 }
                 rule = new StringBuilder("- [").append(r.group(2)).append('-').append(r.group(3)).append('-')

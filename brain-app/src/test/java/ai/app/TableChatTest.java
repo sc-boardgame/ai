@@ -7,9 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.api.SituationReport;
 import ai.api.TableTalk;
 import ai.app.TableChat.ChatMessage;
+import ai.brain.board.Board;
 import ai.brain.fixtures.Games;
 import ai.strategist.client.StrategistClient;
+import ai.strategist.context.TableText;
 import engine.state.Frame;
+import engine.state.OrderType;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
@@ -61,7 +64,22 @@ class TableChatTest {
             asked.add(talk);
             return answer;
         }
-    }, hints::add, "g", () -> now);
+    }, new TableChat.Planner() {
+        @Override
+        public void heard(String hint) {
+            hints.add(hint);
+        }
+
+        @Override
+        public String reason(OrderType order, PlanetId planet) {
+            return "I need " + order.name().toLowerCase() + " on " + planet.name();
+        }
+
+        @Override
+        public String reasonToDefend(PlanetId planet) {
+            return "";
+        }
+    }, "g", () -> now);
 
     private void hears(String from, boolean ai, String text) {
         chat.onChat(new ChatMessage(nextId++, from, ai, text));
@@ -94,7 +112,7 @@ class TableChatTest {
         assertEquals(List.of("player1"), talk.opponents());
         assertEquals(List.of(new TableTalk.Line("player1", false, true, "What are you up to?")), talk.chat());
         PlayerView theirs = position.inputFor(Games.P1).view();
-        assertEquals(ai.brain.board.BoardText.render(new ai.brain.board.Board(theirs, Games.CATALOG)), talk.board(), "what the opponent sees too");
+        assertEquals(TableText.situation(new Board(theirs, Games.CATALOG)), talk.table().situation(), "what the opponent sees too");
     }
 
     @Test
@@ -253,6 +271,49 @@ class TableChatTest {
         chat.roundWentWrong(List.of("something"));
         pass(LONG);
         assertEquals(List.of(), asked);
+    }
+
+    @Test
+    void itKnowsItsNameOnTheScreenAndWhatItSaidBefore() throws Exception {
+        chat.onConnected();
+        hears("player2", true, "Watch out.");
+        hears("player1", false, "you there?");
+        pass(LONG);
+        assertEquals("AI", asked.get(0).name());
+        assertEquals(List.of("Watch out."), asked.get(0).said());
+        hears("player1", true, "Beep.");
+        hears("player3", false, "and now?");
+        pass(LONG);
+        assertEquals("AI 2", asked.get(1).name(), "numbered by seat once there are two");
+    }
+
+    @Test
+    void onlyNowAndThenAJokeIsWelcome() throws Exception {
+        chat.onConnected();
+        for (int i = 0; i < 2 * TableChat.JOKE_EVERY; i++) {
+            hears("player1", false, "question " + i);
+            pass(LONG);
+        }
+        assertEquals(List.of(false, false, false, true, false, false, false, true), asked.stream().map(TableTalk::mayJoke).toList());
+        chat.roundWentWrong(List.of("lost the base on CHAR/1"));
+        pass(LONG);
+        assertTrue(asked.get(asked.size() - 1).mayJoke());
+    }
+
+    @Test
+    void itsReasonIsToldOnlyForAnOrderThatIsOpen() throws Exception {
+        chat.onConnected();
+        PlanetId moria = new PlanetId("moria");
+        hears("player1", false, "what now?");
+        pass(LONG);
+        assertFalse(asked.get(0).table().story().contains("your reason"));
+        chat.onEvent(new RedactedEvent.OrderRevealed(ME, OrderType.BUILD, moria, false));
+        chat.onEvent(new RedactedEvent.OrderRevealed(Games.P1, OrderType.RESEARCH, moria, false));
+        hears("player1", false, "why?");
+        pass(LONG);
+        String story = asked.get(1).table().story();
+        assertTrue(story.contains("- player2: build order on moria (your reason: I need build on moria)\n"), story);
+        assertTrue(story.contains("- player1: research order on moria, going on now\n"), story);
     }
 
     @Test

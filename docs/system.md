@@ -415,8 +415,8 @@ rendered. The module depends on Jackson alone.
   many may be taken), `universe` (planets with id, name, area count and whether we may place
   there; player ids; round and cycle) and `assumptions`. `key()` is `seat#seq#callKind`, the
   idempotency key of `POST /v1/situations`.
-- **`RoundPlan`** — `goal`, `orders[{type, planet, purpose, moves, buys}]` in the order they should
-  be **executed**, `notes`. A move is `{unit, count, from, fromArea, toArea}`, a purchase
+- **`RoundPlan`** — `goal`, `orders[{type, planet, purpose, reason, moves, buys}]` in the order they should
+  be **executed** (`reason` is what the other players may hear once the order is open), `notes`. A move is `{unit, count, from, fromArea, toArea}`, a purchase
   `{item, count, area, toPlanet}`; an area of −1 leaves it open. Every shape is closed so the same
   JSON schema, `ai/api/plan-schema.json`, is handed to the model for structured output; a test pins
   its properties and enums to the records.
@@ -576,15 +576,20 @@ manager's to decide. The review counts towards `SC_TOKEN_CAP` and is left out wh
 battles, failed orders, greeting and the result, on its own thread. Opponents write there, so:
 
 - The text goes into a call of its own (`TalkPrompt`), quoted as JSON and introduced as opponents'
-  words. That call sees the public board only: no hand, no face-down orders, no plan.
+  words. That call sees what is open to everybody: the board, the rules and the factions' cards, and the
+  course of the game (`TableStory`). No hand, no face-down orders, no plan. For its own orders it also
+  gets the plan's `reason`, once they are revealed.
+- The model first decides whom a message concerns; between others, or when it needs no reply, the seat
+  stays silent. It sees its own last lines, so as not to repeat them, and may joke only about something that
+  just happened or in every fourth answer.
 - The planner never sees the text. It gets at most a short `hint` in the chat call's own words, marked
   as an opponent's advice, for this round and the next. From then on the `Diary` leaves out everything
   the model put into words, so that the chat cannot write into the notebook.
 - A small model writes (`Provider.chatModel()`, or `SC_MODEL_CHAT`; the plan's model where the key has no
-  access to it): one call at most every 3 s and 40 per round (4 of them unasked), only for messages from
+  access to it): one call at most every 3 s and 40 per round (one of them unasked), only for messages from
   people, and a quarter of `SC_TOKEN_CAP` in all, which counts towards the cap. When that is used up it
   says so once.
-- At most 3 hints per round go on to the planner.
+- At most 5 hints per round go on to the planner.
 
 A seat without a strategist does not chat.
 

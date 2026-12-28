@@ -76,7 +76,7 @@ public final class DeskGame {
         LlmStrategist strategist = new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel(), Provider.ANTHROPIC.chatModel()));
         ContextBuilder context = new ContextBuilder(catalog, notebook);
         return new InProcessStrategistClient(new Scheduler(strategist, r -> new PlanRequest(r, context.prompt(r))),
-                r -> strategist.review(r, context.prompt(r)).answer(), t -> strategist.talk(t, TalkPrompt.of(t)).answer());
+                r -> strategist.review(r, context.prompt(r)).answer(), t -> strategist.talk(t, TalkPrompt.of(t, catalog)).answer());
     }
 
     /** Stands in for the API: files instead of a network call. */
