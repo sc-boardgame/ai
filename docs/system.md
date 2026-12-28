@@ -94,6 +94,7 @@ sets one temperature per decision family.
 | `ResearchPolicy` | always draw the Combat cards; buy the priciest affordable technology with the most copies among those for units we field now (`TechnologyFit`: a technology for units we could only build ranks below, one for units we can neither field nor build — Cloaking Field without an Arbiter, Charon Boosters without a Goliath — below every usable one); special capability: the extra Event card |
 | `BattlePolicy` | guard token if offered; pair where we can target and they cannot; support the weakest skirmish it can help; best matching standard card to the skirmish with the most at stake — unless no card of ours can turn it (`SkirmishOutlook`: our strongest card neither destroys their front line nor survives the weakest card that matches theirs, with support, bonuses and our best reinforcement counted), when the card our army has the least use for goes there instead (provider `reflex.battle.sacrifice`), the deck play between a card none of our units match and one they do, and no reinforcement follows — deck play when the hand is weak, reinforcement only where its icon applies; casualty choices lose the cheapest own unit and take the strongest enemy; retreat where the most retreating units survive (`Board.retreatSurvivors`: the engine's own restriction and unit-limit admission, `BTL-BG-310`), then onto what standing there earns that we do not hold yet (`Board.standingWorth`: a conquest point, a strategic area), then the active planet, our base, our own units |
 | `RegroupingPolicy` | Event card by printed-effect worth and resolution fit (units onto base planets, depletion onto opponents); discard composed as the weakest cards down to the hand limit; a Strategy card's offer as the phase opens is always taken |
+| `CardOfferPolicy` | what a card in play offers outside battles: Maelstrom against an attack on Dark Archons, Conclave Fleet onto the planet a Mobilize goes to, a hero's place and return where an enemy may come, Gantrithor's revenge on the best target, Kerrigan's technology always, the Warp Gate when the units are worth more elsewhere |
 | `DefaultPolicy` | confirm > pass > decline > act > undo > destroy |
 
 ## 5. Profiles (`ai.brain.profile`)
@@ -553,6 +554,9 @@ Then it thinks again at every decision that matters, each within `SC_PLAN_WAIT`:
   choice, the battle cards as a battle starts. Double Time is not asked about before a Mobilize, which costs
   no workers. Specialized Strategy chooses from the discard pile and the engine's own pick, because the view
   hides what is left in the deck.
+- **Leadership cards and technologies in play** (`choice`): the Warp Gate, where a hero goes and whether
+  Torrasque returns, Kerrigan's technology, what Gantrithor takes along, Conclave Fleet, and Maelstrom when a
+  Dark Archon stands on the planet.
 
   His picks are played in turn; choices of payment, casualties and reactions stay with the fast layer.
 

@@ -51,7 +51,7 @@ class EventCardsInPlayTest {
     }
 
     /** Plans with the best draft or what is left of the plan, and answers a question with the option that starts like this. */
-    private static final class Picks implements StrategistClient {
+    static final class Picks implements StrategistClient {
         final List<SituationReport> questions = new ArrayList<>();
         private final String start;
 
@@ -78,10 +78,10 @@ class EventCardsInPlayTest {
         }
     }
 
-    private record Played(Decision decision, PlanSeat seat, Picks client, PlayerId me, SeatInput input, SeatMemory memory) {
+    record Played(Decision decision, PlanSeat seat, Picks client, PlayerId me, SeatInput input, SeatMemory memory) {
     }
 
-    private static Played play(Games.Position at, PlayerId me, String pick) {
+    static Played play(Games.Position at, PlayerId me, String pick) {
         Picks client = new Picks(pick);
         PlanSeat seat = new PlanSeat(me, Games.CATALOG, 11, client, "g", Duration.ofSeconds(60));
         SeatInput input = at.inputFor(me);

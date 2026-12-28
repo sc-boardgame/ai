@@ -6,6 +6,7 @@ import ai.brain.plan.OrderPlanner;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.reflex.policies.BattlePolicy;
 import ai.brain.reflex.policies.BuildPolicy;
+import ai.brain.reflex.policies.CardOfferPolicy;
 import ai.brain.reflex.policies.DefaultPolicy;
 import ai.brain.reflex.policies.ExecutionPolicy;
 import ai.brain.reflex.policies.MobilizePolicy;
@@ -65,6 +66,7 @@ public final class ReflexBot implements Bot {
         Policy research = new ResearchPolicy();
         Policy battle = new BattlePolicy();
         Policy regrouping = new RegroupingPolicy();
+        Policy offers = new CardOfferPolicy();
         this.chains = Map.ofEntries(
                 Map.entry(Cluster.SETUP_CHOOSE_FACTION, List.of(setup)),
                 Map.entry(Cluster.SETUP_CHOOSE_LEADERSHIP, List.of(setup)),
@@ -79,6 +81,7 @@ public final class ReflexBot implements Bot {
                 Map.entry(Cluster.PLANNING_CLOSE_CHOICE, List.of(planning)),
                 Map.entry(Cluster.EXECUTION_REVEAL, List.of(execution)),
                 Map.entry(Cluster.EXECUTION_EXECUTE_OR_EVENT, List.of(execution)),
+                Map.entry(Cluster.EXECUTION_REVEAL_REACTION, List.of(offers)),
                 Map.entry(Cluster.BUILD_PURCHASES, List.of(build)),
                 Map.entry(Cluster.MOBILIZE_MOVE_UNITS, List.of(mobilize)),
                 Map.entry(Cluster.DEFEND_MOVE_UNITS, List.of(mobilize)),
@@ -94,6 +97,8 @@ public final class ReflexBot implements Bot {
                 Map.entry(Cluster.REGROUPING_PLAY_EVENT_CARD, List.of(regrouping)),
                 Map.entry(Cluster.REGROUPING_STRATEGY_CHOICE, List.of(regrouping)),
                 Map.entry(Cluster.REGROUPING_LEADERSHIP_EFFECT, List.of(regrouping)),
+                Map.entry(Cluster.REGROUPING_CHOICE, List.of(regrouping, offers)),
+                Map.entry(Cluster.HERO_RETALIATION, List.of(offers)),
                 Map.entry(Cluster.DISCARD_TO_HAND_LIMIT, List.of(regrouping)));
     }
 

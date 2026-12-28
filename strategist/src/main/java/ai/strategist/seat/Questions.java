@@ -6,6 +6,7 @@ import ai.brain.plan.SpecialOrderBudget;
 import ai.brain.reflex.CommandKinds;
 import ai.brain.reflex.Situation;
 import ai.brain.reflex.policies.BattlePolicy;
+import ai.brain.reflex.policies.CardOfferPolicy;
 import ai.brain.reflex.policies.PlanningPolicy;
 import ai.brain.reflex.policies.RegroupingPolicy;
 import ai.brain.router.Cluster;
@@ -19,17 +20,20 @@ import engine.catalog.AreaRestriction;
 import engine.catalog.CardDef;
 import engine.catalog.EventCardDef;
 import engine.catalog.LeadershipCardDef;
+import engine.catalog.LeadershipCardEffect;
 import engine.catalog.UnitDef;
 import engine.catalog.UnitDefId;
 import engine.command.Command;
 import engine.query.BattleQuery;
 import engine.query.CombatCardQuery;
+import engine.query.LeadershipChoiceQuery;
 import engine.query.ScenarioQuery;
 import engine.query.UnitQuery;
 import engine.state.BattleSide;
 import engine.state.CardId;
 import engine.state.EventCardId;
 import engine.state.Frame;
+import engine.state.HeroRetaliationTarget;
 import engine.state.LeadershipCardId;
 import engine.state.OrderType;
 import engine.state.PlanetId;
@@ -37,7 +41,9 @@ import engine.state.PlayerId;
 import engine.state.RouteId;
 import engine.state.Skirmish;
 import engine.state.Transport;
+import engine.state.Unit;
 import engine.state.UnitId;
+import engine.state.UnitLocation;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,7 +92,10 @@ final class Questions {
             case BATTLE_RETREAT -> q.retreat(battle.orElseThrow(), legal);
             case PLANNING_CLOSE_CHOICE -> q.bonusOrder(legal);
             case EXECUTION_EXECUTE_OR_EVENT -> s.memory().revealed().ifPresent(o -> q.beforeOrder(o, legal));
+            case EXECUTION_REVEAL_REACTION -> s.memory().lastRevealed().ifPresent(o -> q.reaction(o, legal));
             case REGROUPING_STRATEGY_CHOICE -> q.strategyCard(legal);
+            case REGROUPING_CHOICE -> q.leadershipOffer(legal);
+            case HERO_RETALIATION -> q.retaliation(legal);
             case REGROUPING_PLAY_EVENT_CARD -> q.eventCards(legal);
             case SETUP_CHOOSE_EVENT_CARDS -> q.scenarioCards(legal);
             case SETUP_CHOOSE_LEADERSHIP, REGROUPING_LEADERSHIP -> q.leadership(legal);
@@ -392,6 +401,104 @@ final class Questions {
                 default -> { }
             }
         }
+    }
+
+    /** Maelstrom and Conclave Fleet, as somebody's Mobilize is revealed. */
+    private void reaction(SeatMemory.RevealedOrder order, List<Command> legal) {
+        text.append(order.owner().equals(b.me()) ? "You reveal your" : order.owner().leader() + " reveals his").append(" MOBILIZE on ")
+                .append(order.planet().name()).append("; no unit has moved yet. Do you react?\n");
+        for (Command c : legal) {
+            switch (c) {
+                case Command.UseMaelstromReaction x -> {
+                    List<Integer> areas = CardOfferPolicy.shielded(b, x.card(), order.planet());
+                    if (!areas.isEmpty()) {
+                        option(card(x.card()) + " It would close area " + areas.stream().map(String::valueOf).collect(Collectors.joining(" and "))
+                                + " of " + order.planet().name() + " to him for this order", x);
+                    }
+                }
+                case Command.UseConclaveFleetReaction x -> option("Land " + names(List.copyOf(x.units())) + " from Conclave Fleet at your base in "
+                        + x.planet().name() + "/" + x.areaIndex(), x);
+                case Command.DeclineOrderRevealReaction x -> option("Do nothing now", x);
+                default -> { }
+            }
+        }
+    }
+
+    /** What a Leadership card in play offers as the Regrouping Phase ends: the Warp Gate, Torrasque, Sarah Kerrigan's technology. */
+    private void leadershipOffer(List<Command> legal) {
+        legal.stream().filter(c -> c instanceof Command.PlaceHero).findFirst()
+                .ifPresent(c -> text.append("You place the hero of your new Leadership card in a friendly area. Where?\n"));
+        for (Command c : legal) {
+            switch (c) {
+                case Command.PlaceHero x -> hero(x, x.planet(), x.areaIndex(), x.destroyedForFigure());
+                case Command.UseWarpGateRelocation x -> option("Move them to " + x.planet().name() + "/" + area(x.planet(), x.areaIndex())
+                        + occupants(x.planet(), x.areaIndex()), x);
+                case Command.DeclineWarpGateRelocation x -> {
+                    text.append("The Regrouping Phase ends. ").append(gate(legal)).append(" may move, all together, to one friendly or empty area on any ")
+                            .append("planet, without a transport. The gate stays where it is. Do they?\n");
+                    option("They stay", x);
+                }
+                case Command.RespawnHero x -> hero(x, x.planet(), x.areaIndex(), x.destroyedForFigure());
+                case Command.DeclineHeroRespawn x -> {
+                    text.append("The Regrouping Phase ends, and your fallen hero may return to the board for free. Where?\n");
+                    option("Not this round", x);
+                }
+                case Command.ResearchFreeHeroTechnology x -> option("Take them", x);
+                case Command.DeclineFreeHeroTechnology x -> {
+                    text.append("Your hero is on the board, and you may research the technology made for it for free: ");
+                    text.append(freeTechnology());
+                    text.append(" The cards join your Combat deck.\n");
+                    option("Leave them", x);
+                }
+                default -> { }
+            }
+        }
+    }
+
+    private void hero(Command c, PlanetId planet, int areaIndex, Optional<UnitId> destroyed) {
+        option("At " + planet.name() + "/" + area(planet, areaIndex) + occupants(planet, areaIndex)
+                + destroyed.map(u -> "; your " + u.type().key() + where(u) + " is destroyed to make room").orElse(""), c);
+    }
+
+    /** The units at the Warp Gate, which every move offered takes along. */
+    private String gate(List<Command> legal) {
+        return legal.stream().flatMap(c -> c instanceof Command.UseWarpGateRelocation w ? Stream.of(List.copyOf(w.units())) : Stream.empty())
+                .findFirst().map(units -> "Your units at the Warp Gate" + where(units.get(0)) + " (" + names(units) + ")").orElse("Your units at the Warp Gate");
+    }
+
+    /** Gantrithor, destroyed, takes something of an enemy's along. */
+    private void retaliation(List<Command> legal) {
+        text.append("Your hero is destroyed, and you may destroy one enemy unit, base or installation on the same planet. Which?\n");
+        for (Command c : legal) {
+            if (c instanceof Command.ChooseHeroRetaliationTarget x) {
+                option(switch (x.target()) {
+                    case HeroRetaliationTarget.DestroyUnit t -> t.unit().owner().leader() + "'s " + t.unit().type().key() + where(t.unit());
+                    case HeroRetaliationTarget.DestroyBase t -> t.base().owner().leader() + "'s base in area " + b.state().bases().get(t.base()).areaIndex();
+                    case HeroRetaliationTarget.DestroyInstallation t -> t.installation().owner().leader() + "'s " + t.installation().type().key();
+                }, x);
+            } else if (c instanceof Command.DeclineHeroRetaliation) {
+                option("None", c);
+            }
+        }
+    }
+
+    private String freeTechnology() {
+        Optional<String> name = LeadershipChoiceQuery.heroCardWhere(b.state(), b.catalog(), b.me(), g -> g.freeResearchTechName().isPresent())
+                .flatMap(id -> LeadershipChoiceQuery.heroGrant(b.catalog(), id)).flatMap(LeadershipCardEffect.GrantsHero::freeResearchTechName);
+        return b.catalog().cards().values().stream()
+                .filter(d -> d instanceof CardDef.TechnologyCard t && name.filter(t.techName()::equals).isPresent())
+                .findFirst().map(d -> card(d.id())).orElse("");
+    }
+
+    private String occupants(PlanetId p, int a) {
+        List<UnitId> there = b.unitsOf(b.me(), p, a).stream().map(Unit::id).toList();
+        return (b.baseIn(p, a).filter(x -> x.id().owner().equals(b.me())).isPresent() ? ", your base" : "")
+                + (there.isEmpty() ? "" : ", beside your " + names(there));
+    }
+
+    private String where(UnitId unit) {
+        Unit u = b.state().units().get(unit);
+        return u.location() instanceof UnitLocation.InArea at ? " in " + at.planet().name() + "/" + at.areaIndex() : "";
     }
 
     private String combatCard(CardId id) {
