@@ -13,11 +13,12 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["type", "planet", "purpose", "moves", "buys"],
+        "required": ["type", "planet", "purpose", "reason", "moves", "buys"],
         "properties": {
           "type": { "type": "string", "enum": ["BUILD", "MOBILIZE", "RESEARCH", "DEFEND"] },
           "planet": { "type": "string", "description": "Planet id. For MOBILIZE this is where the units END UP." },
           "purpose": { "type": "string", "description": "One line: what this order does for the goal." },
+          "reason": { "type": "string", "description": "What you would tell the other players if they ask why, once this order is open on the table: true, one sentence. Not a word about your cards, your orders still face-down, or what you plan next." },
           "moves": {
             "type": "array",
             "description": "MOBILIZE: every unit move, or none for a reserve that is decided when it executes. DEFEND: the units to bring into the guarded area, all with that toArea; count 0 to bring nobody. Empty for other orders.",

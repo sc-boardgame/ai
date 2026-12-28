@@ -13,6 +13,7 @@ import ai.strategist.llm.Provider;
 import ai.strategist.context.ContextBuilder;
 import ai.strategist.context.TalkPrompt;
 import ai.strategist.plan.Scheduler;
+import engine.catalog.Catalog;
 import engine.catalog.CatalogFixtures;
 import java.io.FileReader;
 import java.io.FileWriter;
@@ -44,10 +45,11 @@ public final class Main {
         int port = Integer.parseInt(env.getOrDefault("SC_STRATEGIST_PORT", "8090"));
         TokenMeter meter = new TokenMeter(Long.parseLong(env.getOrDefault("SC_TOKEN_CAP", "400000")));
         Strategist strategist = strategist(env, meter);
-        ContextBuilder context = new ContextBuilder(CatalogFixtures.m1Stub(), notebook(env));
+        Catalog catalog = CatalogFixtures.m1Stub();
+        ContextBuilder context = new ContextBuilder(catalog, notebook(env));
         Scheduler scheduler = new Scheduler(strategist, report -> new PlanRequest(report, context.prompt(report)));
         StrategistServer server = new StrategistServer(scheduler, r -> strategist.review(r, context.prompt(r)).answer(),
-                t -> strategist.talk(t, TalkPrompt.of(t)).answer(), new Metrics(scheduler, meter), port);
+                t -> strategist.talk(t, TalkPrompt.of(t, catalog)).answer(), new Metrics(scheduler, meter), port);
         server.start();
         System.out.println("ai-strategist: mode=" + env.getOrDefault("SC_STRATEGIST_MODE", "anthropic") + " adapter=" + strategist.name()
                 + " port=" + server.port() + " cap=" + meter.cap());

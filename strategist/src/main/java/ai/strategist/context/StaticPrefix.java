@@ -59,7 +59,7 @@ public final class StaticPrefix {
         out.append(RulesDigest.extract(rulesMarkdown, broodWar)).append('\n');
         factionSheet(out, catalog, faction, broodWar);
         technology(out, catalog, faction, broodWar);
-        eventCards(out, catalog, broodWar);
+        eventCards(out, catalog);
         out.append("# Strategy guide\n\n").append(KnowledgeBase.general()).append('\n');
         out.append(KnowledgeBase.faction(faction)).append('\n');
         outputRules(out, broodWar);
@@ -77,7 +77,7 @@ public final class StaticPrefix {
         };
     }
 
-    private static void factionSheet(StringBuilder out, Catalog catalog, Faction faction, boolean broodWar) {
+    static void factionSheet(StringBuilder out, Catalog catalog, Faction faction, boolean broodWar) {
         FactionSheetDef sheet = (broodWar ? catalog.broodWarFactionSheets() : catalog.factionSheets()).get(faction);
         out.append("# Faction sheet: ").append(display(faction)).append("\n\n");
         out.append("Order tokens per type: ");
@@ -179,7 +179,7 @@ public final class StaticPrefix {
         };
     }
 
-    private static void technology(StringBuilder out, Catalog catalog, Faction faction, boolean broodWar) {
+    static void technology(StringBuilder out, Catalog catalog, Faction faction, boolean broodWar) {
         out.append("# Technology cards (name: cost minerals/gas, copies — effect)\n");
         Map<String, List<CardDef.TechnologyCard>> byName = new TreeMap<>();
         Map<String, Integer> standards = new TreeMap<>();
@@ -235,7 +235,7 @@ public final class StaticPrefix {
         };
     }
 
-    private static void eventCards(StringBuilder out, Catalog catalog, boolean broodWar) {
+    static void eventCards(StringBuilder out, Catalog catalog) {
         out.append("# Event cards (name: stage, copies — effect)\n");
         Map<String, List<EventCardDef>> byName = new TreeMap<>();
         for (Map.Entry<EventCardId, EventCardDef> e : catalog.eventCards().entrySet()) {

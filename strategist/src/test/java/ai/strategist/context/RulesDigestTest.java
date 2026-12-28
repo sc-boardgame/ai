@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /** The rules digest is a pure, stable extraction of the planning sections with ids kept and notes stripped. */
@@ -29,6 +30,14 @@ class RulesDigestTest {
         assertFalse(digest.contains("KEY-BG-020"), "keyword section is not a planning section");
         assertTrue(digest.contains("- [PLAN-BG-080] Within an order stack, the first order placed is at the bottom"), digest);
         assertTrue(ids.size() > 120, "expected well over a hundred rules, got " + ids.size());
+    }
+
+    @Test
+    void theChatGetsTheRulesOfBattleTooAndNoRuleNumbers() {
+        String talk = RulesDigest.forTalk(RULES, true);
+        assertTrue(talk.contains("## BTL") && talk.contains("## KEY"));
+        assertTrue(talk.contains("discard it at the start of the battle to gain +2 health"), "how a guard token works");
+        assertFalse(Pattern.compile("[A-Z]-B[GW]-\\d{3}").matcher(talk).find());
     }
 
     @Test
