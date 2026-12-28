@@ -72,6 +72,7 @@ final class TableChat implements Audience, Runnable {
     static final int HINTS_PER_ROUND = 5;
     static final String BUSY = "Enough talk for this round, I have a war to run.";
     static final String SPENT = "That was all the small talk I had for this game. Let the units speak.";
+    static final String GIVING_UP = "I can't win this any more. If you agree, I give up.";
 
     /** One answer in this many may be a joke. */
     static final int JOKE_EVERY = 4;

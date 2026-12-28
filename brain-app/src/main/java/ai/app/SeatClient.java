@@ -16,6 +16,7 @@ import engine.catalog.CatalogFixtures;
 import engine.command.Command;
 import engine.command.Rejection;
 import engine.query.ScenarioQuery;
+import engine.query.WinQuery;
 import engine.state.Frame;
 import engine.state.PlayerId;
 import engine.view.PlayerView;
@@ -187,6 +188,27 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         return getJson("api/status", false).get("phase").textValue().equals("GAME_OVER");
     }
 
+    private boolean forfeited() throws IOException, InterruptedException {
+        for (JsonNode player : getJson("api/status", false).path("forfeited")) {
+            if (player.textValue().equals(seat.leader())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Asks the opponents whether this seat may give up; if they agree, the server makes it forfeit.
+     *
+     * @return false if they are not asked: nobody can answer, or the server is from before such offers
+     */
+    boolean askToForfeit() throws IOException, InterruptedException {
+        HttpResponse<String> response = send(HttpRequest.newBuilder(base.resolve("api/clocks/forfeit"))
+                .header("Authorization", "Bearer " + token).timeout(Duration.ofSeconds(30))
+                .POST(HttpRequest.BodyPublishers.noBody()).build());
+        return response.statusCode() == 200;
+    }
+
     /** Lets the bot plan a round as soon as it begins, so that several AI seats think at the same time. */
     private void prepare() throws IOException, InterruptedException {
         if (memory.round() <= preparedRound) {
@@ -195,7 +217,9 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
         catchUp(snapshot.seq());
         var stack = snapshot.view().state().flow().stack();
-        if (!stack.isEmpty() && stack.get(0) instanceof Frame.PlanningFrame) {
+        // The others may play on without this seat.
+        boolean out = WinQuery.isOut(snapshot.view().state(), seat);
+        if (!out && !stack.isEmpty() && stack.get(0) instanceof Frame.PlanningFrame) {
             preparedRound = memory.round();
             bot.prepare(new SeatInput(snapshot.view(), List.of(), snapshot.seq()), memory);
         }
@@ -259,8 +283,8 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                     Thread.sleep(200L * (attempt + 1));
                 }
                 case 409 -> {
-                    if (gameOver()) {
-                        return Optional.empty(); // the game's time ran out meanwhile; play() ends it
+                    if (gameOver() || forfeited()) {
+                        return Optional.empty(); // the game's time ran out meanwhile, or the others let this seat give up
                     }
                     throw new IllegalStateException("the server takes no more commands from this seat: " + response.body());
                 }

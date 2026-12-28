@@ -80,6 +80,7 @@ public final class Main {
             TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, planner(bot), gameId(env, seat), System::nanoTime);
             if (strategist != StrategistClient.NONE) {
                 client.audience(chat);
+                bot.mayGiveUp(() -> giveUp(client));
                 thoughts.set(t -> {
                     if (t.kind() == CallKind.DEEP) {
                         chat.roundWentWrong(bot.slips());
@@ -215,6 +216,19 @@ public final class Main {
                 body.write(out);
             }
         };
+    }
+
+    /** The offer, with a word in the chat: always the same one, because the planner's own could tell what it holds. */
+    private static void giveUp(SeatClient client) {
+        try {
+            if (client.askToForfeit()) {
+                client.say(TableChat.GIVING_UP);
+            }
+        } catch (IOException e) {
+            System.err.println("giving up: " + e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** The chat's line to the planning. */

@@ -560,6 +560,11 @@ Then it thinks again at every decision that matters, each within `SC_PLAN_WAIT`:
 
   His picks are played in turn; choices of payment, casualties and reactions stay with the fast layer.
 
+- **Giving up.** From round 4 on, if an opponent has twice the army or is ahead by half the points that
+  win (`LostCause`), he is asked every second round whether the game is lost. If he says so, the seat asks
+  its human opponents (`POST /api/clocks/forfeit`), says so in the chat in fixed words and plays on
+  until more than half of them agree. With a teammate still in the game it never asks.
+
 After two calls without an answer only the next round's plan is asked for. Without a strategist
 nothing is asked at all.
 

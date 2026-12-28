@@ -9,6 +9,7 @@ import ai.api.RoundPlan;
 import ai.api.SituationReport;
 import ai.api.TableTalk;
 import ai.brain.board.Board;
+import ai.brain.board.LostCause;
 import ai.brain.eval.Evaluator;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.reflex.Situation;
@@ -89,6 +90,14 @@ public final class PlanSeat implements Bot {
     private static final Duration CHOICE_TIME = Duration.ofSeconds(40);
     /** After this many calls without an answer only the next round's plan is asked for, so that nobody waits for nothing. */
     private static final int SILENCE = 2;
+    /** So many rounds after the strategist was asked whether to give up he is asked again. */
+    private static final int GIVE_UP_EVERY = 2;
+    private static final SituationReport.Question GIVE_UP = new SituationReport.Question("""
+            An opponent has a far stronger army or many more points than you. Do you want to give up? Your opponents are asked first, and you play on with your plan until they agree.
+            Give up only if the game is decided: nothing you can still do, no card you may draw and no likely mistake of your opponents \
+            changes who wins. A bad round, a lost battle or being last is not enough. While you have a way to win, by conquest points, by \
+            your Special Victory or by holding the leader back long enough, play on. In doubt, play on.""",
+            List.of("Play on", "Offer to give up, because the game is lost"), 1);
 
     private final PlayerId seat;
     private final Catalog catalog;
@@ -121,6 +130,9 @@ public final class PlanSeat implements Bot {
     private volatile List<String> slips = List.of();
     /** What is left to do of the last answer: per pick the commands that carry it out, alike ones. */
     private final List<List<Command>> picks = new ArrayList<>();
+    /** Asks the others whether this seat may give up; null if it never does. */
+    private Runnable giveUp;
+    private int askedToGiveUp = -GIVE_UP_EVERY;
 
     /** @param patience how long one decision may take in all: answer, rehearsal and repair */
     public PlanSeat(PlayerId seat, Catalog catalog, long gameSeed, StrategistClient client, String gameId, Duration patience) {
@@ -156,6 +168,11 @@ public final class PlanSeat implements Bot {
 
     public List<Chosen> history() {
         return List.copyOf(history);
+    }
+
+    /** Lets the strategist give up a lost game: {@code offer} then asks the opponents, and the seat plays on until they agree. */
+    public void mayGiveUp(Runnable offer) {
+        giveUp = offer;
     }
 
     /** Takes in advice from the in-game chat; it is shown to the strategist in this round and the next. */
@@ -260,7 +277,29 @@ public final class PlanSeat implements Bot {
             revisedAt = input.seq();
             Chosen c = history.get(history.size() - 1);
             thinking.accept(new Thought(c.round(), CallKind.DEEP, "the round", c.plan().goal(), c.byStrategist(), c.why(), c.waited()));
+            considerGivingUp(input, memory);
         }
+    }
+
+    private void considerGivingUp(SeatInput input, SeatMemory memory) {
+        if (giveUp == null || !listening() || memory.round() < askedToGiveUp + GIVE_UP_EVERY
+                || !LostCause.suspected(new Board(input.view(), catalog))) {
+            return;
+        }
+        askedToGiveUp = memory.round();
+        long start = System.nanoTime();
+        StrategistClient.Answer answer = ask(input, memory, CallKind.CHOICE, List.of(), "", GIVE_UP, start, choiceTime());
+        boolean lost = answer.plan().map(p -> p.choice().picks().equals(List.of(2))).orElse(false);
+        thinking.accept(new Thought(memory.round(), CallKind.CHOICE, "giving up", (lost ? "yes" : "no")
+                + answer.plan().map(p -> " (" + p.choice().why() + ")").orElse(""), answer.plan().isPresent(), answer.why(),
+                Duration.ofNanos(System.nanoTime() - start)));
+        if (lost) {
+            giveUp.run();
+        }
+    }
+
+    private Duration choiceTime() {
+        return patience.compareTo(CHOICE_TIME) < 0 ? patience : CHOICE_TIME;
     }
 
     private boolean listening() {
@@ -461,8 +500,7 @@ public final class PlanSeat implements Bot {
         }
         asked = step;
         long start = System.nanoTime();
-        StrategistClient.Answer answer = ask(s.input(), s.memory(), CallKind.CHOICE, List.of(), "", q.get().question(), start,
-                patience.compareTo(CHOICE_TIME) < 0 ? patience : CHOICE_TIME);
+        StrategistClient.Answer answer = ask(s.input(), s.memory(), CallKind.CHOICE, List.of(), "", q.get().question(), start, choiceTime());
         List<Integer> numbers = answer.plan().map(p -> p.choice().picks()).orElse(List.of());
         numbers.forEach(n -> picks.add(q.get().options().get(n - 1)));
         String result = numbers.stream().map(n -> q.get().question().options().get(n - 1)).collect(Collectors.joining("; "))
