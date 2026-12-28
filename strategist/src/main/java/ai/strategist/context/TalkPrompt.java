@@ -121,7 +121,7 @@ public final class TalkPrompt {
                 StaticPrefix.factionSheet(out, catalog, f, broodWar);
                 StaticPrefix.technology(out, catalog, f, broodWar);
             }
-            StaticPrefix.eventCards(out, catalog, broodWar);
+            StaticPrefix.eventCards(out, catalog);
             return RulesDigest.withoutNumbers(out.toString());
         });
     }

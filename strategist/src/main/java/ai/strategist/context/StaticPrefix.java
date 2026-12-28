@@ -59,7 +59,7 @@ public final class StaticPrefix {
         out.append(RulesDigest.extract(rulesMarkdown, broodWar)).append('\n');
         factionSheet(out, catalog, faction, broodWar);
         technology(out, catalog, faction, broodWar);
-        eventCards(out, catalog, broodWar);
+        eventCards(out, catalog);
         out.append("# Strategy guide\n\n").append(KnowledgeBase.general()).append('\n');
         out.append(KnowledgeBase.faction(faction)).append('\n');
         outputRules(out, broodWar);
@@ -235,7 +235,7 @@ public final class StaticPrefix {
         };
     }
 
-    static void eventCards(StringBuilder out, Catalog catalog, boolean broodWar) {
+    static void eventCards(StringBuilder out, Catalog catalog) {
         out.append("# Event cards (name: stage, copies — effect)\n");
         Map<String, List<EventCardDef>> byName = new TreeMap<>();
         for (Map.Entry<EventCardId, EventCardDef> e : catalog.eventCards().entrySet()) {
