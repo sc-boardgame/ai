@@ -119,7 +119,7 @@ public final class Board {
     /** Opponents still in the game. */
     public List<PlayerId> opponents() {
         return state().players().values().stream()
-                .filter(p -> !friendly(p.id()) && !p.eliminated())
+                .filter(p -> !friendly(p.id()) && !WinQuery.isOut(state(), p.id()))
                 .map(Player::id)
                 .sorted(java.util.Comparator.comparing(PlayerId::leader))
                 .toList();

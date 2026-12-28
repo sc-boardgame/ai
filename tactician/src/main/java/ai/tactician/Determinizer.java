@@ -196,7 +196,8 @@ public final class Determinizer {
                 state.resourceCards(),
                 eventCards,
                 deck,
-                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems(),
+                state.forfeited());
     }
 
     // --- orders ---------------------------------------------------------------------------------------

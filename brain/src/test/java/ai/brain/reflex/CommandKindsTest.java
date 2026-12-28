@@ -57,7 +57,7 @@ class CommandKindsTest {
                 new Frame.ExecutionFrame(turn.current(), turn.revealed(), HashTreePSet.singleton(other)))), revealed.rng(), revealed.ruleset(),
                 revealed.players(), revealed.planets(), revealed.routes(), revealed.units(), revealed.orders(), revealed.orderStacks(),
                 revealed.bases(), revealed.installations(), revealed.transports(), revealed.resourceCards(), revealed.eventCards(),
-                revealed.eventDeck(), revealed.guardTokens(), revealed.conquestPointTokens(), revealed.transportImmunity(), revealed.scenarioItems());
+                revealed.eventDeck(), revealed.guardTokens(), revealed.conquestPointTokens(), revealed.transportImmunity(), revealed.scenarioItems(), revealed.forfeited());
         List<Command> offered = Games.ENGINE.legalCommands(pending, turn.current());
         assertFalse(offered.isEmpty());
         assertTrue(CommandKinds.waits(offered), offered::toString);

@@ -106,7 +106,8 @@ class ScenarioAimsTest {
     private static GameState withEmitterOn(GameState s, UnitLocation.InArea area) {
         return new GameState(s.flow(), s.rng(), s.ruleset(), s.players(), s.planets(), s.routes(), s.units(), s.orders(), s.orderStacks(), s.bases(),
                 s.installations(), s.transports(), s.resourceCards(), s.eventCards(), s.eventDeck(), s.guardTokens(), s.conquestPointTokens(),
-                s.transportImmunity(), s.scenarioItems().plus(ScenarioItem.PSI_EMITTER, new ScenarioItemPlace.InArea(area.planet(), area.areaIndex())));
+                s.transportImmunity(), s.scenarioItems().plus(ScenarioItem.PSI_EMITTER, new ScenarioItemPlace.InArea(area.planet(), area.areaIndex())),
+                s.forfeited());
     }
 
     @Test
@@ -121,7 +122,7 @@ class ScenarioAimsTest {
         GameState half = new GameState(state.flow(), state.rng(), state.ruleset(), state.players().plus(mengsk, halfWay), state.planets(),
                 state.routes(), state.units(), state.orders(), state.orderStacks(), state.bases(), state.installations(),
                 state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(), state.guardTokens(),
-                state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems());
+                state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems(), state.forfeited());
         Board tassadar = as(half, Faction.TASSADAR);
         assertEquals(0.5, ScenarioAims.timeLeft(tassadar, tassadar.me()));
     }

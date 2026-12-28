@@ -189,7 +189,7 @@ public final class ReportBuilder {
         for (PlayerId p : b.state().players().keySet().stream().sorted(Comparator.comparing(PlayerId::leader)).toList()) {
             Player pl = b.player(p);
             out.append(p.leader()).append(p.equals(b.me()) ? " (you) " : " ").append(pl.faction())
-                    .append(pl.eliminated() ? " ELIMINATED" : "")
+                    .append(WinQuery.isOut(b.state(), p) ? " ELIMINATED" : "")
                     .append(b.teammate(p).map(t -> ", teammate " + t.leader()).orElse(""))
                     .append(": cp ").append(pl.conquestPoints())
                     .append(", workers ").append(pl.workerPool().available()).append(" free of ")
@@ -349,7 +349,7 @@ public final class ReportBuilder {
 
     /** Who is how close to the Normal Victory; under Team Play each player's numbers are his team's together. */
     private void conquestPace(StringBuilder out, Board b) {
-        List<PlayerId> players = b.state().players().keySet().stream().filter(p -> !b.player(p).eliminated())
+        List<PlayerId> players = b.state().players().keySet().stream().filter(p -> !WinQuery.isOut(b.state(), p))
                 .sorted(Comparator.comparing(PlayerId::leader)).toList();
         out.append("Conquest pace (cp now + income per round, of the cp needed to win): ");
         StringBuilder close = new StringBuilder();
