@@ -94,7 +94,8 @@ public final class TalkPrompt {
             # How to read the board
             One block per planet: "orders" are the owners of the face-down orders there, bottom to top. Per area: "limit" is how many units fit, \
             "cp" the conquest points it pays each round, a resource with its size, then the units as owner:unit x number, and a base with its owner. \
-            In the players' lines "workers" are free ones of all, "hand" is the number of Combat cards.
+            In the players' lines "workers" are free ones of all, "hand" is the number of Combat cards. \
+            Under each player stand the cards that lie open in front of them, with what they do. A card "no longer in play" has had its effect.
 
             """;
 

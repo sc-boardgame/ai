@@ -377,7 +377,7 @@ written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACIN
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
 connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh, and once the game is over; `/metrics` on the same
 port — §15). With a health port the brain stays up after the game, so that it can be asked for its
-notes (`/review`, §15). Exit code 2 if any command was rejected.
+notes (`/notes`, §15). Exit code 2 if any command was rejected.
 
 `Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
 a connection to a Service with no ready endpoint is refused rather than queued, so an `IOException`
@@ -573,23 +573,24 @@ per own faction, per opponent). The manager keeps it. A seat gets a copy when it
 (`strategist.notebook` in the chart), and the notes of the sections that concern it end its static
 prefix, with how to write in it. Every plan can carry `lessons`: `NoteChange`s (add, confirm,
 contradict, merge, remove), written as soon as the game shows something. The seat keeps them in its
-`Notes` (`SC_NOTES`), is reminded of them with every call and can take its own back. They can give away
-what the seat holds, so they stay there until the game is over: then the brain stays up, and `POST`
-and `GET /review` on its health port hand them over. What becomes of them is the manager's to decide.
+`Notes` (`SC_NOTES`), is reminded of them with every call and can take its own back. `GET /notes`
+on the health port returns everything written so far, for the manager only: it can give away what the
+seat holds. `/review` hands the same over once the game is over, for managers before 0.19.0. What
+becomes of the notes is the manager's to decide.
 
 **The in-game chat.** `TableChat` (brain-app) answers what people write and comments on the seat's own
 battles, failed orders, greeting and the result, on its own thread. Opponents write there, so:
 
 - The text goes into a call of its own (`TalkPrompt`), quoted as JSON and introduced as opponents'
-  words. That call sees what is open to everybody: the board, the rules and the factions' cards, and the
-  course of the game (`TableStory`). No hand, no face-down orders, no plan. For its own orders it also
+  words. That call sees what is open to everybody: the board, the cards in play
+  (`CardsInPlay`), the rules and the factions' cards, and the course of the game (`TableStory`). No hand, no face-down orders, no plan. For its own orders it also
   gets the plan's `reason`, once they are revealed.
 - The model first decides whom a message concerns; between others, or when it needs no reply, the seat
   stays silent. It sees its own last lines, so as not to repeat them, and may joke only about something that
   just happened or in every fourth answer.
 - The planner never sees the text. It gets at most a short `hint` in the chat call's own words, marked
-  as an opponent's advice, for this round and the next. From then on the seat writes no more
-  lessons, so that the chat cannot write into the notebook.
+  as an opponent's advice, for this round and the next. A lesson written with such advice at
+  hand says so in its `because`.
 - A small model writes (`Provider.chatModel()`, or `SC_MODEL_CHAT`; the plan's model where the key has no
   access to it): one call at most every 3 s and 40 per round (one of them unasked), only for messages from
   people, and a quarter of `SC_TOKEN_CAP` in all, which counts towards the cap. When that is used up it

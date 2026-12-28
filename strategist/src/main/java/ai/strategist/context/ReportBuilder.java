@@ -17,8 +17,6 @@ import engine.catalog.UnitIconSet;
 import engine.catalog.CardDef;
 import engine.catalog.Catalog;
 import engine.catalog.EventCardDef;
-import engine.catalog.EventCardKind;
-import engine.catalog.LeadershipCardDef;
 import engine.catalog.Stage;
 import engine.command.Command;
 import engine.query.ConstructionQuery;
@@ -197,7 +195,6 @@ public final class ReportBuilder {
                             + pl.workerPool().working().values().stream().mapToInt(Integer::intValue).sum())
                     .append(", buildings ").append(new TreeMap<>(pl.buildingLevels()))
                     .append(", modules ").append(new TreeMap<>(pl.moduleCounts()))
-                    .append(", play-area tech ").append(pl.playAreaTechnologies().size())
                     .append(", hand ").append(p.equals(b.me()) ? pl.hand().size() : b.view().handSizes().getOrDefault(p, 0))
                     .append(", drawn Event cards ").append(b.view().drawnEventCardCounts().getOrDefault(p, 0))
                     .append(", discard ").append(pl.discardPile().size())
@@ -207,10 +204,7 @@ public final class ReportBuilder {
                 out.append(base.planet().name()).append('/').append(base.areaIndex()).append(' ');
             }
             out.append('\n');
-            pl.chosenLeadershipCards().stream().map(id -> b.catalog().leadershipCards().get(id)).filter(java.util.Objects::nonNull)
-                    .sorted(Comparator.comparing(LeadershipCardDef::stage)).forEach(c -> out.append("  Leadership card ")
-                            .append(c.printedName()).append(" (Stage ").append(c.stage()).append("): ")
-                            .append(c.cardText().replaceAll("\\s+", " ").trim()).append('\n'));
+            out.append(CardsInPlay.of(b, p));
         }
         return out.toString();
     }
@@ -304,7 +298,6 @@ public final class ReportBuilder {
             out.append("none; ");
         }
         out.append('\n');
-        int endDrawsNear = 0;
         Stage stage = Stage.I;
         for (EventCard c : b.state().eventCards().values()) {
             EventCardDef def = catalog.eventCards().get(c.id());
@@ -312,12 +305,9 @@ public final class ReportBuilder {
             if (seen && def.stage().compareTo(stage) > 0) {
                 stage = def.stage();
             }
-            if (c.location() instanceof EventCardLocation.InCommonPlayArea && def.kind() == EventCardKind.END_DRAWS_NEAR) {
-                endDrawsNear++;
-            }
         }
         out.append("Event deck: ").append(b.view().eventDeckSize()).append(" cards left, stage reached ").append(stage)
-                .append(!b.wonByPoints() ? ".\n" : ", \"The End Draws Near\" resolved " + endDrawsNear
+                .append(!b.wonByPoints() ? ".\n" : ", \"The End Draws Near\" resolved " + CardsInPlay.endDrawsNear(b)
                         + " (two end the game, WIN-BG-070).\n");
         if (b.wonByPoints()) {
             conquestPace(out, b);

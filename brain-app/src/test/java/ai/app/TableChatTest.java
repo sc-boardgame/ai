@@ -11,6 +11,8 @@ import ai.brain.board.Board;
 import ai.brain.fixtures.Games;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.context.TableText;
+import engine.catalog.CardDef;
+import engine.state.CardId;
 import engine.state.Frame;
 import engine.state.OrderType;
 import engine.state.PlanetId;
@@ -314,6 +316,24 @@ class TableChatTest {
         String story = asked.get(1).table().story();
         assertTrue(story.contains("- player2: build order on moria (your reason: I need build on moria)\n"), story);
         assertTrue(story.contains("- player1: research order on moria, going on now\n"), story);
+    }
+
+    @Test
+    void theCardsThatDecidedABattleAreRemembered() throws Exception {
+        chat.onConnected();
+        PlanetId moria = new PlanetId("moria");
+        CardId storm = Games.CATALOG.cards().values().stream()
+                .filter(c -> c instanceof CardDef.TechnologyCard t && t.techName().equals("Psionic Storm")).findFirst().orElseThrow().id();
+        CardId plain = Games.CATALOG.cards().values().stream().filter(c -> c instanceof CardDef.CombatCard.Standard).findFirst().orElseThrow().id();
+        chat.onEvent(new RedactedEvent.OrderTokenPlacedInBattle(moria, 1, Games.P1, ME));
+        chat.onEvent(new RedactedEvent.SkirmishCardsRevealed(0, new RedactedEvent.SkirmishCardsRevealed.SideResult(storm, Optional.empty(), false, true, 9, 5),
+                new RedactedEvent.SkirmishCardsRevealed.SideResult(plain, Optional.empty(), false, true, 4, 6)));
+        chat.onEvent(new RedactedEvent.BattleConcluded(moria, 1, Games.P1, ME));
+        hears("player1", false, "why that card?");
+        pass(LONG);
+        String story = asked.get(0).table().story();
+        assertTrue(story.contains("cards player1 Psionic Storm, in the end 9/5 against player2 "), story);
+        assertTrue(story.contains(", in the end 4/6\n"), story);
     }
 
     @Test
