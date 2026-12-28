@@ -42,13 +42,15 @@ public final class NotebookText {
 
             ## Writing in it
             Write while you play. When something in this game has just shown you a lesson, put it into "lessons" of the plan you answer with, \
-            whether it is the round's plan or a change to it. Most answers have no lesson: leave the list empty then. The plan comes first.
+            whether it is the round's plan or a change to it. Look for one at the start of every round and after every battle. A whole game nearly \
+            always teaches one to three; a single answer mostly has none, so the list is empty then. The plan comes first.
 
             What makes a lesson:
             - It has happened: a battle was fought, a round paid out, an order turned out useless. What you hope for this round is no lesson yet.
             - Judge a decision by what you knew when you took it, not by how the cards fell. A battle lost to a lucky card is no lesson, and a bad \
             plan that worked is no proof.
-            - It must help in other games: say in which situation, what to do, and why. The planets differ from game to game, so do not name them.
+            - It must help in other games: say in which situation, what to do, and why. The planets differ from game to game, so do not name them. \
+              If it only holds with an optional rule of this game, name that rule.
             - It is about factions, units, numbers and timing. Never write about a player: not who they are, not how they like to play, not "player2".
             - Leave out what the rules, the strategy guide or a note already say, and what every good player knows.
             - An order the software refused or carried out wrongly is no lesson about the game.
