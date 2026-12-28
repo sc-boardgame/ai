@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/sc-boardgame/ai/compare/v0.9.0...v0.10.0) (2026-12-28)
+
+
+### Features
+
+* let the AI offer to give up a lost game ([#29](https://github.com/sc-boardgame/ai/issues/29)) ([56e85d9](https://github.com/sc-boardgame/ai/commit/56e85d95dafaf289d00c47aea765642140af2bcb))
+
+
+### Bug Fixes
+
+* **deps:** hold the card slot until the Adaptive Strategy choice is made ([#30](https://github.com/sc-boardgame/ai/issues/30)) ([797bf23](https://github.com/sc-boardgame/ai/commit/797bf232686c00507fcbd0dfb95f6f7e3024fb56))
+* let the AI use what its Leadership cards and technologies offer ([#28](https://github.com/sc-boardgame/ai/issues/28)) ([8c98ec2](https://github.com/sc-boardgame/ai/commit/8c98ec23a56803a5fdd94ed7c39ba6de63d08c48))
+
 ## [0.9.0](https://github.com/sc-boardgame/ai/compare/v0.8.1...v0.9.0) (2026-12-28)
 
 
