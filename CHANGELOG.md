@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/sc-boardgame/ai/compare/v0.6.0...v0.7.0) (2026-12-28)
+
+
+### Features
+
+* let the chat AI answer what was said, with the rules and reasons at hand ([#13](https://github.com/sc-boardgame/ai/issues/13)) ([13cc072](https://github.com/sc-boardgame/ai/commit/13cc07203778a7edaea2a963b6b9dbf9f729ebb0))
+
+
+### Bug Fixes
+
+* **deps:** list two Event cards at once quickly on large maps ([#17](https://github.com/sc-boardgame/ai/issues/17)) ([2a3ed42](https://github.com/sc-boardgame/ai/commit/2a3ed42bbf32e7c0cc18e6ab7e9b04a10a1df403))
+* wait when the server limits requests, and read views of other server releases ([#14](https://github.com/sc-boardgame/ai/issues/14)) ([d07db2a](https://github.com/sc-boardgame/ai/commit/d07db2a91f39d6bfc149ca824f3a9f7edea4b23d))
+
 ## [0.6.0](https://github.com/sc-boardgame/ai/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
