@@ -41,13 +41,18 @@ public final class BattlePolicy implements Policy {
             return Optional.empty();
         }
         Frame.BattleFrame battle = frame.get();
+        // INST-BW-050: an enemy base becomes an Infested Command Center of ours, at no cost.
+        Optional<Command.UseInfestCommandCenterSwap> swap = s.offered(Command.UseInfestCommandCenterSwap.class).stream().findFirst();
+        if (swap.isPresent()) {
+            return Optional.of(s.decide(swap.get(), NAME));
+        }
         return switch (s.cluster()) {
             case BATTLE_START_ABILITIES -> startAbilities(s);
             case BATTLE_ARRANGEMENT -> arrangement(s, battle);
             case BATTLE_SUPPORT -> support(s, battle);
             case BATTLE_CARD_PLACEMENT -> cards(s, battle);
             case BATTLE_RESOLVE -> resolve(s, battle);
-            case BATTLE_PENDING_CHOICE -> pending(s);
+            case BATTLE_PENDING_CHOICE -> pending(s, battle);
             case BATTLE_RETREAT -> retreat(s, battle);
             default -> Optional.empty();
         };
@@ -296,7 +301,7 @@ public final class BattlePolicy implements Policy {
     }
 
     /** Casualty and target choices: lose our cheapest, destroy their strongest, decline the rest. */
-    private Optional<Decision> pending(Situation s) {
+    private Optional<Decision> pending(Situation s, Frame.BattleFrame battle) {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
         for (Command c : s.input().legal()) {
@@ -315,6 +320,9 @@ public final class BattlePolicy implements Policy {
                 candidates.add(new Candidate(c, 10 + (ours ? -strength : strength)));
             } else if (c instanceof Command.UseRecharge) {
                 candidates.add(new Candidate(c, 6));
+            } else if (c instanceof Command.WithdrawCloakedUnit w) {
+                // KEY-BG-020/030: the unit is destroyed if it does not withdraw.
+                candidates.add(new Candidate(c, 6 + refuge(b, battle.planet(), w.destAreaIndex())));
             }
         }
         if (candidates.isEmpty()) {
@@ -352,11 +360,8 @@ public final class BattlePolicy implements Policy {
                 }
             }
             if (!survivors.isEmpty()) {
-                score += b.controls(b.me(), planet, area) ? 0 : b.standingWorth(planet, area);
                 // Below the gap between a conquest point and a strategic area, so staying never outranks a point.
-                score += planet.equals(battle.planet()) ? 1.5 : 0;
-                score += b.baseIn(planet, area).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 2 : 0;
-                score += b.unitsOf(b.me(), planet, area).isEmpty() ? 0 : 1;
+                score += refuge(b, planet, area) + (planet.equals(battle.planet()) ? 1.5 : 0);
             }
             candidates.add(new Candidate(c, score));
         }
@@ -364,6 +369,13 @@ public final class BattlePolicy implements Policy {
             return Optional.empty();
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** What an area is worth to a unit that has to leave a battle. */
+    private static double refuge(Board b, PlanetId planet, int area) {
+        return (b.controls(b.me(), planet, area) ? 0 : b.standingWorth(planet, area))
+                + (b.baseIn(planet, area).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 2 : 0)
+                + (b.unitsOf(b.me(), planet, area).isEmpty() ? 0 : 1);
     }
 
     public static BattleSide sideOf(Board b, Frame.BattleFrame battle) {
