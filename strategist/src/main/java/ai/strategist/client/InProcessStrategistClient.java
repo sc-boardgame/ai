@@ -1,6 +1,5 @@
 package ai.strategist.client;
 
-import ai.api.GameReview;
 import ai.api.SituationReport;
 import ai.api.TableTalk;
 import ai.strategist.plan.Scheduler;
@@ -11,23 +10,15 @@ import java.util.function.Function;
 public final class InProcessStrategistClient implements StrategistClient {
 
     private final Scheduler scheduler;
-    private final Function<GameReview, GameReview.Answer> reviewer;
     private final Function<TableTalk, TableTalk.Answer> talker;
 
     public InProcessStrategistClient(Scheduler scheduler) {
-        this(scheduler, r -> GameReview.Answer.none("nobody looks back at this game"), t -> TableTalk.Answer.none("nobody chats"));
+        this(scheduler, t -> TableTalk.Answer.none("nobody chats"));
     }
 
-    public InProcessStrategistClient(Scheduler scheduler, Function<GameReview, GameReview.Answer> reviewer,
-                                     Function<TableTalk, TableTalk.Answer> talker) {
+    public InProcessStrategistClient(Scheduler scheduler, Function<TableTalk, TableTalk.Answer> talker) {
         this.scheduler = scheduler;
-        this.reviewer = reviewer;
         this.talker = talker;
-    }
-
-    @Override
-    public GameReview.Answer review(GameReview review, Duration patience) {
-        return reviewer.apply(review);
     }
 
     @Override

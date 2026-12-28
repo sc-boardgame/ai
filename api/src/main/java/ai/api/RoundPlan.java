@@ -7,12 +7,13 @@ import java.util.List;
  * the order they should be <em>executed</em>, each with the exact unit moves or purchases it is
  * for. The fast layers derive the token placement from it (the last to execute is placed first,
  * {@code PLAN-BG-080}) and carry the moves and purchases out as written, so an order never loses
- * its purpose between planning and execution.
+ * its purpose between planning and execution. {@code lessons} is what the seat wants changed in the
+ * {@link Notebook}, written down while it plays; it is no part of the round.
  *
  * <p>This record's components are, one to one, the properties of {@code plan-schema.json}
  * ({@link PlanSchema}); a test pins the two together.
  */
-public record RoundPlan(String goal, List<Order> orders, String notes) {
+public record RoundPlan(String goal, List<Order> orders, String notes, List<NoteChange> lessons) {
 
     /** {@code fromArea}, {@code toArea} or {@code area}: the fast layers choose. */
     public static final int ANY_AREA = -1;
@@ -21,6 +22,15 @@ public record RoundPlan(String goal, List<Order> orders, String notes) {
         goal = goal == null ? "" : goal;
         orders = orders == null ? List.of() : List.copyOf(orders);
         notes = notes == null ? "" : notes;
+        lessons = lessons == null ? List.of() : List.copyOf(lessons);
+    }
+
+    public RoundPlan(String goal, List<Order> orders, String notes) {
+        this(goal, orders, notes, List.of());
+    }
+
+    public RoundPlan withoutLessons() {
+        return lessons.isEmpty() ? this : new RoundPlan(goal, orders, notes);
     }
 
     public static RoundPlan empty() {

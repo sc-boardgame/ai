@@ -208,9 +208,9 @@ spec:
               value: "600"
             - name: SC_JOURNAL
               value: "/journal/decisions.jsonl"
-            - name: SC_DIARY
-              # Beside the journal, so that a restarted container still knows its game in the review.
-              value: "/journal/diary.txt"
+            - name: SC_NOTES
+              # Beside the journal, so that a restarted container still has its notes on the game.
+              value: "/journal/notes.json"
             - name: SC_STRATEGIST_URL
               # localhost: the sidecar shares this pod's network namespace, so the plan never
               # leaves the pod and needs no Service, no policy and no authentication.

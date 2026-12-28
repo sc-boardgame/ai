@@ -1,6 +1,5 @@
 package ai.strategist;
 
-import ai.api.GameReview;
 import ai.api.TableTalk;
 import ai.api.Usage;
 import java.util.concurrent.CompletableFuture;
@@ -35,17 +34,6 @@ public final class BudgetedStrategist implements Strategist {
             meter.add(r.gameId(), r.seat(), response.usage());
             return response;
         });
-    }
-
-    /** Counts towards the same cap as the plans: a seat that has used it up does not look back. */
-    @Override
-    public ReviewResponse review(GameReview review, Prompt prompt) {
-        if (meter.exhausted(review.gameId())) {
-            return ReviewResponse.none("token cap reached for game " + review.gameId());
-        }
-        ReviewResponse response = inner.review(review, prompt);
-        meter.add(review.gameId(), review.seat(), response.usage());
-        return response;
     }
 
     /** Counts towards the same cap as the plans, and may use only its share of it: nobody can talk a seat out of its thinking. */

@@ -1,9 +1,7 @@
 package ai.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import ai.api.GameReview;
 import ai.api.Json;
 import ai.api.NoteChange;
 import ai.api.Notebook;
@@ -13,15 +11,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ReviewTest {
 
-    private static final String EMPTY = "{\"notes\":[]}";
     private final HttpClient http = HttpClient.newHttpClient();
     private HttpServer server;
 
@@ -41,61 +36,25 @@ class ReviewTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> post(String body) throws Exception {
-        return send(HttpRequest.newBuilder().POST(HttpRequest.BodyPublishers.ofString(body)));
+    private HttpResponse<String> post() throws Exception {
+        return send(HttpRequest.newBuilder().POST(HttpRequest.BodyPublishers.ofString("{\"notes\":[]}")));
     }
 
     private Review.Status get() throws Exception {
         return Json.read(send(HttpRequest.newBuilder().GET()).body(), Review.Status.class);
     }
 
-    private Review.Status settled() throws Exception {
-        Review.Status s = get();
-        for (int i = 0; i < 200 && s.state() == Review.State.THINKING; i++) {
-            Thread.sleep(10);
-            s = get();
-        }
-        return s;
-    }
-
     @Test
-    void looksBackOnceAndOnlyWhenTheGameIsOver() throws Exception {
-        List<Notebook> asked = new ArrayList<>();
-        CountDownLatch thinking = new CountDownLatch(1);
-        NoteChange change = new NoteChange(NoteChange.Action.ADD, 0, 0, "battles", Notebook.Scope.ANY, "Attack last.", "round 2");
-        Review review = new Review(n -> {
-            asked.add(n);
-            try {
-                thinking.await();
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
-            }
-            return GameReview.Answer.of(List.of(change));
-        });
+    void handsTheNotesOverOnlyWhenTheGameIsOver() throws Exception {
+        NoteChange change = new NoteChange(NoteChange.Action.ADD, -1, 0, "battles", Notebook.Scope.ANY, "Attack last.", "round 2");
+        Review review = new Review(() -> List.of(change));
         serve(review);
-        assertEquals(409, post(EMPTY).statusCode());
-        assertEquals(Review.State.PLAYING, get().state());
+        assertEquals(409, post().statusCode());
+        assertEquals(new Review.Status(Review.State.PLAYING, "", List.of()), get());
         review.gameOver();
-        assertEquals(Review.State.READY, get().state());
-        assertEquals(400, post("nonsense").statusCode());
-        assertEquals(202, post(EMPTY).statusCode());
-        assertEquals(202, post(EMPTY).statusCode());
-        assertEquals(Review.State.THINKING, get().state());
-        thinking.countDown();
-        assertEquals(new Review.Status(Review.State.DONE, "", List.of(change)), settled());
-        assertEquals(List.of(Notebook.EMPTY), asked);
-    }
-
-    @Test
-    void saysWhyThereIsNoAnswer() throws Exception {
-        Review review = new Review(n -> {
-            throw new IllegalStateException("broken");
-        });
-        serve(review);
-        review.gameOver();
-        post(EMPTY);
-        Review.Status s = settled();
-        assertEquals(Review.State.FAILED, s.state());
-        assertTrue(s.why().contains("broken"), s.why());
+        assertEquals(new Review.Status(Review.State.READY, "", List.of()), get());
+        assertEquals(202, post().statusCode());
+        assertEquals(new Review.Status(Review.State.DONE, "", List.of(change)), get());
+        assertEquals(202, post().statusCode());
     }
 }
