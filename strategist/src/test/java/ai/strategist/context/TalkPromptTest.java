@@ -10,6 +10,7 @@ import engine.catalog.Catalog;
 import engine.catalog.CatalogFixtures;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class TalkPromptTest {
@@ -59,7 +60,7 @@ class TalkPromptTest {
         assertTrue(p.staticPrefix().contains("A player may have only one base per planet"));
         assertTrue(p.staticPrefix().contains("[protoss_scout]") && p.staticPrefix().contains("[terran_marine]"), "the factions at the table");
         assertFalse(p.staticPrefix().contains("[zerg_zergling]"), "and no others");
-        assertFalse(p.staticPrefix().matches("(?s).*[A-Z]+-B[GW]-\\d{3}.*"), "no rule numbers it could recite");
+        assertFalse(Pattern.compile("[A-Z]-B[GW]-\\d{3}").matcher(p.staticPrefix()).find(), "no rule numbers it could recite");
         assertTrue(p.userText().contains("Round 1:\n- a battle"));
         assertTrue(p.staticPrefix().length() < 110_000, "cached, but not free");
         assertEquals(p.staticPrefix(), TalkPrompt.of(talk(List.of(), "You won.", true, List.of("Hi."), new TableTalk.Line("player1", false, true, "gg")), CATALOG).staticPrefix(),
