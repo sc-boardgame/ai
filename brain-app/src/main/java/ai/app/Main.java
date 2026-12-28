@@ -12,6 +12,8 @@ import ai.strategist.seat.Diary;
 import ai.strategist.seat.PlanSeat;
 import com.sun.net.httpserver.HttpServer;
 import engine.catalog.CatalogFixtures;
+import engine.state.OrderType;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -74,7 +76,7 @@ public final class Main {
             HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get, review);
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
-            TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, bot::heard, gameId(env, seat), System::nanoTime);
+            TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, planner(bot), gameId(env, seat), System::nanoTime);
             if (strategist != StrategistClient.NONE) {
                 client.audience(chat);
                 thoughts.set(t -> {
@@ -199,5 +201,25 @@ public final class Main {
         server.createContext("/review", review);
         server.start();
         return server;
+    }
+
+    /** The chat's line to the planning. */
+    private static TableChat.Planner planner(PlanSeat bot) {
+        return new TableChat.Planner() {
+            @Override
+            public void heard(String hint) {
+                bot.heard(hint);
+            }
+
+            @Override
+            public String reason(OrderType type, PlanetId planet) {
+                return bot.reason(type, planet);
+            }
+
+            @Override
+            public String reasonToDefend(PlanetId planet) {
+                return bot.reasonToDefend(planet);
+            }
+        };
     }
 }

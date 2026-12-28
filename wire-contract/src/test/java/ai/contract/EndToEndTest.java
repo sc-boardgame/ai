@@ -28,12 +28,17 @@ import engine.command.Command;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -43,6 +48,7 @@ import org.junit.jupiter.api.Test;
 import scboardgame.server.ServerMain;
 import scboardgame.server.bootstrap.GameConfig;
 import scboardgame.server.bugreport.BugReportConfig;
+import scboardgame.server.clock.ClockConfig;
 import scboardgame.server.persistence.PersistenceConfig;
 
 /**
@@ -107,6 +113,85 @@ class EndToEndTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** The game's time runs out while the bots play: they stop, whatever they were about to do. */
+    @Test
+    void aGameWhoseTimeIsUpEndsForTheBots() throws Exception {
+        Map<String, String> env = Map.of(
+                GameConfig.PLAYERS, "player1,player2",
+                GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[]}",
+                GameConfig.SEED, "4242",
+                ClockConfig.GAME_ENDS_AT, Instant.now().plusSeconds(4).toString(),
+                ClockConfig.TURN_TIMER, TURN_TIMER,
+                GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
+        ServerMain.Running running = start(4242, env);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
+            Pacing slow = new Pacing(50, 50, 50);
+            SeatClient c1 = new SeatClient(base, "tokA", planSeat("player1"), new InMemoryJournal(), slow, Duration.ofMillis(300));
+            SeatClient c2 = new SeatClient(base, "tokB", planSeat("player2"), new InMemoryJournal(), slow, Duration.ofMillis(300));
+            c1.bootstrap();
+            c2.bootstrap();
+            Future<SeatClient.Outcome> f1 = pool.submit(c1::run);
+            Future<SeatClient.Outcome> f2 = pool.submit(c2::run);
+            assertEquals("GAME_OVER", f1.get(60, java.util.concurrent.TimeUnit.SECONDS).phase());
+            assertEquals("GAME_OVER", f2.get(60, java.util.concurrent.TimeUnit.SECONDS).phase());
+            c1.close();
+            c2.close();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** An AI takes over a seat in the middle of a round, with a new token and nothing remembered. */
+    @Test
+    void anAiTakesOverASeatOfARunningGame() throws Exception {
+        Map<String, String> env = Map.of(
+                GameConfig.PLAYERS, "player1,player2",
+                GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[]}",
+                GameConfig.SEED, "4242",
+                ClockConfig.TURN_TIMER, TURN_TIMER,
+                GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
+        ServerMain.Running running = start(4242, env);
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
+            CountDownLatch enough = new CountDownLatch(40);
+            SeatClient leaves = new SeatClient(base, "tokA", planSeat("player1"), record -> enough.countDown(), Pacing.OFF, Duration.ofMillis(300));
+            SeatClient stays = new SeatClient(base, "tokB", planSeat("player2"), new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
+            leaves.bootstrap();
+            stays.bootstrap();
+            Future<SeatClient.Outcome> left = pool.submit(leaves::run);
+            Future<SeatClient.Outcome> stayed = pool.submit(stays::run);
+            assertTrue(enough.await(60, java.util.concurrent.TimeUnit.SECONDS));
+            leaves.close();
+            assertEquals("CLOSED", left.get(60, java.util.concurrent.TimeUnit.SECONDS).phase());
+
+            String token = "a-new-token-for-the-ai-that-takes-over";
+            HttpResponse<String> given = HttpClient.newHttpClient().send(HttpRequest.newBuilder(base.resolve("admin/seats/player1/token"))
+                    .header("X-Admin-Token", running.adminToken()).header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + token + "\",\"ai\":true}")).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, given.statusCode(), given.body());
+            SeatClient takesOver = new SeatClient(base, token, planSeat("player1"), new InMemoryJournal(), Pacing.OFF, Duration.ofMillis(300));
+            takesOver.bootstrap();
+            SeatClient.Outcome outcome = pool.submit(takesOver::run).get(180, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("GAME_OVER", outcome.phase());
+            assertEquals(0, outcome.rejections());
+            assertTrue(outcome.commands() > 50, "commands " + outcome.commands());
+            assertEquals("GAME_OVER", stayed.get(60, java.util.concurrent.TimeUnit.SECONDS).phase());
+            takesOver.close();
+            stays.close();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static final String TURN_TIMER = "{\"seconds\":180,\"extensions\":{\"start\":3,\"max\":5,\"everyTurns\":3}}";
+
+    private static PlanSeat planSeat(String id) {
+        return new PlanSeat(new PlayerId(id), CatalogFixtures.m1Stub(), 1, StrategistClient.NONE, id, Duration.ofSeconds(45));
     }
 
     private static SeatClient client(URI base, String token, String seat, InMemoryJournal journal, long seed) {
