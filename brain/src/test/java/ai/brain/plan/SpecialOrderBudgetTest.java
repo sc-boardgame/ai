@@ -72,7 +72,7 @@ class SpecialOrderBudgetTest {
                 SpecialOrderBudget.placementAdjustment(s.board(), s.memory(), gold));
     }
 
-    /** {@code SPO-BW-035}: no R&D module and no strategic area in the opening round means no room. */
+    /** {@code SPO-BW-035}: no R&D module in the opening round means no room. */
     @Test
     void theBroodWarOpeningRoundCannotExecuteAGoldToken() {
         Games.Position pos = firstPlanning(true);

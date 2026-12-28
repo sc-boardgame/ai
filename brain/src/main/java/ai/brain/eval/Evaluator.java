@@ -169,8 +169,7 @@ public final class Evaluator {
      * anywhere else: the printed capacity of every resource area whose card the seat does not hold
      * yet — the next Regrouping deals it once a base stands on the planet ({@code REGR-BG-070}),
      * and the unit standing there is what lets a Build found that base ({@code BLD-BG-120}) — and,
-     * under Brood War, a strategic area at the reflex layer's worth for it ({@code SPO-BW-035},
-     * {@code SPO-BW-037}; {@link Board#STRATEGIC_AREA_VALUE}). Held cards and conquest areas are
+     * under Brood War, a strategic area at the reflex layer's worth for it ({@code SPO-BW-037}; {@link Board#STRATEGIC_AREA_VALUE}). Held cards and conquest areas are
      * scored by their own terms. Without this, a Mobilize that lands units on an expansion changes
      * nothing in the score at its own order's horizon, so the stance search saw only the garrison
      * the units left behind and preferred staying home (ui-browser#71).

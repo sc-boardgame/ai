@@ -338,7 +338,8 @@ public final class BattlePolicy implements Policy {
             }
             if (!survivors.isEmpty()) {
                 score += b.controls(b.me(), planet, area) ? 0 : b.standingWorth(planet, area);
-                score += planet.equals(battle.planet()) ? 2 : 0;
+                // Below the gap between a conquest point and a strategic area, so staying never outranks a point.
+                score += planet.equals(battle.planet()) ? 1.5 : 0;
                 score += b.baseIn(planet, area).filter(base -> base.id().owner().equals(b.me())).isPresent() ? 2 : 0;
                 score += b.unitsOf(b.me(), planet, area).isEmpty() ? 0 : 1;
             }

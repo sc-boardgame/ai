@@ -187,9 +187,9 @@ public final class Board {
 
     /**
      * {@code RuleId.SPO_BW_035}: how many special orders we may still execute before our Special
-     * Order Pool is full — R&D modules plus controlled strategic areas, less the tokens already in
-     * the pool. Zero means every gold token we reveal this round can only be traded for an Event
-     * card ({@code EXEC-BG-050}), so placing one is a wasted order.
+     * Order Pool is full — R&D modules less the tokens already in the pool. Zero means a gold token
+     * we reveal this round can only be traded for an Event card ({@code EXEC-BG-050}), except on a
+     * planet where we control a strategic area, so placing one elsewhere is a wasted order.
      */
     public int specialOrderPoolRoom() {
         return SpecialOrderQuery.poolCapacity(state(), catalog, me()) - SpecialOrderQuery.poolSize(state(), me());
@@ -197,9 +197,8 @@ public final class Board {
 
     /**
      * What controlling a strategic area is worth: {@code SPO-BW-037} promotes every order its
-     * holder executes on that planet to a special one and exempts it from the Special Order Pool,
-     * and {@code SPO-BW-035} counts it as a permanent pool slot galaxy-wide. Below a conquest
-     * point, which pays toward the score that actually ends the game.
+     * holder executes on that planet to a special one and exempts it from the Special Order Pool.
+     * Below a conquest point, which pays toward the score that actually ends the game.
      */
     public static final int STRATEGIC_AREA_VALUE = 6;
 
@@ -260,7 +259,7 @@ public final class Board {
      * What a unit of ours <em>standing</em> in {@code areaIndex} earns beyond what we would get
      * anyway — the reason to move one there, or to keep one there. Conquest points need a unit
      * (or base) present at Regrouping ({@code REGR-BG-110} pays only controlled areas, {@code
-     * CORE-BG-030}), as does a strategic area's pool slot ({@code SPO-BW-035}). A resource area
+     * CORE-BG-030}), as does a strategic area's promotion of orders ({@code SPO-BW-037}). A resource area
      * is different: its card is dealt to the sole base owner on the planet whether or not a unit
      * stands there ({@code REGR-BG-080}) and kept as long as no enemy enters it ({@code
      * REGR-BG-040}), so on a planet where only we have a base and no enemy is around, a unit on a
