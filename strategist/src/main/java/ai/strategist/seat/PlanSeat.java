@@ -32,6 +32,8 @@ import ai.tactician.round.PlanTrial;
 import engine.catalog.Catalog;
 import engine.command.Command;
 import engine.state.Frame;
+import engine.state.OrderType;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,6 +43,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -82,7 +85,7 @@ public final class PlanSeat implements Bot {
 
     private static final int SHOWN_DRAFTS = 3;
     /** The newest hints from the chat that a report shows. */
-    private static final int SHOWN_HINTS = 3;
+    private static final int SHOWN_HINTS = 5;
     /** With less than this left a repair would not come back in time, so it is not asked for. */
     private static final Duration REPAIR_TIME = Duration.ofSeconds(6);
     /** A battle asks several questions, so each gets less time than a plan. */
@@ -119,6 +122,8 @@ public final class PlanSeat implements Bot {
     private volatile Advice advice = new Advice(0, List.of());
     /** Whether advice from the chat has gone into this game's plans. */
     private volatile boolean advised;
+    /** The plan as last settled on, for the chat's thread. */
+    private volatile RoundPlan current = RoundPlan.empty();
     /** What went wrong in the round before. */
     private volatile List<String> slips = List.of();
     /** What is left to do of the last answer: per pick the commands that carry it out, alike ones. */
@@ -170,6 +175,20 @@ public final class PlanSeat implements Bot {
         List<String> hints = new ArrayList<>(advice.round() == round ? advice.hints() : List.of());
         hints.add(line.length() > TableTalk.HINT_LIMIT ? line.substring(0, TableTalk.HINT_LIMIT) : line);
         advice = new Advice(round, List.copyOf(hints.subList(Math.max(0, hints.size() - SHOWN_HINTS), hints.size())));
+    }
+
+    /** What the others may hear about an order of this seat that is open on the table, or empty. */
+    public String reason(OrderType type, PlanetId planet) {
+        return reason(o -> ReportBuilder.kind(type).map(o.type()::equals).orElse(true) && o.planet().equals(planet.name()));
+    }
+
+    /** The same for a Defend order, which is open at once. */
+    public String reasonToDefend(PlanetId planet) {
+        return reason(o -> o.type() == RoundPlan.OrderKind.DEFEND && o.planet().equals(planet.name()));
+    }
+
+    private String reason(Predicate<RoundPlan.Order> which) {
+        return current.orders().stream().filter(which).map(RoundPlan.Order::reason).filter(r -> !r.isBlank()).findFirst().orElse("");
     }
 
     /** What of the finished round's plan could not be carried out, and the bases lost in it. */
@@ -288,6 +307,7 @@ public final class PlanSeat implements Bot {
         Duration waited = Duration.ofNanos(System.nanoTime() - start);
         Chosen chosen = new Chosen(memory.round(), CallKind.REVISE, plan, source, why, problems, waited, List.of());
         history.add(chosen);
+        current = plan;
         if (!plan.orders().equals(open.orders())) {
             noted(chosen, placing ? "Placing order " + (memory.ownOrders().size() + 1) + ", you changed your plan" : "Executing the next order, you changed your plan");
         }
@@ -358,6 +378,7 @@ public final class PlanSeat implements Bot {
             plan = draft.map(PlanDrafts.Tried::plan).orElse(RoundPlan.empty());
         }
         lastPlan = Optional.of(plan(input, memory, plan, answer));
+        current = plan;
         history.add(new Chosen(memory.round(), CallKind.DEEP, plan, source, why, problems, Duration.ofNanos(System.nanoTime() - start), drafts));
         return plan;
     }

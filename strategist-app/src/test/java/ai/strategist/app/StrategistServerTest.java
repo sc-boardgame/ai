@@ -77,8 +77,9 @@ class StrategistServerTest {
 
     @Test
     void theChatIsAnsweredOverHttp() throws Exception {
-        TableTalk talk = new TableTalk("game-1", "player1", "KERRIGAN", List.of("player2"), List.of(), "board", "",
-                List.of(new TableTalk.Line("player2", false, true, "hi")));
+        TableTalk talk = new TableTalk("game-1", "player1", "AI", List.of("player2"), List.of(),
+                new TableTalk.Table(true, Map.of("player1", "KERRIGAN", "player2", "RAYNOR"), "board", ""), "",
+                List.of(new TableTalk.Line("player2", false, true, "hi")), List.of(), false);
         assertEquals("heard 1", new HttpStrategistClient(server.uri()).talk(talk, Duration.ofSeconds(2)).say());
         assertEquals(400, post("v1/chat", "{\"nonsense\":1}").statusCode());
         assertEquals(405, get("v1/chat").statusCode());

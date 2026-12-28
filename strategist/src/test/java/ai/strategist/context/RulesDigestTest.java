@@ -32,6 +32,14 @@ class RulesDigestTest {
     }
 
     @Test
+    void theChatGetsTheRulesOfBattleTooAndNoRuleNumbers() {
+        String talk = RulesDigest.forTalk(RULES, true);
+        assertTrue(talk.contains("## BTL") && talk.contains("## KEY"));
+        assertTrue(talk.contains("discard it at the start of the battle to gain +2 health"), "how a guard token works");
+        assertFalse(talk.matches("(?s).*[A-Z]+-B[GW]-\\d{3}.*"));
+    }
+
+    @Test
     void broodWarDigestSwapsInTheReplacementsAndAddsTheExpansionSections() {
         String digest = RulesDigest.extract(RULES, true);
         List<String> ids = RulesDigest.ruleIds(digest);

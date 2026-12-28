@@ -53,7 +53,7 @@ class ModelPolicyTest {
     void theChatKeepsItsSmallModelWhateverPlans() {
         Map<String, String> env = Map.of("SC_MODEL_DEEP", "claude-sonnet-5-6", "SC_EFFORT_DEEP", "high");
         assertEquals(HAIKU, ModelPolicy.fromEnv(OPUS, HAIKU, env).forTalk().model());
-        assertEquals(ModelPolicy.Effort.LOW, ModelPolicy.fromEnv(OPUS, HAIKU, env).forTalk().effort());
+        assertEquals(ModelPolicy.Effort.MEDIUM, ModelPolicy.fromEnv(OPUS, HAIKU, env).forTalk().effort());
         assertEquals("other", ModelPolicy.fromEnv(OPUS, HAIKU, Map.of("SC_MODEL_CHAT", " other ")).forTalk().model());
     }
 

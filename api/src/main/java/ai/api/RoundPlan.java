@@ -27,12 +27,17 @@ public record RoundPlan(String goal, List<Order> orders, String notes) {
         return new RoundPlan("", List.of(), "");
     }
 
-    /** One order: {@code moves} belong to a Mobilize (none: a reserve, decided when it executes) or a Defend, {@code buys} to a Build or a Research. */
-    public record Order(OrderKind type, String planet, String purpose, List<Move> moves, List<Buy> buys) {
+    /** One order: {@code reason} is what the others may hear about it once it is open; {@code moves} belong to a Mobilize (none: a reserve, decided when it executes) or a Defend, {@code buys} to a Build or a Research. */
+    public record Order(OrderKind type, String planet, String purpose, String reason, List<Move> moves, List<Buy> buys) {
         public Order {
             purpose = purpose == null ? "" : purpose;
+            reason = reason == null ? "" : reason;
             moves = moves == null ? List.of() : List.copyOf(moves);
             buys = buys == null ? List.of() : List.copyOf(buys);
+        }
+
+        public Order(OrderKind type, String planet, String purpose, List<Move> moves, List<Buy> buys) {
+            this(type, planet, purpose, "", moves, buys);
         }
     }
 

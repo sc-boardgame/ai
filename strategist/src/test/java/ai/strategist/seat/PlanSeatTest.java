@@ -18,6 +18,7 @@ import engine.catalog.UnitDefId;
 import engine.command.Command;
 import engine.state.BattleOutcome;
 import engine.state.Frame;
+import engine.state.OrderType;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.UnitId;
@@ -98,6 +99,23 @@ class PlanSeatTest {
         assertEquals("strategist", seat.history().get(0).source());
         assertEquals("the strategist's", seat.history().get(0).plan().goal());
         assertEquals(1, client.asked.size(), "one call for the round");
+    }
+
+    @Test
+    void thePlanGivesItsReasonForAnOrder() {
+        Answers client = new Answers(r -> {
+            RoundPlan p = other(r);
+            return Optional.of(new RoundPlan(p.goal(), p.orders().stream().map(o -> new RoundPlan.Order(o.type(), o.planet(), o.purpose(),
+                    o.type() + " helps on " + o.planet(), o.moves(), o.buys())).toList(), p.notes()));
+        });
+        PlanSeat seat = seat(client);
+        PlanetId nowhere = new PlanetId("nowhere");
+        assertEquals("", seat.reason(OrderType.BUILD, nowhere), "no plan yet");
+        first(seat);
+        RoundPlan.Order order = seat.history().get(0).plan().orders().get(0);
+        assertEquals(order.reason(), seat.reason(OrderType.valueOf(order.type().name()), new PlanetId(order.planet())));
+        assertTrue(order.reason().contains(" helps on "));
+        assertEquals("", seat.reason(OrderType.BUILD, nowhere));
     }
 
     @Test

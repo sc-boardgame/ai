@@ -5,17 +5,28 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "concerns",
     "say",
     "hint"
   ],
   "properties": {
+    "concerns": {
+      "type": "string",
+      "enum": [
+        "you",
+        "about_you",
+        "others",
+        "nobody"
+      ],
+      "description": "Decide this first. The new messages are meant for you, are about you, are between others, or need nobody (also if there are none)."
+    },
     "say": {
       "type": "string",
-      "description": "Your chat message, one or two short sentences; empty to stay silent."
+      "description": "Your chat message, one to three short sentences that answer what was said; empty to stay silent."
     },
     "hint": {
       "type": "string",
-      "description": "Tactical advice worth checking, in your own words, at most 200 characters; empty if there was none."
+      "description": "What the planning should think about, in your own words, at most 200 characters; empty if there is nothing."
     }
   }
 }

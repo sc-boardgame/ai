@@ -21,6 +21,7 @@ import ai.strategist.fixtures.Reports;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -127,16 +128,16 @@ class LlmStrategistTest {
 
     @Test
     void theChatHasItsOwnPromptAndOnlyItsShareOfTheTokenLimit() {
-        FakeTransport t = new FakeTransport().ok("{\"say\":\"Nice try.\",\"hint\":\"player2 says Char is open\"}");
+        FakeTransport t = new FakeTransport().ok("{\"concerns\":\"you\",\"say\":\"Nice try.\",\"hint\":\"player2 says Char is open\"}");
         TokenMeter meter = new TokenMeter(9_000);
         BudgetedStrategist s = new BudgetedStrategist(new LlmStrategist("Claude", t, POLICY, Runnable::run), meter);
-        TableTalk talk = new TableTalk("g", "player1", "KERRIGAN", List.of("player2"), List.of(), "the board", "", List.of());
+        TableTalk talk = talk("g", "");
         Prompt prompt = new Prompt("the chat's rules", "", "the chat");
         assertEquals(new TableTalk.Answer("Nice try.", "player2 says Char is open", "", false), s.talk(talk, prompt).answer());
         LlmRequest sent = t.requests.get(0);
         assertEquals("the chat's rules", sent.systemPrefix());
         assertEquals(PlanSchema.talk(), sent.schemaJson());
-        assertEquals(ModelPolicy.Effort.LOW, sent.effort());
+        assertEquals(ModelPolicy.Effort.MEDIUM, sent.effort());
         assertEquals("claude-haiku-5-5", sent.model());
 
         t.ok("not json");
@@ -147,9 +148,29 @@ class LlmStrategistTest {
         assertFalse(meter.exhausted("g"), "the rest is for playing");
 
         meter.add("other", "player1", new Usage("fake", 9_000, 0, 0, 0));
-        TableTalk late = new TableTalk("other", "player1", "KERRIGAN", List.of("player2"), List.of(), "", "", List.of());
+        TableTalk late = talk("other", "");
         assertTrue(s.talk(late, prompt).answer().spent(), "nor does it go on when the game's limit is reached");
         assertEquals(2, t.requests.size());
+    }
+
+    @Test
+    void theChatStaysOutOfWhatDoesNotConcernIt() {
+        FakeTransport t = new FakeTransport();
+        LlmStrategist s = new LlmStrategist("Claude", t, POLICY, Runnable::run);
+        Prompt prompt = new Prompt("rules", "", "chat");
+        for (String concerns : List.of("others", "nobody")) {
+            t.ok("{\"concerns\":\"" + concerns + "\",\"say\":\"Ha!\",\"hint\":\"Char is open\"}");
+            assertEquals(new TableTalk.Answer("", "", "", false), s.talk(talk("g", ""), prompt).answer(), concerns);
+            assertEquals("Ha!", s.talk(talk("g", "You lost a battle."), prompt).answer().say(), "it may still comment on what happened to it");
+        }
+        t.ok("{\"concerns\":\"about_you\",\"say\":\"\",\"hint\":\"player1 wants to attack\"}");
+        assertEquals("player1 wants to attack", s.talk(talk("g", ""), prompt).answer().hint());
+    }
+
+    private static TableTalk talk(String game, String moment) {
+        return new TableTalk(game, "player1", "AI", List.of("player2"), List.of(),
+                new TableTalk.Table(true, Map.of("player1", "KERRIGAN", "player2", "RAYNOR"), "the board", ""), moment,
+                moment.isEmpty() ? List.of(new TableTalk.Line("player2", false, true, "hi")) : List.of(), List.of(), false);
     }
 
     @Test
@@ -157,11 +178,11 @@ class LlmStrategistTest {
         FakeTransport t = new FakeTransport();
         t.failure = new LlmTransport.ProviderException("no such model", 404, null);
         LlmStrategist s = new LlmStrategist("Claude", t, POLICY, Runnable::run);
-        TableTalk talk = new TableTalk("g", "player1", "KERRIGAN", List.of("player2"), List.of(), "", "", List.of());
+        TableTalk talk = talk("g", "");
         Prompt prompt = new Prompt("rules", "", "chat");
         assertTrue(s.talk(talk, prompt).answer().why().contains("404"));
         t.failure = null;
-        t.ok("{\"say\":\"Hi.\",\"hint\":\"\"}");
+        t.ok("{\"concerns\":\"you\",\"say\":\"Hi.\",\"hint\":\"\"}");
         assertEquals("Hi.", s.talk(talk, prompt).answer().say());
         assertEquals(List.of("claude-haiku-5-5", OPUS, OPUS), t.requests.stream().map(LlmRequest::model).toList());
     }
