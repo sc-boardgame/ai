@@ -57,7 +57,8 @@ public final class WireCodec {
 
     /** Components a server on an older engine doesn't send yet; the bots play on without them. */
     private static final Set<String> ABSENT_AS_EMPTY =
-            Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited");
+            Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited",
+                    "GameState.undoPoints", "PlayerView.undoableMoves");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
@@ -353,7 +354,7 @@ public final class WireCodec {
             JsonNode value = node.get(component.getName());
             boolean optional = component.getType() == Optional.class;
             if (value == null && ABSENT_AS_EMPTY.contains(type.getSimpleName() + "." + component.getName())) {
-                args[i] = component.getType() == PSet.class ? HashTreePSet.empty() : HashTreePMap.empty();
+                args[i] = nothing(component.getType());
                 continue;
             }
             if (value == null) {
@@ -371,6 +372,13 @@ public final class WireCodec {
             args[i] = decode(component.getGenericType(), value);
         }
         return construct(type, args);
+    }
+
+    private static Object nothing(Class<?> type) {
+        if (type == int.class) {
+            return 0;
+        }
+        return type == PSet.class ? HashTreePSet.empty() : type == PVector.class ? TreePVector.empty() : HashTreePMap.empty();
     }
 
     private static Object construct(Class<?> recordType, Object[] args) {

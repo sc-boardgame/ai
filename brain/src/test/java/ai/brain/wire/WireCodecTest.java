@@ -111,8 +111,8 @@ class WireCodecTest {
         ((ObjectNode) newer.get("state")).put("somethingNew", 1);
         assertEquals(view, WireCodec.decode(PlayerView.class, newer));
         ObjectNode older = (ObjectNode) WireCodec.encode(view);
-        older.remove(List.of("unusedOrders", "unusedSpecialOrders"));
-        ((ObjectNode) older.get("state")).remove("forfeited");
+        older.remove(List.of("unusedOrders", "unusedSpecialOrders", "undoableMoves"));
+        ((ObjectNode) older.get("state")).remove(List.of("forfeited", "undoPoints"));
         PlayerView decoded = (PlayerView) WireCodec.decode(PlayerView.class, older);
         assertTrue(decoded.unusedOrders().isEmpty() && decoded.unusedSpecialOrders().isEmpty());
         assertEquals(view.state(), decoded.state());

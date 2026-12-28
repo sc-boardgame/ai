@@ -152,6 +152,6 @@ class CardOfferPolicyTest {
         SeatMemory.RevealedOrder order = new SeatMemory.RevealedOrder(me, OrderType.MOBILIZE, planet, false);
         SeatMemory m = p.memories().get(me);
         return new Games.Position(p.state(), Map.of(me, new SeatMemory(m.seat(), m.round(), m.ownOrders(), m.revealed(),
-                m.revealedThisRound().plus(order), m.cards(), m.habits(), m.battles())), p.commands());
+                m.revealedThisRound().plus(order), m.cards(), m.habits(), m.battles(), m.beforeMoves())), p.commands());
     }
 }

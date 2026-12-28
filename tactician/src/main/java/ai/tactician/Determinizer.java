@@ -32,7 +32,9 @@ import engine.state.PlanetId;
 import engine.state.Player;
 import engine.state.PlayerId;
 import engine.state.Rng;
+import engine.state.Ruleset;
 import engine.state.Skirmish;
+import engine.state.Variant;
 import engine.view.PlayerView;
 import engine.view.RedactedOrder;
 import java.util.ArrayList;
@@ -183,7 +185,7 @@ public final class Determinizer {
         return new GameState(
                 new Flow(flow.round(), flow.firstPlayer(), flow.turnOrder(), stack),
                 Rng.seeded(rnd.nextLong()),
-                state.ruleset(),
+                withoutUndo(state.ruleset()),
                 players,
                 state.planets(),
                 state.routes(),
@@ -197,7 +199,12 @@ public final class Determinizer {
                 eventCards,
                 deck,
                 state.guardTokens(), state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems(),
-                state.forfeited());
+                state.forfeited(), TreePVector.empty());
+    }
+
+    /** Nobody undoes a move in a sample, and keeping the state before every move takes time. */
+    private static Ruleset withoutUndo(Ruleset ruleset) {
+        return new Ruleset(ruleset.broodWar(), ruleset.variants().minus(Variant.UNDO));
     }
 
     // --- orders ---------------------------------------------------------------------------------------

@@ -3,6 +3,7 @@ package ai.app;
 import ai.api.TableTalk;
 import ai.brain.board.Board;
 import ai.brain.seat.BattleLog;
+import ai.brain.seat.BeforeMoves;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.context.TableText;
 import engine.catalog.Catalog;
@@ -117,6 +118,7 @@ final class TableChat implements Audience, Runnable {
     private Long lastCall;
     private int place;
     private BattleLog battles = BattleLog.NONE;
+    private BeforeMoves<BattleLog> beforeMoves = BeforeMoves.none();
     private final TableStory story;
     private final List<String> said = new ArrayList<>();
     private int plainAnswers;
@@ -185,7 +187,9 @@ final class TableChat implements Audience, Runnable {
 
     @Override
     public synchronized void onEvent(RedactedEvent event) {
-        battles = battles.afterEvent(event);
+        BattleLog before = battles;
+        battles = beforeMoves.broughtBack(event).orElseGet(() -> before.afterEvent(event));
+        beforeMoves = beforeMoves.afterEvent(event, before);
         story.onEvent(event, battles);
         switch (event) {
             case RedactedEvent.PlanningPhaseBegan _ -> {

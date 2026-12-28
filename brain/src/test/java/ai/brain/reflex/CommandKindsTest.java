@@ -23,7 +23,7 @@ class CommandKindsTest {
     @Test
     void everyCommandKindHasAPreference() {
         Class<?>[] kinds = Command.class.getPermittedSubclasses();
-        assertEquals(118, kinds.length, "the engine's Command surface changed: re-check the reflex defaults");
+        assertEquals(119, kinds.length, "the engine's Command surface changed: re-check the reflex defaults");
         for (Class<?> kind : kinds) {
             CommandKinds.Preference p = CommandKinds.preferenceOfKind(kind.asSubclass(Command.class));
             String n = kind.getSimpleName();
@@ -57,7 +57,7 @@ class CommandKindsTest {
                 new Frame.ExecutionFrame(turn.current(), turn.revealed(), HashTreePSet.singleton(other)))), revealed.rng(), revealed.ruleset(),
                 revealed.players(), revealed.planets(), revealed.routes(), revealed.units(), revealed.orders(), revealed.orderStacks(),
                 revealed.bases(), revealed.installations(), revealed.transports(), revealed.resourceCards(), revealed.eventCards(),
-                revealed.eventDeck(), revealed.guardTokens(), revealed.conquestPointTokens(), revealed.transportImmunity(), revealed.scenarioItems(), revealed.forfeited());
+                revealed.eventDeck(), revealed.guardTokens(), revealed.conquestPointTokens(), revealed.transportImmunity(), revealed.scenarioItems(), revealed.forfeited(), revealed.undoPoints());
         List<Command> offered = Games.ENGINE.legalCommands(pending, turn.current());
         assertFalse(offered.isEmpty());
         assertTrue(CommandKinds.waits(offered), offered::toString);
