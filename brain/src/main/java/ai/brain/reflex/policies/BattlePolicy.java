@@ -108,6 +108,14 @@ public final class BattlePolicy implements Policy {
     private Optional<Decision> cards(Situation s, Frame.BattleFrame battle) {
         Board b = s.board();
         BattleSide side = sideOf(b, battle);
+        List<Candidate> drawn = new ArrayList<>();
+        for (Command.ChooseAdaptiveStrategyCard c : s.offered(Command.ChooseAdaptiveStrategyCard.class)) {
+            Skirmish sk = battle.skirmishes().get(c.skirmishIndex());
+            drawn.add(new Candidate(c, standardValue(b, c.chosen(), side == BattleSide.ATTACKER ? sk.attackerUnit() : sk.defenderUnit())));
+        }
+        if (!drawn.isEmpty()) {
+            return Optional.of(s.choose(drawn, 0.0, NAME));
+        }
         List<Command.PlaceStandardCard> standards = s.offered(Command.PlaceStandardCard.class);
         List<Command.PlaceCombatCardFromDeck> fromDeck = s.offered(Command.PlaceCombatCardFromDeck.class);
         // Fill the skirmish with the most at stake first.
@@ -164,7 +172,9 @@ public final class BattlePolicy implements Policy {
             for (Command.PlaceCombatCardFromDeck c : fromDeck) {
                 if (c.skirmishIndex() == index) {
                     // A blind deck card is worth roughly an average card; play it when the hand is weak.
-                    candidates.add(new Candidate(c, bestHand < 4 ? 4.5 : 2.0));
+                    // The better of two (Adaptive Strategy) is a little more than that.
+                    Optional<Command> two = adaptive(s.input().legal(), index);
+                    candidates.add(new Candidate(two.orElse(c), (bestHand < 4 ? 4.5 : 2.0) + (two.isPresent() ? 1 : 0)));
                 }
             }
             if (!candidates.isEmpty()) {
@@ -189,6 +199,11 @@ public final class BattlePolicy implements Policy {
             return Optional.of(s.choose(reinforcements, 0.0, NAME));
         }
         return s.offered(Command.ConfirmCardPlacement.class).stream().findFirst().map(p -> s.decide(p, NAME));
+    }
+
+    /** Adaptive Strategy's draw for a skirmish, where it is offered: two cards and the choice, in place of one unseen card. */
+    public static Optional<Command> adaptive(List<Command> legal, int skirmish) {
+        return legal.stream().filter(c -> c instanceof Command.UseAdaptiveStrategy a && a.skirmishIndex() == skirmish).findFirst();
     }
 
     /** The provider of a card spent on a skirmish it cannot turn. */

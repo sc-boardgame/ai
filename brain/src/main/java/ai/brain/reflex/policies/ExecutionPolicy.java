@@ -102,6 +102,15 @@ public final class ExecutionPolicy implements Policy {
     }
 
     /**
+     * Double Time before an order that has to be paid for, when too few workers are left for it:
+     * {@code purchases} is how many it is meant to make, each at least one worker.
+     */
+    public static boolean worthDoubleTime(Board b, OrderType type, PlanetId planet, int purchases) {
+        return type != OrderType.MOBILIZE && revealValue(b, planet, type) >= 3 && b.workersAtWork() >= 2
+                && b.mine().workerPool().available() < Math.max(2, purchases);
+    }
+
+    /**
      * Execute when the order can do something; take the Event card when a Build has no workers to
      * spend or the temperament prefers cards over a weak order. A gold order the pool cannot take is
      * executed through Desperate Measures when we hold it.
@@ -110,6 +119,10 @@ public final class ExecutionPolicy implements Policy {
         Board b = s.board();
         List<Command.ExecuteOrder> executes = s.offered(Command.ExecuteOrder.class);
         List<Command.TakeEventCardOption> events = s.offered(Command.TakeEventCardOption.class);
+        Optional<Command.UseDoubleTime> doubleTime = s.offered(Command.UseDoubleTime.class).stream().findFirst();
+        if (doubleTime.isPresent() && s.memory().revealed().filter(o -> worthDoubleTime(b, o.type(), o.planet(), 0)).isPresent()) {
+            return Optional.of(s.decide(doubleTime.get(), NAME));
+        }
         if (executes.isEmpty()) {
             // EXEC-BW-055: a gold order the full Special Order Pool would forfeit; Desperate Measures
             // (BW11) executes it anyway, which is what the card is for. With room in the pool the card

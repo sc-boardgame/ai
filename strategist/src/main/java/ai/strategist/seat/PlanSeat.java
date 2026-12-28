@@ -197,7 +197,8 @@ public final class PlanSeat implements Bot {
         DecisionContext context = DecisionRouter.classify(input.view(), input.legal());
         // Told from what is offered: a last order that leaves no choice of token still leaves the choice of what to do with it.
         boolean placing = input.legal().stream().anyMatch(c -> c instanceof Command.PlaceOrder);
-        if (placing) {
+        boolean bonus = input.legal().stream().anyMatch(c -> c instanceof Command.UsePreemptiveAction);
+        if (placing || bonus) {
             prepare(input, memory);
         }
         boolean planned = executor != null && memory.round() == plannedRound;
@@ -206,6 +207,15 @@ public final class PlanSeat implements Bot {
         }
         Situation s = new Situation(context, input, memory, new Board(input.view(), catalog), PolicyProfile.DEFAULT,
                 DecisionRng.of(gameSeed, seat, input.seq()));
+        if (input.legal().stream().anyMatch(PlanSeat::beforeOrder)) {
+            Optional<Decision> card = put(s, fast.decide(input, memory));
+            if (card.isPresent()) {
+                return card.get();
+            }
+            if (silent == 0 && asked.equals(step(s))) {
+                s = without(s); // he keeps the cards, so the rules below do not use them either
+            }
+        }
         if (planned) {
             Optional<Decision> d = executor.decide(s);
             if (d.isPresent()) {
@@ -216,7 +226,28 @@ public final class PlanSeat implements Bot {
         if (picked.isPresent()) {
             return picked.get();
         }
-        return ask(s, fast.decide(planned ? executor.open(s) : input, memory));
+        return ask(s, fast.decide(planned ? executor.open(s) : s.input(), planned && bonus ? withPlanned(memory) : memory));
+    }
+
+    /** An Event card in play that is used on the order just revealed: a choice to make before the plan goes on. */
+    private static boolean beforeOrder(Command c) {
+        return c instanceof Command.UseDoubleTime || c instanceof Command.UseDesperateMeasures;
+    }
+
+    private static Situation without(Situation s) {
+        SeatInput rest = new SeatInput(s.input().view(), s.input().legal().stream().filter(c -> !beforeOrder(c)).toList(), s.input().seq());
+        return new Situation(DecisionRouter.classify(rest.view(), rest.legal()), rest, s.memory(), s.board(), s.profile(), s.rng());
+    }
+
+    /** The memory as if the plan's orders were placed, so that the fast layer's extra order is not one of them again. */
+    private SeatMemory withPlanned(SeatMemory memory) {
+        SeatMemory out = memory;
+        for (RoundPlan.Order o : executor.plan().orders()) {
+            if (o.type() != RoundPlan.OrderKind.DEFEND) {
+                out = out.afterCommand(new Command.PlaceOrder(seat, OrderType.valueOf(o.type().name()), new PlanetId(o.planet()), false));
+            }
+        }
+        return out;
     }
 
     /** Settles on the round's plan; the seat's client calls it as the round begins, so that no seat waits for another one's plan. */
@@ -414,15 +445,19 @@ public final class PlanSeat implements Bot {
 
     // ---- questions -----------------------------------------------------------------------------
 
-    /** Puts the decision to the strategist if it is one worth asking about; {@code fast} stands otherwise. */
     private Decision ask(Situation s, Decision fast) {
+        return put(s, fast).orElse(fast);
+    }
+
+    /** Puts the decision to the strategist if it is one worth asking about; empty when he leaves it to the fast layer. */
+    private Optional<Decision> put(Situation s, Decision fast) {
         String step = step(s);
         if (!listening() || asked.equals(step)) {
-            return fast;
+            return Optional.empty();
         }
-        Optional<Questions.Asked> q = Questions.about(s.board(), s.context(), s.input().legal(), fast);
+        Optional<Questions.Asked> q = Questions.about(s, fast);
         if (q.isEmpty()) {
-            return fast;
+            return Optional.empty();
         }
         asked = step;
         long start = System.nanoTime();
@@ -434,7 +469,7 @@ public final class PlanSeat implements Bot {
                 + answer.plan().map(p -> " (" + p.choice().why() + ")").orElse("");
         thinking.accept(new Thought(s.memory().round(), CallKind.CHOICE, s.cluster().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), result,
                 answer.plan().isPresent(), answer.why(), Duration.ofNanos(System.nanoTime() - start)));
-        return pick(s).orElse(fast);
+        return pick(s);
     }
 
     /** What is one question: a step of a battle, or any other decision by itself. */
@@ -454,7 +489,9 @@ public final class PlanSeat implements Bot {
             return Optional.empty();
         }
         for (List<Command> pick : picks) {
-            Optional<Command> c = pick.stream().filter(s.input().legal()::contains).findFirst();
+            // Specialized Strategy's cards are composed, so its choices are not among the commands offered.
+            Optional<Command> c = pick.stream().filter(p -> s.input().legal().contains(p)
+                    || p instanceof Command.UseSpecializedStrategy && s.offers(Command.UseSpecializedStrategy.class)).findFirst();
             if (c.isPresent()) {
                 picks.remove(pick);
                 return Optional.of(s.decide(c.get(), "strategist"));

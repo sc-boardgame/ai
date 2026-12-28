@@ -2,6 +2,7 @@ package ai.brain.board;
 
 import engine.catalog.AreaDef;
 import engine.catalog.Catalog;
+import engine.catalog.EventCardEffect;
 import engine.catalog.Faction;
 import engine.catalog.PlanetDef;
 import engine.catalog.PlanetDefId;
@@ -10,6 +11,7 @@ import engine.catalog.ScenarioDef;
 import engine.catalog.UnitDef;
 import engine.query.AreaRestrictionQuery;
 import engine.query.ConstructionQuery;
+import engine.query.EventCardTurnQuery;
 import engine.query.OrderPlacementQuery;
 import engine.query.RegroupingQuery;
 import engine.query.ScenarioQuery;
@@ -193,6 +195,16 @@ public final class Board {
      */
     public int specialOrderPoolRoom() {
         return SpecialOrderQuery.poolCapacity(state(), catalog, me()) - SpecialOrderQuery.poolSize(state(), me());
+    }
+
+    /** Whether an Event card with this effect lies in play in front of us, to be used when its moment comes. */
+    public boolean hasInPlay(Class<? extends EventCardEffect> effect) {
+        return EventCardTurnQuery.heldInPlayAreaCardWithEffect(state(), catalog, me(), effect).isPresent();
+    }
+
+    /** Our workers on Resource cards: what Double Time brings back. */
+    public int workersAtWork() {
+        return mine().workerPool().working().values().stream().mapToInt(Integer::intValue).sum();
     }
 
     /**
