@@ -1,8 +1,8 @@
 package ai.app;
 
 import ai.brain.seat.BattleLog;
+import ai.strategist.context.CardsInPlay;
 import engine.catalog.Catalog;
-import engine.catalog.LeadershipCardDef;
 import engine.state.EventCardId;
 import engine.state.LeadershipCardId;
 import engine.state.PlanetId;
@@ -15,7 +15,9 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The course of the game in a few lines, for the in-game chat: what every order did, the battles,
@@ -37,7 +39,8 @@ final class TableStory {
     private String order = "";
     private String reason = "";
     private final List<String> did = new ArrayList<>();
-    private boolean fighting;
+    private Optional<RedactedEvent.OrderTokenPlacedInBattle> battle = Optional.empty();
+    private final List<String> shown = new ArrayList<>();
 
     TableStory(PlayerId seat, Catalog catalog, TableChat.Planner planner) {
         this.seat = seat;
@@ -70,20 +73,26 @@ final class TableStory {
             case RedactedEvent.UnitMoved e -> did(e.unit().type().key() + " to " + area(e.planet(), e.areaIndex()));
             case RedactedEvent.DefendOrderBegan e -> tell(false, e.player().leader() + " puts a guard token on " + area(e.planet(), e.areaIndex()) + " with a Defend order"
                     + (e.player().equals(seat) ? because(planner.reasonToDefend(e.planet())) : ""));
-            case RedactedEvent.OrderTokenPlacedInBattle _ -> fighting = true;
+            case RedactedEvent.OrderTokenPlacedInBattle e -> {
+                battle = Optional.of(e);
+                shown.clear();
+            }
+            case RedactedEvent.SkirmishCardsRevealed e -> battle.ifPresent(b ->
+                    shown.add(b.attacker().leader() + " " + cards(e.attacker()) + " against " + b.defender().leader() + " " + cards(e.defender())));
             case RedactedEvent.BattleConcluded _ -> {
-                fighting = false;
+                battle = Optional.empty();
                 battles.thisRound().stream().reduce((a, b) -> b).ifPresent(b -> tell(true, "battle at " + area(b.planet(), b.area()) + ": " + b.attacker().leader()
                         + " attacked " + b.defender().leader() + (b.taken() ? " and took the area" : " and was beaten back") + "; " + b.attacker().leader() + " lost "
-                        + counted(b.lostBy(b.attacker())) + ", " + b.defender().leader() + " lost " + counted(b.lostBy(b.defender()))));
+                        + counted(b.lostBy(b.attacker())) + ", " + b.defender().leader() + " lost " + counted(b.lostBy(b.defender()))
+                        + (shown.isEmpty() ? "" : "; cards " + String.join("; ", shown))));
             }
-            case RedactedEvent.UnitDestroyed e when !fighting -> tell(false, e.player().leader() + " loses " + e.unit().type().key());
+            case RedactedEvent.UnitDestroyed e when battle.isEmpty() -> tell(false, e.player().leader() + " loses " + e.unit().type().key());
             case RedactedEvent.BaseDestroyed e -> tell(true, "a base of " + e.player().leader() + " is destroyed");
             case RedactedEvent.ConquestPointsGained e -> tell(true, e.player().leader() + " gains " + e.amount() + " conquest points");
             case RedactedEvent.ConquestPointsLost e -> tell(true, e.player().leader() + " loses " + e.amount() + " conquest points");
             case RedactedEvent.EventCardExecuted e -> tell(false, e.player().leader() + " plays the Event card " + name(e.card()));
             case RedactedEvent.LeadershipCardsRevealed e -> e.chosen().entrySet().stream().sorted(Comparator.comparing(c -> c.getKey().leader()))
-                    .forEach(c -> tell(true, c.getKey().leader() + " chose the Leadership card " + card(catalog.leadershipCards().get(c.getValue()))));
+                    .forEach(c -> tell(true, c.getKey().leader() + " chose the Leadership card " + name(c.getValue())));
             case RedactedEvent.StartingForcesPlaced e -> tell(true, e.player().leader() + " starts on " + e.planet().name() + " with "
                     + counted(units(e.unitAreas().keySet())) + ", " + e.workersGranted() + " workers, " + e.transports().size() + " transports");
             case RedactedEvent.UnitsGrantedByEventCard e -> tell(false, e.player().leader() + " gets " + counted(units(e.units())) + " on "
@@ -174,7 +183,8 @@ final class TableStory {
         return catalog.leadershipCards().get(card).printedName();
     }
 
-    private static String card(LeadershipCardDef c) {
-        return c.printedName() + ": " + c.cardText().replaceAll("\\s+", " ").trim();
+    private String cards(RedactedEvent.SkirmishCardsRevealed.SideResult side) {
+        return Stream.concat(Stream.of(side.standard()), side.reinforcement().stream()).map(id -> CardsInPlay.played(catalog, id)).collect(Collectors.joining(" with "))
+                + ", in the end " + side.finalAttack() + "/" + side.finalHealth();
     }
 }

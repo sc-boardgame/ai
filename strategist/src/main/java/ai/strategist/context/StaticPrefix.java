@@ -225,7 +225,7 @@ public final class StaticPrefix {
         };
     }
 
-    private static String icons(UnitIconSet icons, Catalog catalog, boolean broodWar) {
+    static String icons(UnitIconSet icons, Catalog catalog, boolean broodWar) {
         return switch (icons) {
             case UnitIconSet.Specific s -> String.join("+", s.units().stream()
                     .map(u -> UnitDefQuery.of(catalog, broodWar, u).printedName()).toList());
