@@ -28,37 +28,49 @@ class NotesTest {
     @Test
     void addsAFewNotesAndEachOnce() {
         Notes notes = Notes.inMemory();
-        notes.take(1, List.of(add("one"), add("One"), add(" "), add("two")));
-        notes.take(2, List.of(add("three"), add("four")));
+        notes.take("round 1", List.of(add("one"), add("One"), add(" "), add("two")));
+        notes.take("round 2", List.of(add("three"), add("four")));
         assertEquals(List.of("-1 ADD one", "-2 ADD two", "-3 ADD three"), written(notes));
     }
 
     @Test
     void takesBackItsOwnNoteAndMakesRoomForAnother() {
         Notes notes = Notes.inMemory();
-        notes.take(1, List.of(add("one"), add("two"), add("three")));
-        notes.take(3, List.of(about(Action.REMOVE, -2), add("four")));
+        notes.take("round 1", List.of(add("one"), add("two"), add("three")));
+        notes.take("round 3", List.of(about(Action.REMOVE, -2), add("four")));
         assertEquals(List.of("-1 ADD one", "-3 ADD three", "-4 ADD four"), written(notes));
-        notes.take(3, List.of(about(Action.CONFIRM, -1), about(Action.CONFIRM, 0)));
+        notes.take("round 3", List.of(about(Action.CONFIRM, -1), about(Action.CONFIRM, 0)));
         assertEquals(3, notes.all().size(), "it cannot vouch for itself");
+        NoteChange back = notes.log().changes().get(3);
+        assertEquals("REMOVE -2 battles two", back.action() + " " + back.note() + " " + back.section() + " " + back.text());
+        assertEquals(5, notes.log().changes().size());
     }
 
     @Test
     void whatIsSaidLastAboutANoteCounts() {
         Notes notes = Notes.inMemory();
-        notes.take(1, List.of(about(Action.CONFIRM, 7), about(Action.CONFIRM, 8)));
-        notes.take(4, List.of(about(Action.CONTRADICT, 7)));
+        notes.take("round 1", List.of(about(Action.CONFIRM, 7), about(Action.CONFIRM, 8)));
+        notes.take("round 4", List.of(about(Action.CONTRADICT, 7)));
         assertEquals(List.of("8 CONFIRM ", "7 CONTRADICT "), written(notes));
-        assertEquals("(written in round 4)", notes.all().get(1).because());
+        assertEquals("(round 4)", notes.all().get(1).because());
+    }
+
+    @Test
+    void theSameOpinionTwiceIsLoggedOnce() {
+        Notes notes = Notes.inMemory();
+        notes.take("round 1", List.of(about(Action.CONFIRM, 7)));
+        notes.take("round 2", List.of(about(Action.CONFIRM, 7), about(Action.REMOVE, -1)));
+        assertEquals(1, notes.log().changes().size());
     }
 
     @Test
     void survivesARestart(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("notes.json");
-        Notes.at(file).take(1, List.of(add("one"), about(Action.CONFIRM, 7)));
+        Notes.at(file).take("round 1", List.of(add("one"), about(Action.CONFIRM, 7)));
         Notes again = Notes.at(file);
-        again.take(2, List.of(add("two")));
+        again.take("round 2", List.of(add("two")));
         assertEquals(List.of("-1 ADD one", "7 CONFIRM ", "-2 ADD two"), written(Notes.at(file)));
+        assertEquals(again.log(), Notes.at(file).log());
         Files.writeString(file, "nonsense");
         assertEquals(List.of(), Notes.at(file).all());
     }
@@ -66,7 +78,7 @@ class NotesTest {
     @Test
     void aFileItCannotWriteCostsNothing(@TempDir Path dir) {
         Notes notes = Notes.at(dir.resolve("missing").resolve("notes.json"));
-        notes.take(1, List.of(add("one")));
+        notes.take("round 1", List.of(add("one")));
         assertEquals(1, notes.all().size());
     }
 }

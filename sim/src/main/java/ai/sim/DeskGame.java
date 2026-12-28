@@ -59,7 +59,7 @@ public final class DeskGame {
             }
         };
         GameStory.play(Arena.Config.of(2, seed, true), List.of(factory, opponent)).lines().forEach(System.out::println);
-        System.out.println("NOTES " + Json.write(planned.get(0).notes()));
+        System.out.println("NOTES " + Json.write(planned.get(0).notes().log()));
         System.exit(0);
     }
 

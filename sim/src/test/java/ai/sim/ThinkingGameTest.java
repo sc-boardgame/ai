@@ -85,7 +85,7 @@ class ThinkingGameTest {
         assertTrue(dice.asked("Setup: ") >= 2, "the starting position");
         assertTrue(dice.asked("You choose a Leadership card") >= 1, "the Leadership card");
 
-        List<NoteChange> notes = ((PlanSeat) story.bots().get(new PlayerId("player1"))).notes();
+        List<NoteChange> notes = ((PlanSeat) story.bots().get(new PlayerId("player1"))).notes().all();
         assertEquals(List.of("lesson of round 1", "lesson of round 2", "lesson of round 3"), notes.stream().map(NoteChange::text).toList());
         assertTrue(dice.asked("you have written in the notebook") > rounds, "it sees what it wrote");
     }

@@ -10,6 +10,7 @@ import ai.strategist.client.HttpStrategistClient;
 import ai.strategist.client.StrategistClient;
 import ai.strategist.seat.Notes;
 import ai.strategist.seat.PlanSeat;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import engine.catalog.CatalogFixtures;
 import engine.state.OrderType;
@@ -44,7 +45,7 @@ import java.util.function.Supplier;
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
  *   <li>{@code SC_JOURNAL} — path of a JSON-lines decision journal (default: none)</li>
  *   <li>{@code SC_NOTES} — a file with what the seat has written down for the notebook, which then survives a restart (default: kept in memory)</li>
- *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz}, {@code /metrics} and {@code /review} (default 8080; {@code 0} disables). With it the
+ *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz}, {@code /metrics}, {@code /notes} and {@code /review} (default 8080; {@code 0} disables). With it the
  *       brain stays up after the game to hand over its notes ({@link Review}); without it, it exits</li>
  *   <li>{@code SC_WAIT_FOR_GAME} — seconds to keep retrying a game server that is not answering
  *       yet, because the seat was filled while the game was still being provisioned (default 600;
@@ -66,14 +67,14 @@ public final class Main {
         AtomicReference<Consumer<PlanSeat.Thought>> thoughts = new AtomicReference<>(t -> { });
         StrategistClient strategist = strategist(env);
         PlanSeat bot = bot(seat, seed, env, strategist, planned, t -> thoughts.get().accept(t));
-        Review review = new Review(bot::notes);
+        Review review = new Review(() -> bot.notes().all());
         Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
                 : Journal.NONE);
         Pacing pacing = Pacing.named(env.get("SC_PACING"));
 
         try (SeatClient client = new SeatClient(base, token, bot, journal, pacing, Duration.ofMillis(1500))) {
-            HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get, review);
+            HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get, review, () -> bot.notes().log());
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
             TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, planner(bot), gameId(env, seat), System::nanoTime);
@@ -181,7 +182,7 @@ public final class Main {
     }
 
     /** {@code GET /healthz}: 200 while the event stream is connected and fresh and once the game is over, 503 otherwise. */
-    static HttpServer health(int port, SeatClient client, Supplier<Thinking> planned, Review review) throws IOException {
+    static HttpServer health(int port, SeatClient client, Supplier<Thinking> planned, Review review, Supplier<Notes.Log> notes) throws IOException {
         if (port <= 0) {
             return null;
         }
@@ -199,8 +200,21 @@ public final class Main {
             }
         });
         server.createContext("/review", review);
+        server.createContext("/notes", notes(notes));
         server.start();
         return server;
+    }
+
+    /** {@code GET /notes}: what the seat has written for the notebook so far. For the manager only, never for a player. */
+    static HttpHandler notes(Supplier<Notes.Log> notes) {
+        return exchange -> {
+            byte[] out = Json.write(notes.get()).getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, out.length);
+            try (var body = exchange.getResponseBody()) {
+                body.write(out);
+            }
+        };
     }
 
     /** The chat's line to the planning. */
