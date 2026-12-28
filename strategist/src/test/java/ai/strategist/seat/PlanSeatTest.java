@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.CallKind;
+import ai.api.Choice;
 import ai.api.Json;
 import ai.api.NoteChange;
 import ai.api.Notebook;
@@ -12,6 +13,8 @@ import ai.api.Plan;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
 import ai.api.Usage;
+import ai.brain.board.Board;
+import ai.brain.board.LostCause;
 import ai.brain.fixtures.Games;
 import ai.brain.seat.Decision;
 import ai.brain.seat.SeatMemory;
@@ -120,6 +123,55 @@ class PlanSeatTest {
         assertEquals("", seat.reason(OrderType.BUILD, nowhere));
         long there = seat.history().get(0).plan().orders().stream().filter(o -> o.planet().equals(order.planet())).count();
         assertEquals(there == 1 ? order.reason() : "", seat.reason(OrderType.STAR, new PlanetId(order.planet())), "never that of an order still face-down");
+    }
+
+    /** Far behind in the middle of the game, with a plan to make. */
+    private static final Games.Position LOST = Games.playUntil(6, true, s -> Games.topIs(s, Frame.PlanningFrame.class)
+            && s.flow().turnOrder().stream().anyMatch(p -> LostCause.suspected(new Board(Games.ENGINE.viewFor(s, p), Games.CATALOG))));
+
+    /** Answers questions with {@code pick} and writes no plans. */
+    private static StrategistClient picking(int pick, List<SituationReport> asked) {
+        return (r, patience) -> {
+            asked.add(r);
+            return r.callKind() == CallKind.CHOICE ? StrategistClient.Answer.of(new Plan(r.seat(), r.seq(), r.callKind(), r.assumptions(),
+                    RoundPlan.empty(), new Choice("because", List.of(pick)), Usage.NONE, "")) : StrategistClient.Answer.none("no credit");
+        };
+    }
+
+    private static long questions(List<SituationReport> asked) {
+        return asked.stream().filter(r -> r.callKind() == CallKind.CHOICE).count();
+    }
+
+    @Test
+    void aLostGameIsOfferedOnlyIfTheStrategistSaysSo() {
+        PlayerId loser = LOST.state().flow().turnOrder().stream()
+                .filter(p -> LostCause.suspected(new Board(Games.ENGINE.viewFor(LOST.state(), p), Games.CATALOG))).findFirst().orElseThrow();
+        for (int pick : new int[] {1, 2}) {
+            List<SituationReport> asked = new ArrayList<>();
+            List<String> offers = new ArrayList<>();
+            PlanSeat seat = new PlanSeat(loser, Games.CATALOG, 6, picking(pick, asked), "g", Duration.ofSeconds(60));
+            seat.mayGiveUp(() -> offers.add("offer"));
+            seat.prepare(LOST.inputFor(loser), LOST.memories().get(loser));
+            assertEquals(1, questions(asked));
+            assertEquals(pick - 1, offers.size());
+            assertEquals(1, seat.history().size(), "it has a plan to play on with");
+        }
+    }
+
+    @Test
+    void nobodyIsAskedToGiveUpAtTheStartOrWithoutAWayToOfferIt() {
+        List<SituationReport> asked = new ArrayList<>();
+        PlanSeat early = seat(picking(2, asked));
+        early.mayGiveUp(() -> {
+            throw new AssertionError("offered in the first round");
+        });
+        first(early);
+        assertEquals(0, questions(asked));
+
+        for (PlayerId p : LOST.state().flow().turnOrder()) {
+            new PlanSeat(p, Games.CATALOG, 6, picking(2, asked), "g", Duration.ofSeconds(60)).prepare(LOST.inputFor(p), LOST.memories().get(p));
+        }
+        assertEquals(0, questions(asked));
     }
 
     @Test
