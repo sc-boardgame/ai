@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.CallKind;
 import ai.api.Choice;
-import ai.api.GameReview;
+import ai.api.NoteChange;
 import ai.api.Json;
 import ai.api.Notebook;
 import ai.api.Plan;
@@ -31,7 +31,7 @@ class ThinkingGameTest {
     private static final class Dice implements StrategistClient, Arena.BotFactory {
         final List<SituationReport> asked = new ArrayList<>();
         final List<PlanSeat.Thought> thoughts = new ArrayList<>();
-        final List<GameReview> reviews = new ArrayList<>();
+        int plans;
         final Random random;
 
         Dice(long seed) {
@@ -50,13 +50,10 @@ class ThinkingGameTest {
             }
             RoundPlan plan = r.callKind() == CallKind.DEEP && !r.candidates().isEmpty() ? Json.read(r.candidates().get(0).command(), RoundPlan.class)
                     : r.lastPlan().map(Plan::plan).orElse(RoundPlan.empty());
-            return Answer.of(new Plan(r.seat(), r.seq(), r.callKind(), r.assumptions(), plan, Usage.NONE, ""));
-        }
-
-        @Override
-        public GameReview.Answer review(GameReview review, Duration patience) {
-            reviews.add(review);
-            return GameReview.Answer.of(List.of());
+            List<NoteChange> lessons = r.callKind() != CallKind.DEEP ? List.of()
+                    : List.of(new NoteChange(NoteChange.Action.ADD, 0, 0, "battles", Notebook.Scope.ANY, "lesson of round " + ++plans, ""));
+            return Answer.of(new Plan(r.seat(), r.seq(), r.callKind(), r.assumptions(), new RoundPlan(plan.goal(), plan.orders(), plan.notes(), lessons),
+                    Usage.NONE, ""));
         }
 
         @Override
@@ -88,17 +85,8 @@ class ThinkingGameTest {
         assertTrue(dice.asked("Setup: ") >= 2, "the starting position");
         assertTrue(dice.asked("You choose a Leadership card") >= 1, "the Leadership card");
 
-        PlanSeat seat = (PlanSeat) story.bots().get(new PlayerId("player1"));
-        assertTrue(seat.lookBack(Notebook.EMPTY, Duration.ofSeconds(1)).answered());
-        GameReview review = dice.reviews.get(0);
-        assertEquals(1, review.opponents().size());
-        String record = review.record();
-        for (long round = 1; round <= rounds; round++) {
-            assertTrue(record.contains("=== Round " + round + "\n"), "round " + round + " in\n" + record);
-        }
-        assertTrue(record.contains("You choose a Leadership card") && record.contains("Your plan for the round: "), record);
-        String end = record.substring(record.indexOf("=== The game is over"));
-        assertTrue(end.contains("You won. Winners: player1 (") || end.contains("You lost. Winners: player2 ("), end);
-        assertTrue(record.length() < 120_000, () -> "a two player game fits: " + record.length());
+        List<NoteChange> notes = ((PlanSeat) story.bots().get(new PlayerId("player1"))).notes();
+        assertEquals(List.of("lesson of round 1", "lesson of round 2", "lesson of round 3"), notes.stream().map(NoteChange::text).toList());
+        assertTrue(dice.asked("you have written in the notebook") > rounds, "it sees what it wrote");
     }
 }

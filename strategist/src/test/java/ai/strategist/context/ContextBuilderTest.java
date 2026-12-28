@@ -72,7 +72,7 @@ class ContextBuilderTest {
         assertEquals(report, Json.read(Json.write(report), SituationReport.class));
 
         Prompt prompt = new ContextBuilder(Games.CATALOG).prompt(report);
-        assertEquals(StaticPrefix.forFaction(Games.CATALOG, in.view().state().players().get(actor).faction(), false), prompt.staticPrefix());
+        assertTrue(prompt.staticPrefix().startsWith(StaticPrefix.forFaction(Games.CATALOG, in.view().state().players().get(actor).faction(), false)));
         assertTrue(prompt.volatileTier().contains("## Board") && prompt.volatileTier().contains("## Plans written by rule"));
         int volatileTokens = TokenEstimate.of(prompt.volatileTier()) + TokenEstimate.of(prompt.slowTier());
         assertTrue(volatileTokens <= 6_000, "docs/architecture.md §5.6.2: the volatile tail is 3–6K tokens; got " + volatileTokens);

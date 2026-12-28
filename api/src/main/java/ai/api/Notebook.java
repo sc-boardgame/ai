@@ -7,8 +7,8 @@ import java.util.stream.Stream;
 
 /**
  * The lessons all AI players share across games. The manager keeps it, checks every change and
- * enforces its limits; a seat gets a copy as it is filled and proposes changes after the game
- * ({@link GameReview}).
+ * enforces its limits; a seat gets a copy as it is filled and writes down changes as it plays
+ * ({@link RoundPlan#lessons}).
  */
 public record Notebook(List<Note> notes) {
 
@@ -17,7 +17,7 @@ public record Notebook(List<Note> notes) {
     /** How many notes a section holds, and as many again may wait in it. The manager enforces these; the AI is told. */
     public static final int SECTION_LIMIT = 10;
     public static final int TEXT_LIMIT = 250;
-    public static final int NEW_PER_REVIEW = 3;
+    public static final int NEW_PER_GAME = 3;
 
     private static final List<String> FACTIONS = List.of("ALDARIS", "KERRIGAN", "MENGSK", "OVERMIND", "RAYNOR", "TASSADAR");
     private static final List<String> GENERAL = List.of("opening", "economy", "battles", "cards", "winning");

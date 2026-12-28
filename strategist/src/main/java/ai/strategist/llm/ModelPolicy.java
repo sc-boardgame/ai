@@ -44,12 +44,6 @@ public record ModelPolicy(Map<CallKind, Call> calls, String chatModel) {
         return c;
     }
 
-    /** Looking back at a finished game: as the round's plan, but nobody waits for it. */
-    public Call forReview() {
-        Call c = forKind(CallKind.DEEP);
-        return new Call(c.model(), c.effort(), c.adaptiveThinking(), Duration.ofMinutes(3), c.maxTokens());
-    }
-
     /** The in-game chat: a small model, which needs a thought to tell whether it is meant. */
     public Call forTalk() {
         return new Call(chatModel, Effort.MEDIUM, true, Duration.ofSeconds(30), 4000);

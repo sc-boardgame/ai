@@ -48,7 +48,7 @@ public final class Main {
         Catalog catalog = CatalogFixtures.m1Stub();
         ContextBuilder context = new ContextBuilder(catalog, notebook(env));
         Scheduler scheduler = new Scheduler(strategist, report -> new PlanRequest(report, context.prompt(report)));
-        StrategistServer server = new StrategistServer(scheduler, r -> strategist.review(r, context.prompt(r)).answer(),
+        StrategistServer server = new StrategistServer(scheduler,
                 t -> strategist.talk(t, TalkPrompt.of(t, catalog)).answer(), new Metrics(scheduler, meter), port);
         server.start();
         System.out.println("ai-strategist: mode=" + env.getOrDefault("SC_STRATEGIST_MODE", "anthropic") + " adapter=" + strategist.name()

@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * A whole game whose planner answers by hand, for testing the AI without an API key:
  * {@code desk <directory> [seed] [opponent] [notebook.json]}. Every request the strategist would send to the model is
  * written to the directory as {@code 01.system.txt} (only when it changes) and {@code 01.user.txt};
- * the game waits for the plan in {@code 01.answer.json}. Player 1 is the planned seat, and looks back at the game when it is over.
+ * the game waits for the plan in {@code 01.answer.json}. Player 1 is the planned seat; what it wrote down for the notebook is printed at the end.
  */
 public final class DeskGame {
 
@@ -59,7 +59,7 @@ public final class DeskGame {
             }
         };
         GameStory.play(Arena.Config.of(2, seed, true), List.of(factory, opponent)).lines().forEach(System.out::println);
-        System.out.println("REVIEW " + Json.write(planned.get(0).lookBack(notebook, Duration.ofDays(1))));
+        System.out.println("NOTES " + Json.write(planned.get(0).notes()));
         System.exit(0);
     }
 
@@ -76,7 +76,7 @@ public final class DeskGame {
         LlmStrategist strategist = new LlmStrategist("desk", new Desk(desk), ModelPolicy.of(Provider.ANTHROPIC.defaultModel(), Provider.ANTHROPIC.chatModel()));
         ContextBuilder context = new ContextBuilder(catalog, notebook);
         return new InProcessStrategistClient(new Scheduler(strategist, r -> new PlanRequest(r, context.prompt(r))),
-                r -> strategist.review(r, context.prompt(r)).answer(), t -> strategist.talk(t, TalkPrompt.of(t, catalog)).answer());
+                t -> strategist.talk(t, TalkPrompt.of(t, catalog)).answer());
     }
 
     /** Stands in for the API: files instead of a network call. */

@@ -8,7 +8,7 @@ import ai.brain.journal.JsonLinesJournal;
 import ai.sim.DeskGame;
 import ai.strategist.client.HttpStrategistClient;
 import ai.strategist.client.StrategistClient;
-import ai.strategist.seat.Diary;
+import ai.strategist.seat.Notes;
 import ai.strategist.seat.PlanSeat;
 import com.sun.net.httpserver.HttpServer;
 import engine.catalog.CatalogFixtures;
@@ -43,9 +43,9 @@ import java.util.function.Supplier;
  *   <li>{@code SC_SEED} — the decision seed (default: derived from the seat)</li>
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
  *   <li>{@code SC_JOURNAL} — path of a JSON-lines decision journal (default: none)</li>
- *   <li>{@code SC_DIARY} — a file with the seat's record of its game, which then survives a restart (default: kept in memory)</li>
+ *   <li>{@code SC_NOTES} — a file with what the seat has written down for the notebook, which then survives a restart (default: kept in memory)</li>
  *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz}, {@code /metrics} and {@code /review} (default 8080; {@code 0} disables). With it the
- *       brain stays up after the game to be asked for its {@link Review}; without it, it exits</li>
+ *       brain stays up after the game to hand over its notes ({@link Review}); without it, it exits</li>
  *   <li>{@code SC_WAIT_FOR_GAME} — seconds to keep retrying a game server that is not answering
  *       yet, because the seat was filled while the game was still being provisioned (default 600;
  *       {@code 0} fails on the first refused connection)</li>
@@ -66,7 +66,7 @@ public final class Main {
         AtomicReference<Consumer<PlanSeat.Thought>> thoughts = new AtomicReference<>(t -> { });
         StrategistClient strategist = strategist(env);
         PlanSeat bot = bot(seat, seed, env, strategist, planned, t -> thoughts.get().accept(t));
-        Review review = new Review(notebook -> bot.lookBack(notebook, Duration.ofMinutes(4)));
+        Review review = new Review(bot::notes);
         Metrics journal = new Metrics(seat.leader(), env.containsKey("SC_JOURNAL")
                 ? new JsonLinesJournal(new FileWriter(env.get("SC_JOURNAL"), StandardCharsets.UTF_8, true))
                 : Journal.NONE);
@@ -94,7 +94,7 @@ public final class Main {
             if (health == null) {
                 System.exit(outcome.rejections() == 0 ? 0 : 2);
             }
-            // Whoever runs this seat may still ask what it learned, and takes it down when he is done.
+            // Whoever runs this seat may still ask what it wrote down, and takes it down when he is done.
             // Until then it stays in the chat.
             review.gameOver();
             Thread.currentThread().join();
@@ -125,12 +125,12 @@ public final class Main {
                     planned.updateAndGet(before -> Thinking.after(before, t));
                     System.out.printf(Locale.ROOT, "round %d, %s: %s%s%.1f s: %s%n", t.round(), t.about(), t.answered() ? "answered" : "no answer",
                             t.why().isEmpty() ? ", " : " (" + t.why() + "), ", t.waited().toMillis() / 1000.0, t.result());
-                }, diary(env));
+                }, notes(env));
     }
 
-    private static Diary diary(Map<String, String> env) {
-        String file = env.get("SC_DIARY");
-        return file == null || file.isBlank() ? Diary.inMemory() : Diary.at(Path.of(file));
+    private static Notes notes(Map<String, String> env) {
+        String file = env.get("SC_NOTES");
+        return file == null || file.isBlank() ? Notes.inMemory() : Notes.at(Path.of(file));
     }
 
     /** How long a game server that is still starting is given to answer. */
