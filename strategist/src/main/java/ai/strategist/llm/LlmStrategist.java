@@ -2,9 +2,7 @@ package ai.strategist.llm;
 
 import ai.api.CallKind;
 import ai.api.Choice;
-import ai.api.GameReview;
 import ai.api.Json;
-import ai.api.NoteChange;
 import ai.api.Plan;
 import ai.api.PlanSchema;
 import ai.api.PlanValidator;
@@ -15,7 +13,6 @@ import ai.api.Usage;
 import ai.strategist.PlanRequest;
 import ai.strategist.PlanResponse;
 import ai.strategist.Prompt;
-import ai.strategist.ReviewResponse;
 import ai.strategist.Strategist;
 import ai.strategist.TalkResponse;
 import java.util.List;
@@ -87,25 +84,6 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
             return new PlanResponse.NoPlan("invalid plan: " + String.join("; ", problems), usage);
         }
         return new PlanResponse.Planned(plan);
-    }
-
-    @Override
-    public ReviewResponse review(GameReview review, Prompt prompt) {
-        Reply reply = send(policy.forReview(), prompt, PlanSchema.review());
-        if (!reply.failure().isEmpty()) {
-            return new ReviewResponse(GameReview.Answer.none(reply.failure()), reply.usage());
-        }
-        try {
-            return new ReviewResponse(GameReview.Answer.of(Json.read(reply.text(), Changes.class).changes()), reply.usage());
-        } catch (IllegalArgumentException e) {
-            return new ReviewResponse(GameReview.Answer.none("malformed review: " + e.getMessage()), reply.usage());
-        }
-    }
-
-    private record Changes(List<NoteChange> changes) {
-        private Changes {
-            changes = changes == null ? List.of() : List.copyOf(changes);
-        }
     }
 
     @Override

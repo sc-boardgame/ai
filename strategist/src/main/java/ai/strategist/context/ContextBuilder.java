@@ -1,7 +1,6 @@
 package ai.strategist.context;
 
 import ai.api.CallKind;
-import ai.api.GameReview;
 import ai.api.Json;
 import ai.api.Notebook;
 import ai.api.Plan;
@@ -27,7 +26,7 @@ public final class ContextBuilder {
         this(catalog, Notebook.EMPTY);
     }
 
-    /** @param notebook the notes this seat plays by, the same all game long so that the prefix stays cached */
+    /** @param notebook the notebook as the game began, the same all game long so that the prefix stays cached */
     public ContextBuilder(Catalog catalog, Notebook notebook) {
         this.catalog = catalog;
         this.notebook = notebook;
@@ -37,13 +36,8 @@ public final class ContextBuilder {
         return new Prompt(prefix(report.faction(), report.universe().opponents(), report.broodWar()), slowTier(report), volatileTier(report));
     }
 
-    /** The prompt of a review, with the prefix the game was played with: it is cached, and holds the rules and the notes played by. */
-    public Prompt prompt(GameReview review) {
-        return new Prompt(prefix(review.faction(), review.opponents(), review.broodWar()), "", NotebookText.forReview(review));
-    }
-
     private String prefix(String faction, List<String> opponents, boolean broodWar) {
-        return StaticPrefix.forFaction(catalog, Faction.valueOf(faction), broodWar) + NotebookText.forPlay(notebook, faction, opponents, broodWar);
+        return StaticPrefix.forFaction(catalog, Faction.valueOf(faction), broodWar) + NotebookText.of(notebook, faction, opponents, broodWar);
     }
 
     /** The per-round tier, rendered from the report alone. */

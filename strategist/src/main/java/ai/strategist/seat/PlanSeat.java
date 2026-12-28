@@ -1,20 +1,17 @@
 package ai.strategist.seat;
 
 import ai.api.CallKind;
-import ai.api.GameReview;
 import ai.api.Json;
-import ai.api.Notebook;
+import ai.api.NoteChange;
 import ai.api.Plan;
 import ai.api.Priority;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
 import ai.api.TableTalk;
 import ai.brain.board.Board;
-import ai.brain.board.BoardText;
 import ai.brain.eval.Evaluator;
 import ai.brain.profile.PolicyProfile;
 import ai.brain.reflex.Situation;
-import ai.brain.router.Cluster;
 import ai.brain.router.DecisionContext;
 import ai.brain.router.DecisionRouter;
 import ai.brain.seat.BattleLog;
@@ -103,9 +100,7 @@ public final class PlanSeat implements Bot {
     private final PlanTrial trial;
     private final TacticalBot fast;
     private final Consumer<Thought> thinking;
-    private final Diary diary;
-    /** The last board, once the game is over. */
-    private volatile Board end;
+    private final Notes notes;
     private final List<Chosen> history = new ArrayList<>();
     private PlanExecutor executor;
     private volatile int plannedRound = -1;
@@ -137,12 +132,12 @@ public final class PlanSeat implements Bot {
     /** @param thinking told of every decision put to the strategist, and of every round's plan */
     public PlanSeat(PlayerId seat, Catalog catalog, long gameSeed, StrategistClient client, String gameId, Duration patience,
                     Consumer<Thought> thinking) {
-        this(seat, catalog, gameSeed, client, gameId, patience, thinking, Diary.inMemory());
+        this(seat, catalog, gameSeed, client, gameId, patience, thinking, Notes.inMemory());
     }
 
-    /** @param diary where the seat writes down its game, for {@link #lookBack} */
+    /** @param notes where the seat writes down what the game teaches */
     public PlanSeat(PlayerId seat, Catalog catalog, long gameSeed, StrategistClient client, String gameId, Duration patience,
-                    Consumer<Thought> thinking, Diary diary) {
+                    Consumer<Thought> thinking, Notes notes) {
         this.seat = seat;
         this.catalog = catalog;
         this.gameSeed = gameSeed;
@@ -150,7 +145,7 @@ public final class PlanSeat implements Bot {
         this.gameId = gameId;
         this.patience = patience;
         this.thinking = thinking;
-        this.diary = diary;
+        this.notes = notes;
         this.reports = new ReportBuilder(catalog);
         this.trial = new PlanTrial(seat, catalog, gameSeed, new Evaluator());
         this.fast = new TacticalBot(seat, catalog, PolicyProfile.DEFAULT, gameSeed, TacticalBot.Budget.MEDIUM);
@@ -235,7 +230,6 @@ public final class PlanSeat implements Bot {
             missed.clear();
             revisedAt = input.seq();
             Chosen c = history.get(history.size() - 1);
-            noted(c, "Your plan for the round");
             thinking.accept(new Thought(c.round(), CallKind.DEEP, "the round", c.plan().goal(), c.byStrategist(), c.why(), c.waited()));
         }
     }
@@ -264,11 +258,8 @@ public final class PlanSeat implements Bot {
         lastPlan = Optional.of(plan(input, memory, open, Optional.empty()));
         Map<String, String> areas = Rethink.areas(b);
         List<String> changes = Rethink.changes(seen, areas);
-        String delta = Rethink.text(b, memory, toPlace, faults(before), changes);
+        String delta = Rethink.text(b, memory, toPlace, faults(before), changes) + battles("Battles this round:", memory.battles().thisRound());
         seen = areas;
-        if (!changes.isEmpty()) {
-            diary.write("Changed on the board since: " + String.join("; ", changes));
-        }
 
         StrategistClient.Answer first = ask(input, memory, CallKind.REVISE, List.of(), delta, SituationReport.Question.NONE, start, patience);
         Optional<Plan> answer = first.plan();
@@ -308,12 +299,8 @@ public final class PlanSeat implements Bot {
         }
         lastPlan = Optional.of(plan(input, memory, plan, answer));
         Duration waited = Duration.ofNanos(System.nanoTime() - start);
-        Chosen chosen = new Chosen(memory.round(), CallKind.REVISE, plan, source, why, problems, waited, List.of());
-        history.add(chosen);
+        history.add(new Chosen(memory.round(), CallKind.REVISE, plan, source, why, problems, waited, List.of()));
         current = plan;
-        if (!plan.orders().equals(open.orders())) {
-            noted(chosen, placing ? "Placing order " + (memory.ownOrders().size() + 1) + ", you changed your plan" : "Executing the next order, you changed your plan");
-        }
         thinking.accept(new Thought(memory.round(), CallKind.REVISE, placing ? "placing order " + (memory.ownOrders().size() + 1) : "the next order",
                 plan.goal(), answer.isPresent(), why, waited));
     }
@@ -351,7 +338,6 @@ public final class PlanSeat implements Bot {
         Board b = new Board(input.view(), catalog);
         seen = Rethink.areas(b);
         String before = lastRound(lost, memory);
-        diary.write((before.isEmpty() ? "" : before + "\n") + "\n=== Round " + memory.round() + "\n" + BoardText.render(b));
         StrategistClient.Answer first = ask(input, memory, CallKind.DEEP, shown, before, SituationReport.Question.NONE, start,
                 patience);
         Optional<Plan> answer = first.plan();
@@ -396,11 +382,22 @@ public final class PlanSeat implements Bot {
         if (left.isNegative() || left.isZero()) {
             return StrategistClient.Answer.none("no time left to ask");
         }
-        StrategistClient.Answer answer = client.ask(report(input, memory, kind, shown, delta + tableTalk(memory.round()), question, left.toMillis()), left);
+        StrategistClient.Answer answer = client.ask(report(input, memory, kind, shown, delta + tableTalk(memory.round()) + notes.text(), question, left.toMillis()), left);
         if (kind != CallKind.REPAIR) {
             silent = answer.plan().isPresent() ? 0 : silent + 1;
         }
-        return answer;
+        return answer.plan().map(p -> StrategistClient.Answer.of(noted(memory.round(), p))).orElse(answer);
+    }
+
+    /**
+     * The plan without its lessons, which are written down. Once advice from the chat went into the
+     * plans they are dropped: the words may be an opponent's, and every AI reads the notebook.
+     */
+    private Plan noted(int round, Plan p) {
+        if (!advised) {
+            notes.take(round, p.plan().lessons());
+        }
+        return new Plan(p.seat(), p.basedOnSeq(), p.callKind(), p.assumptions(), p.plan().withoutLessons(), p.choice(), p.usage(), p.providerRequestId());
     }
 
     /** The advice from the chat as a report shows it. Whoever gave it wants to win too. */
@@ -441,10 +438,6 @@ public final class PlanSeat implements Bot {
         numbers.forEach(n -> picks.add(q.get().options().get(n - 1)));
         String result = numbers.stream().map(n -> q.get().question().options().get(n - 1)).collect(Collectors.joining("; "))
                 + answer.plan().map(p -> " (" + p.choice().why() + ")").orElse("");
-        if (answer.plan().isPresent()) {
-            diary.write(q.get().question().text().lines().findFirst().orElse("") + " You chose: " + (numbers.isEmpty() ? "nothing" : "")
-                    + (advised ? numbers.stream().map(n -> q.get().question().options().get(n - 1)).collect(Collectors.joining("; ")) : result));
-        }
         thinking.accept(new Thought(s.memory().round(), CallKind.CHOICE, s.cluster().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), result,
                 answer.plan().isPresent(), answer.why(), Duration.ofNanos(System.nanoTime() - start)));
         return pick(s).orElse(fast);
@@ -480,32 +473,9 @@ public final class PlanSeat implements Bot {
                 || c instanceof Command.ConfirmCardPlacement).findFirst().map(c -> s.decide(c, "strategist"));
     }
 
-    // ---- looking back --------------------------------------------------------------------------
-
-    private void noted(Chosen c, String when) {
-        diary.write(when + (c.byStrategist() ? "" : " (written by rule: " + c.why() + ")") + ": " + (advised ? Diary.wordless(c.plan()) : Diary.plan(c.plan()))
-                + (c.problems().isEmpty() ? "" : "\n  what would go wrong with it: " + String.join("; ", c.problems())));
-    }
-
-    @Override
-    public void finish(SeatInput input, SeatMemory memory) {
-        Board b = new Board(input.view(), catalog);
-        String result = b.top().filter(Frame.GameOverFrame.class::isInstance).map(Frame.GameOverFrame.class::cast)
-                .map(f -> (f.winners().contains(seat) ? "You won" : "You lost") + ". Winners: "
-                        + f.winners().stream().map(PlayerId::leader).sorted().collect(Collectors.joining(", ")) + " (" + f.resolution().kind() + " victory).")
-                .orElse("It ended early.");
-        String missed = misses().isEmpty() ? "" : "In the last round these parts of your plan could not be carried out: " + String.join("; ", misses()) + "\n";
-        diary.end(missed + battles("Battles in the last round:", memory.battles().thisRound()) + "\n" + result + "\n" + BoardText.render(b));
-        end = b;
-    }
-
-    /** What the strategist would change in the notebook after this game; only once it is over. */
-    public GameReview.Answer lookBack(Notebook notebook, Duration patience) {
-        if (end == null) {
-            return GameReview.Answer.none("the game is not over");
-        }
-        return client.review(new GameReview(gameId, seat.leader(), end.player(seat).faction().name(), ReportBuilder.opponents(end), end.broodWar(),
-                diary.text(), notebook), patience);
+    /** What this seat would change in the notebook. Only for after the game: it can give away what the seat holds. */
+    public List<NoteChange> notes() {
+        return notes.all();
     }
 
     // ---- the round before ----------------------------------------------------------------------

@@ -21,10 +21,9 @@ class NotebookTest {
         assertEquals("{\"notes\":[{\"id\":12,\"section\":\"playing-kerrigan\",\"ruleset\":\"BROOD_WAR\",\"text\":\"Rush.\",\"games\":2,\"against\":1,"
                 + "\"pinned\":true,\"waiting\":false}]}", json);
         assertEquals(notebook, Json.read(json, Notebook.class));
-        GameReview review = new GameReview("g", "player1", "KERRIGAN", List.of("RAYNOR"), true, "...", notebook);
-        assertEquals(review, Json.read(Json.write(review), GameReview.class));
-        GameReview.Answer answer = GameReview.Answer.of(List.of(new NoteChange(NoteChange.Action.MERGE, 1, 2, "", Notebook.Scope.ANY, "Both.", "round 3")));
-        assertEquals(answer, Json.read(Json.write(answer), GameReview.Answer.class));
+        NoteChange merge = new NoteChange(NoteChange.Action.MERGE, 1, 2, "", Notebook.Scope.ANY, "Both.", "round 3");
+        assertEquals("{\"action\":\"MERGE\",\"note\":1,\"other\":2,\"section\":\"\",\"ruleset\":\"ANY\",\"text\":\"Both.\",\"because\":\"round 3\"}", Json.write(merge));
+        assertEquals(merge, Json.read(Json.write(merge), NoteChange.class));
     }
 
     @Test
@@ -38,8 +37,8 @@ class NotebookTest {
     }
 
     @Test
-    void theSchemaOfAReviewIsTheRecord() {
-        JsonNode change = Json.read(PlanSchema.review(), JsonNode.class).at("/properties/changes/items");
+    void theSchemaOfALessonIsTheRecord() {
+        JsonNode change = PlanSchema.node().at("/properties/lessons/items");
         List<String> components = Arrays.stream(NoteChange.class.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName).toList();
         assertEquals(components, names(change.get("properties").fieldNames()));
         assertEquals(components, texts(change.get("required")));

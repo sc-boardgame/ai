@@ -377,8 +377,8 @@ and answered with the first offered command (four in a row abort); `503` retries
 written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
 connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh, and once the game is over; `/metrics` on the same
-port — §15). With a health port the brain stays up after the game, so that it can be asked what it
-learned (`/review`, §15). Exit code 2 if any command was rejected.
+port — §15). With a health port the brain stays up after the game, so that it can be asked for its
+notes (`/review`, §15). Exit code 2 if any command was rejected.
 
 `Startup.awaitGame` wraps the bootstrap: a seat is filled while its game may still be starting, and
 a connection to a Service with no ready endpoint is refused rather than queued, so an `IOException`
@@ -506,7 +506,6 @@ the long-poll; `Stats` feed the metrics.
 | `POST /v1/situations` | body `SituationReport`; `202 {"status":"accepted"}`, `202 {"status":"known"}` for a key already in flight or answered, `429` when the round budget is spent, `400` for a malformed report |
 | `GET /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=` | long-poll: `200` with the `Plan` as soon as it exists, `404` with `{"reason"}` when the call ended without one or at the timeout (capped at 120 s) |
 | `GET /v1/plans/latest?seat=` | the newest plan of the seat, `404` if none |
-| `POST /v1/review` | body `GameReview`; `200` with its `Answer` once the finished game has been looked back at |
 | `POST /v1/chat` | body `TableTalk`; `200` with its `Answer`: what to say in the in-game chat, and a hint for the planner |
 | `GET /healthz` | `200 {"ok":true}` |
 | `GET /metrics` | Prometheus text: `sc_strategist_situations_total`, `_duplicates_total`, `_rejected_total`, `_cancelled_total`, `_plans_total`, `_no_plan_total`, `_no_plan_reason_total{reason}`, `_latency_ms_total`, `_tokens_total{class}`, `_cost_usd` (list prices per model), `_token_cap` |
@@ -566,11 +565,11 @@ decision put to the strategist is reported as a `Thought`.
 **The notebook.** AI players share lessons across games (`ai.api.Notebook`: notes in sections, general,
 per own faction, per opponent). The manager keeps it. A seat gets a copy when it is filled
 (`strategist.notebook` in the chart), and the notes of the sections that concern it end its static
-prefix. The seat writes down its game in a `Diary` (`SC_DIARY`): each round's board, plans, choices,
-battles, the result. When the game is over the brain stays up, and `POST /review` on its health port,
-with the notebook as it is by then, has the strategist look back once; `GET /review` returns the
-`NoteChange`s it proposes (add, confirm, contradict, merge, remove). What becomes of them is the
-manager's to decide. The review counts towards `SC_TOKEN_CAP` and is left out when that is used up.
+prefix, with how to write in it. Every plan can carry `lessons`: `NoteChange`s (add, confirm,
+contradict, merge, remove), written as soon as the game shows something. The seat keeps them in its
+`Notes` (`SC_NOTES`), is reminded of them with every call and can take its own back. They can give away
+what the seat holds, so they stay there until the game is over: then the brain stays up, and `POST`
+and `GET /review` on its health port hand them over. What becomes of them is the manager's to decide.
 
 **The in-game chat.** `TableChat` (brain-app) answers what people write and comments on the seat's own
 battles, failed orders, greeting and the result, on its own thread. Opponents write there, so:
@@ -583,8 +582,8 @@ battles, failed orders, greeting and the result, on its own thread. Opponents wr
   stays silent. It sees its own last lines, so as not to repeat them, and may joke only about something that
   just happened or in every fourth answer.
 - The planner never sees the text. It gets at most a short `hint` in the chat call's own words, marked
-  as an opponent's advice, for this round and the next. From then on the `Diary` leaves out everything
-  the model put into words, so that the chat cannot write into the notebook.
+  as an opponent's advice, for this round and the next. From then on the seat writes no more
+  lessons, so that the chat cannot write into the notebook.
 - A small model writes (`Provider.chatModel()`, or `SC_MODEL_CHAT`; the plan's model where the key has no
   access to it): one call at most every 3 s and 40 per round (one of them unasked), only for messages from
   people, and a quarter of `SC_TOKEN_CAP` in all, which counts towards the cap. When that is used up it
@@ -595,7 +594,7 @@ A seat without a strategist does not chat.
 
 `PlanSeatFactory` (sim) builds the seat for the arena (`ai`), with an in-process strategist or none.
 `ai.sim.DeskGame <dir> [seed] [opponent] [notebook.json]` plays a game whose strategist is whoever writes the answers
-into a directory, the review at the end included, to judge the prompt and the plans without a provider key.
+into a directory, with what it wrote for the notebook printed at the end, to judge the prompt and the plans without a provider key.
 `SC_PLAN_DESK=<dir>` does the same for a seat of a real game.
 `ai.sim.GameStory <seed> [a] [b] [--bg]` writes a whole game down to be read: the board each round,
 each plan, and what every order did.

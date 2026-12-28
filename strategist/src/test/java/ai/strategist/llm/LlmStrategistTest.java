@@ -6,9 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.CallKind;
-import ai.api.GameReview;
-import ai.api.NoteChange;
-import ai.api.Notebook;
 import ai.api.PlanSchema;
 import ai.api.TableTalk;
 import ai.api.Usage;
@@ -98,32 +95,6 @@ class LlmStrategistTest {
         assertEquals(deep.systemPrefix(), repair.systemPrefix());
         assertEquals(ModelPolicy.Effort.LOW, repair.effort());
         assertEquals(Duration.ofSeconds(30), repair.timeout());
-    }
-
-    @Test
-    void aReviewCountsTowardsTheTokenLimitAndStopsAtIt() {
-        FakeTransport t = new FakeTransport().ok("{\"changes\":[{\"action\":\"CONFIRM\",\"note\":7,\"other\":0,\"section\":\"battles\","
-                + "\"ruleset\":\"ANY\",\"text\":\"\",\"because\":\"round 2\"}]}");
-        TokenMeter meter = new TokenMeter(1500);
-        BudgetedStrategist s = new BudgetedStrategist(new LlmStrategist("Claude", t, POLICY, Runnable::run), meter);
-        GameReview game = new GameReview("g", "player1", "KERRIGAN", List.of("RAYNOR"), true, "", Notebook.EMPTY);
-        Prompt prompt = new Prompt("STATIC PREFIX", "", "the game");
-        assertEquals(List.of(new NoteChange(NoteChange.Action.CONFIRM, 7, 0, "battles", Notebook.Scope.ANY, "", "round 2")),
-                s.review(game, prompt).answer().changes());
-        LlmRequest sent = t.requests.get(0);
-        assertEquals(OPUS, sent.model());
-        assertEquals("STATIC PREFIX", sent.systemPrefix(), "the prefix of the game, still cached");
-        assertEquals("the game", sent.userText());
-        assertEquals(PlanSchema.review(), sent.schemaJson());
-        assertEquals(1700, meter.game("g").total());
-
-        t.ok("{\"changes\":");
-        assertTrue(s.review(game, prompt).answer().why().startsWith("malformed review"));
-        assertEquals("token cap reached for game g", s.review(game, prompt).answer().why());
-        assertEquals(2, t.requests.size());
-        assertEquals(3400, meter.game("g").total());
-        t.failure = new LlmTransport.ProviderException("no credit", 402, null);
-        assertEquals("the Claude API refused (402): no credit", new LlmStrategist("Claude", t, POLICY, Runnable::run).review(game, prompt).answer().why());
     }
 
     @Test

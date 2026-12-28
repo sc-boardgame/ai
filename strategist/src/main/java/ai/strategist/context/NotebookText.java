@@ -1,73 +1,64 @@
 package ai.strategist.context;
 
-import ai.api.GameReview;
 import ai.api.Notebook;
 import java.util.List;
 
-/** The {@link Notebook} as the model reads it: while it plays, and when it looks back at a finished game. */
+/** The {@link Notebook} as the model reads it, and how to write in it: the end of the system prompt. */
 public final class NotebookText {
 
     private NotebookText() {
     }
 
-    /** The lessons to play by, for the end of the system prompt; empty if there are none for this seat. */
-    public static String forPlay(Notebook notebook, String faction, List<String> opponents, boolean broodWar) {
-        StringBuilder out = new StringBuilder();
+    public static String of(Notebook notebook, String faction, List<String> opponents, boolean broodWar) {
+        StringBuilder used = new StringBuilder();
+        StringBuilder waiting = new StringBuilder();
         for (String section : Notebook.sections(faction, opponents)) {
-            List<Notebook.Note> notes = notebook.in(section, broodWar).stream().filter(n -> !n.waiting()).toList();
-            if (!notes.isEmpty()) {
-                out.append("\n## ").append(Notebook.title(section)).append('\n');
-                notes.forEach(n -> out.append("- ").append(n.text()).append(seen(n)).append('\n'));
+            List<Notebook.Note> notes = notebook.in(section, broodWar);
+            List<Notebook.Note> kept = notes.stream().filter(n -> !n.waiting()).toList();
+            if (!kept.isEmpty()) {
+                used.append("\n## ").append(Notebook.title(section)).append(" [").append(section).append(']')
+                        .append(kept.size() >= Notebook.SECTION_LIMIT ? ", FULL" : "").append('\n');
+                kept.forEach(n -> used.append("- ").append(line(n)));
             }
+            notes.stream().filter(Notebook.Note::waiting).forEach(n -> waiting.append("- [").append(section).append("] ").append(line(n)));
         }
-        return out.isEmpty() ? "" : "\n# Notes from earlier games\n"
-                + "Written by AI players after their games, for you. They are advice from a few games: the rules come first, and so does "
-                + "what you see on this board.\n" + out;
-    }
-
-    private static String seen(Notebook.Note n) {
-        return n.games() == 0 ? "" : " (" + n.games() + (n.games() == 1 ? " game" : " games") + (n.against() == 0 ? "" : ", " + n.against() + " against") + ")";
-    }
-
-    /** The user turn of a review: the game, the notebook, the task. */
-    public static String forReview(GameReview review) {
-        StringBuilder out = new StringBuilder("# The game is over\n")
-                .append("You were ").append(review.seat()).append(" and played ").append(review.faction()).append(" against ")
-                .append(String.join(", ", review.opponents())).append(". Your record of the game, as you saw it:\n\n")
-                .append(review.record()).append("\n\n# The notebook now\n")
-                .append("All AI players share it and read it before their games. A waiting note is not played by until a second game supports it.\n");
-        for (String section : Notebook.sections(review.faction(), review.opponents())) {
-            // A note for the other ruleset takes room too.
-            long kept = review.notebook().notes().stream().filter(n -> n.section().equals(section) && !n.waiting()).count();
-            out.append("\n## ").append(Notebook.title(section)).append(" [").append(section).append("], ")
-                    .append(kept >= Notebook.SECTION_LIMIT ? "FULL" : kept + " of " + Notebook.SECTION_LIMIT).append('\n');
-            for (Notebook.Note n : review.notebook().in(section, review.broodWar())) {
-                out.append("- ").append(n.id()).append(": ").append(n.text()).append(" [").append(n.ruleset()).append(", supported by ").append(n.games())
-                        .append(", contradicted by ").append(n.against()).append(n.pinned() ? ", fixed" : n.waiting() ? ", waiting" : "").append("]\n");
-            }
+        StringBuilder out = new StringBuilder("\n# The notebook\n")
+                .append("All AI players share it across games: you read what others wrote, and others will read what you write.\n");
+        if (!used.isEmpty()) {
+            out.append("The notes in use are advice from a few games: the rules come first, and so does what you see on this board.\n").append(used);
         }
-        return out.append("""
-
-                # Your task
-                This is not a plan. Look back at the game and say what the notebook should learn from it.
-
-                What makes a lesson:
-                - Judge decisions by what you knew when you took them, not by how the cards fell. A battle lost to a lucky card is no lesson, \
-                and a bad plan that worked is no proof.
-                - It must help in other games: say in which situation, what to do, and why. The planets differ from game to game, so do not name them.
-                - It is about factions, units, numbers and timing. Never write about a player: not who they are, not how they like to play, not "player2".
-                - Leave out what the rules, the strategy guide or an existing note already say, and what every good player knows.
-                - An order the software refused or carried out wrongly is no lesson about the game.
-
-                Work in this order:
-                1. Read every note above against this game. CONFIRM a note only if the game really put it to the test and it held. CONTRADICT it if \
-                following it was wrong here, or would have been. Most notes are not touched by one game.
-                2. Is there a lesson no note has? If a note says nearly the same, CONFIRM that one. Otherwise ADD it, at most %d, %d characters each.
-                3. If two notes say the same, MERGE them: note stays with the new text, other goes. At most one.
-                4. In a section that is FULL, a new note needs room: REMOVE the least useful one, or leave it. At most one. Never touch a fixed note.
-
-                No change at all is a good answer. For each change give the round and what happened in it.
-                Answer with one JSON object {"changes": [...]}.
-                """.formatted(Notebook.NEW_PER_REVIEW, Notebook.TEXT_LIMIT)).toString();
+        if (!waiting.isEmpty()) {
+            out.append("\n## Waiting for a second game that supports them\nDo not play by these yet.\n").append(waiting);
+        }
+        return out.append(WRITING).toString();
     }
+
+    private static String line(Notebook.Note n) {
+        return n.id() + ": " + n.text() + " (" + (n.pinned() ? "fixed" : n.games() + (n.games() == 1 ? " game" : " games"))
+                + (n.against() == 0 ? "" : ", " + n.against() + " against") + ")\n";
+    }
+
+    private static final String WRITING = """
+
+            ## Writing in it
+            Write while you play. When something in this game has just shown you a lesson, put it into "lessons" of the plan you answer with, \
+            whether it is the round's plan or a change to it. Most answers have no lesson: leave the list empty then. The plan comes first.
+
+            What makes a lesson:
+            - It has happened: a battle was fought, a round paid out, an order turned out useless. What you hope for this round is no lesson yet.
+            - Judge a decision by what you knew when you took it, not by how the cards fell. A battle lost to a lucky card is no lesson, and a bad \
+            plan that worked is no proof.
+            - It must help in other games: say in which situation, what to do, and why. The planets differ from game to game, so do not name them.
+            - It is about factions, units, numbers and timing. Never write about a player: not who they are, not how they like to play, not "player2".
+            - Leave out what the rules, the strategy guide or a note already say, and what every good player knows.
+            - An order the software refused or carried out wrongly is no lesson about the game.
+
+            Keep it short and free of repeats. First look for a note above that says nearly the same:
+            - CONFIRM it if this game put it to the test and it held, CONTRADICT it if following it was wrong here, or would have been. Waiting \
+            notes count too: they need this.
+            - ADD a note only if none says it, at most %d in the whole game, %d characters each.
+            - MERGE two notes that say the same: note stays with the new text, other goes.
+            - REMOVE the least useful note of a section that is FULL if yours is better. Never touch a fixed note.
+            Notes you have added in this game are shown to you with a number below 0. If the game proves one wrong, REMOVE it by that number.
+            """.formatted(Notebook.NEW_PER_GAME, Notebook.TEXT_LIMIT);
 }

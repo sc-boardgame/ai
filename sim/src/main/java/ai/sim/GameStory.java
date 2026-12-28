@@ -8,7 +8,6 @@ import ai.brain.seat.Bot;
 import ai.brain.seat.Decision;
 import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
-import ai.strategist.seat.Diary;
 import ai.strategist.seat.PlanSeat;
 import engine.Engine;
 import engine.EngineImpl;
@@ -80,9 +79,6 @@ public final class GameStory {
         List<String> did = new ArrayList<>();
         for (int step = 0; step < config.stepCap(); step++) {
             if (state.flow().stack().get(0) instanceof Frame.GameOverFrame over) {
-                GameState last = state;
-                int end = step;
-                bots.forEach((p, bot) -> bot.finish(new SeatInput(engine.viewFor(last, p), List.of(), end), memories.get(p)));
                 lines.add("END " + over.resolution().kind() + " winners=" + over.winners().stream().map(PlayerId::leader).toList());
                 return new Story(lines, turns, bots, rejections, true);
             }
@@ -150,7 +146,10 @@ public final class GameStory {
     private static void describe(List<String> lines, PlayerId seat, PlanSeat.Chosen chosen) {
         lines.add("  " + (chosen.kind() == ai.api.CallKind.DEEP ? "plan " : "rethink ") + seat.leader() + " [" + chosen.source() + (chosen.why().isEmpty() ? "" : " (" + chosen.why() + ")") + ", " + chosen.waited().toMillis() + " ms] " + chosen.plan().goal());
         for (RoundPlan.Order o : chosen.plan().orders()) {
-            lines.add("     " + Diary.line(o));
+            lines.add("     " + o.type() + "@" + o.planet() + " " + o.purpose() + " "
+                    + o.moves().stream().map(m -> m.count() + " " + m.unit() + " " + m.from() + "/" + m.fromArea() + ">" + m.toArea()).toList()
+                    + o.buys().stream().map(b -> b.count() + " " + b.item() + (b.area() >= 0 ? "/" + b.area() : "")
+                    + (b.toPlanet().isEmpty() ? "" : ">" + b.toPlanet())).toList());
         }
         chosen.problems().forEach(p -> lines.add("     PROBLEM " + p));
         if (chosen.drafts().isEmpty()) {
