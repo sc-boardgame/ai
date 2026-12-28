@@ -179,7 +179,10 @@ public final class PlanSeat implements Bot {
 
     /** What the others may hear about an order of this seat that is open on the table, or empty. */
     public String reason(OrderType type, PlanetId planet) {
-        return reason(o -> ReportBuilder.kind(type).map(o.type()::equals).orElse(true) && o.planet().equals(planet.name()));
+        Optional<RoundPlan.OrderKind> kind = ReportBuilder.kind(type);
+        // A Star order can be any of them: the other orders on the planet may still be face-down, so their reasons stay unsaid.
+        boolean one = current.orders().stream().filter(o -> o.planet().equals(planet.name())).count() == 1;
+        return kind.isEmpty() && !one ? "" : reason(o -> kind.map(o.type()::equals).orElse(true) && o.planet().equals(planet.name()));
     }
 
     /** The same for a Defend order, which is open at once. */

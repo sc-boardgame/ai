@@ -116,6 +116,8 @@ class PlanSeatTest {
         assertEquals(order.reason(), seat.reason(OrderType.valueOf(order.type().name()), new PlanetId(order.planet())));
         assertTrue(order.reason().contains(" helps on "));
         assertEquals("", seat.reason(OrderType.BUILD, nowhere));
+        long there = seat.history().get(0).plan().orders().stream().filter(o -> o.planet().equals(order.planet())).count();
+        assertEquals(there == 1 ? order.reason() : "", seat.reason(OrderType.STAR, new PlanetId(order.planet())), "never that of an order still face-down");
     }
 
     @Test
