@@ -3,6 +3,7 @@ package ai.brain.plan;
 import ai.brain.board.Board;
 import ai.brain.seat.PlacedOrder;
 import ai.brain.seat.SeatMemory;
+import engine.catalog.EventCardEffect;
 import engine.command.Command;
 import engine.query.VariantQuery;
 import engine.state.PlanetId;
@@ -50,6 +51,7 @@ public final class SpecialOrderBudget {
         return !b.broodWar()
                 || b.controlsStrategicAreaOn(b.me(), planet)
                 || b.specialOrderPoolRoom() > 0
+                || b.hasInPlay(EventCardEffect.ExecutesRevealedSpecialOrderOutsidePool.class)
                 || VariantQuery.allowsDisposableSpecialOrders(b.state());
     }
 
@@ -57,7 +59,7 @@ public final class SpecialOrderBudget {
      * How many more gold tokens we can expect to execute this round: the pool's room less the ones
      * we have already placed this round that will claim a slot. A special order executed on a
      * planet where we control a strategic area never enters the pool ({@code SPO-BW-037}), so it
-     * does not spend the budget.
+     * does not spend the budget. A Desperate Measures card in play carries one more past the pool.
      */
     public static int roomLeft(Board b, SeatMemory memory) {
         int claimed = 0;
@@ -66,7 +68,8 @@ public final class SpecialOrderBudget {
                 claimed++;
             }
         }
-        return b.specialOrderPoolRoom() - claimed;
+        int past = b.hasInPlay(EventCardEffect.ExecutesRevealedSpecialOrderOutsidePool.class) ? 1 : 0;
+        return b.specialOrderPoolRoom() + past - claimed;
     }
 
     /**

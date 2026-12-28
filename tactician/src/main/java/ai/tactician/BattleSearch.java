@@ -54,9 +54,11 @@ public final class BattleSearch {
             case BATTLE_SUPPORT -> ofKind(input, Command.AssignSupport.class);
             case BATTLE_CARD_PLACEMENT -> cardCandidates(input, battle);
             case BATTLE_RETREAT -> ofKind(input, Command.Retreat.class);
+            case BATTLE_START_ABILITIES -> eventCards(input, reflexAnswer);
             default -> List.of();
         };
-        if (candidates.size() < 2 || BattlePolicy.SACRIFICE.equals(reflexAnswer.provider())) {
+        if (candidates.size() < 2 || BattlePolicy.SACRIFICE.equals(reflexAnswer.provider())
+                || reflexAnswer.command() instanceof Command.ChooseAdaptiveStrategyCard) {
             // A skirmish no card of ours can turn (SkirmishOutlook) is not a question for a rollout:
             // the samples draw the opponent's face-down card blind from his pool, so a few of them
             // hand him a card that does not match his unit and let our best card "win" there —
@@ -82,14 +84,30 @@ public final class BattleSearch {
             if (Double.isNaN(c.score())) {
                 continue;
             }
-            if (best == null || c.score() > best.score() + 1e-9) {
-                best = c;
+            // An Event card is gone once used, so it has to be worth more than passing by what a card is worth.
+            double cost = cluster == Cluster.BATTLE_START_ABILITIES && c.command() != reflexAnswer.command() ? EVENT_CARD_WORTH : 0;
+            if (best == null || c.score() - cost > best.score() + 1e-9) {
+                best = new Candidate(c.command(), c.score() - cost);
             }
         }
         if (best == null) {
             return Optional.empty();
         }
         return Optional.of(new Decision(best.command(), cluster, "tactician.battle", scored, Optional.empty()));
+    }
+
+    /** On the evaluator's scale: two units of army strength. */
+    private static final double EVENT_CARD_WORTH = 2;
+
+    /** Passing, and the Event cards in play that can be used as the battle starts; none while the reflex layer has something better to do first. */
+    private static List<Command> eventCards(SeatInput input, Decision reflexAnswer) {
+        if (!(reflexAnswer.command() instanceof Command.PassStartOfBattleAbilities)) {
+            return List.of();
+        }
+        List<Command> out = new ArrayList<>(List.of(reflexAnswer.command()));
+        out.addAll(ofKind(input, Command.UseEventCardStartOfBattleAbility.class));
+        out.addAll(ofKind(input, Command.UseRetreatEventCard.class));
+        return out;
     }
 
     private static <C extends Command> List<Command> ofKind(SeatInput input, Class<C> kind) {
@@ -142,7 +160,7 @@ public final class BattleSearch {
                     out.add(c);
                 }
             } else if (c instanceof Command.PlaceCombatCardFromDeck d && d.skirmishIndex() == best) {
-                out.add(c);
+                out.add(BattlePolicy.adaptive(input.legal(), best).orElse(c));
             }
         }
         return out;

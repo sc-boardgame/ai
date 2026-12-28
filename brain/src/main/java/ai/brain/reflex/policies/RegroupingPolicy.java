@@ -1,6 +1,7 @@
 package ai.brain.reflex.policies;
 
 import ai.brain.board.Board;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.reflex.Policy;
 import ai.brain.reflex.Situation;
 import ai.brain.seat.Candidate;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.pcollections.HashTreePSet;
 
 /**
  * Regrouping's decisions ({@code REGR-BG-140}…{@code 180}): play the Event card whose printed
@@ -50,9 +52,52 @@ public final class RegroupingPolicy implements Policy {
             case SETUP_CHOOSE_EVENT_CARDS -> scenarioCards(s);
             case DISCARD_TO_HAND_LIMIT -> discard(s);
             case REGROUPING_LEADERSHIP_EFFECT -> leadershipEffect(s);
+            case REGROUPING_STRATEGY_CHOICE -> strategy(s);
             case REGROUPING_CHOICE -> owedTokens(s);
             default -> Optional.empty();
         };
+    }
+
+    /**
+     * The active Strategy card's offer as the phase opens. All three are worth taking: Industrial
+     * Strategy's workers come home in this very phase, Progressive Strategy's card is free, and
+     * Specialized Strategy brings back our best cards.
+     */
+    private Optional<Decision> strategy(Situation s) {
+        Optional<Command> best = s.offered(Command.UseSpecializedStrategy.class).stream().findFirst()
+                .map(c -> (Command) recoveries(s.board(), c).get(0))
+                .or(() -> s.input().legal().stream().filter(c -> !(c instanceof Command.DeclineStrategyChoice)
+                        && CommandKinds.preferenceOf(c) == CommandKinds.Preference.ACT).findFirst());
+        return best.map(c -> s.decide(c, NAME));
+    }
+
+    /** How many of the best cards Specialized Strategy chooses among. */
+    private static final int RECOVERABLE = 8;
+
+    /**
+     * What Specialized Strategy can bring back, the most valuable first. The engine offers one
+     * canonical choice; ours are composed from the discard pile and that choice, because the view
+     * does not show what is left in our own deck.
+     */
+    public static List<Command.UseSpecializedStrategy> recoveries(Board b, Command.UseSpecializedStrategy offered) {
+        Set<CardId> known = new LinkedHashSet<>(b.mine().discardPile());
+        known.addAll(offered.cards());
+        List<CardId> best = known.stream().sorted(Comparator.comparingDouble((CardId id) -> -handValue(b, id))
+                .thenComparingInt(CardId::index)).limit(RECOVERABLE).toList();
+        List<List<CardId>> picked = List.of(List.of());
+        for (int n = 0; n < offered.cards().size(); n++) {
+            List<List<CardId>> next = new ArrayList<>();
+            for (List<CardId> p : picked) {
+                for (CardId id : best.subList(p.isEmpty() ? 0 : best.indexOf(p.get(p.size() - 1)) + 1, best.size())) {
+                    List<CardId> more = new ArrayList<>(p);
+                    more.add(id);
+                    next.add(more);
+                }
+            }
+            picked = next;
+        }
+        return picked.stream().sorted(Comparator.comparingDouble((List<CardId> p) -> -p.stream().mapToDouble(id -> handValue(b, id)).sum()))
+                .map(p -> new Command.UseSpecializedStrategy(offered.player(), offered.card(), HashTreePSet.from(p))).toList();
     }
 
     /**
