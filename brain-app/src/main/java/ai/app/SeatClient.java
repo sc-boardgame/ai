@@ -153,12 +153,11 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     private Outcome play() throws IOException, InterruptedException {
         while (!closed.get()) {
             drainEvents();
-            String phase = getJson("api/status", false).get("phase").textValue();
-            if (phase.equals("GAME_OVER")) {
+            if (gameOver()) {
                 WireCodec.ViewSnapshot last = WireCodec.decodeViewEnvelope(getJson("api/view", true));
                 catchUp(last.seq());
                 bot.finish(new SeatInput(last.view(), List.of(), last.seq()), memory);
-                return new Outcome(phase, commands, rejections, appliedSeq);
+                return new Outcome("GAME_OVER", commands, rejections, appliedSeq);
             }
             List<Command> legal = WireCodec.decodeLegalCommands(getJson("api/legal-commands", true));
             if (CommandKinds.waits(legal)) {
@@ -182,6 +181,11 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             submit(decision, legal);
         }
         return new Outcome("CLOSED", commands, rejections, appliedSeq);
+    }
+
+    /** By the rules, or because the game's time is up. */
+    private boolean gameOver() throws IOException, InterruptedException {
+        return getJson("api/status", false).get("phase").textValue().equals("GAME_OVER");
     }
 
     /** Lets the bot plan a round as soon as it begins, so that several AI seats think at the same time. */
@@ -255,7 +259,12 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                     }
                     Thread.sleep(200L * (attempt + 1));
                 }
-                case 409 -> throw new IllegalStateException("another writer owns this game (409)");
+                case 409 -> {
+                    if (gameOver()) {
+                        return Optional.empty(); // the game's time ran out meanwhile; play() ends it
+                    }
+                    throw new IllegalStateException("the server takes no more commands from this seat: " + response.body());
+                }
                 case 401, 403 -> throw new IllegalStateException("seat token refused (" + response.statusCode() + ")");
                 default -> throw new IOException("POST /api/commands -> " + response.statusCode() + ": " + response.body());
             }
