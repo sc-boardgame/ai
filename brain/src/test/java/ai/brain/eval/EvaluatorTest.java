@@ -123,12 +123,12 @@ class EvaluatorTest {
     private static GameState withUnits(GameState s, org.pcollections.PMap<UnitId, Unit> units) {
         return new GameState(s.flow(), s.rng(), s.ruleset(), s.players(), s.planets(), s.routes(), units, s.orders(),
                 s.orderStacks(), s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(),
-                s.eventDeck(), s.guardTokens(), s.conquestPointTokens(), s.transportImmunity(), s.scenarioItems(), s.forfeited());
+                s.eventDeck(), s.guardTokens(), s.conquestPointTokens(), s.transportImmunity(), s.scenarioItems(), s.forfeited(), s.undoPoints());
     }
 
     private static GameState withPlayers(GameState s, org.pcollections.PMap<PlayerId, Player> players) {
         return new GameState(s.flow(), s.rng(), s.ruleset(), players, s.planets(), s.routes(), s.units(), s.orders(),
                 s.orderStacks(), s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(),
-                s.eventDeck(), s.guardTokens(), s.conquestPointTokens(), s.transportImmunity(), s.scenarioItems(), s.forfeited());
+                s.eventDeck(), s.guardTokens(), s.conquestPointTokens(), s.transportImmunity(), s.scenarioItems(), s.forfeited(), s.undoPoints());
     }
 }

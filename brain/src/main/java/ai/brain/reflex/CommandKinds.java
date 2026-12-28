@@ -75,6 +75,7 @@ public final class CommandKinds {
             case Command.DestroyBase c -> Preference.DESTROY;
             case Command.DestroyTransport c -> Preference.DESTROY;
             case Command.Forfeit c -> Preference.DESTROY;
+            case Command.Undo _ -> Preference.DESTROY;
 
             case Command.ChooseFaction c -> Preference.ACT;
             case Command.ChooseLeadershipCard c -> Preference.ACT;

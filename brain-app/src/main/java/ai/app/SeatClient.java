@@ -178,7 +178,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             long wall = System.nanoTime() - t0;
             journal.record(record(snapshot.seq(), decision, wall));
             pace(decision, wall);
-            submit(decision, legal);
+            submit(decision, legal, snapshot.seq());
         }
         return new Outcome("CLOSED", commands, rejections, appliedSeq);
     }
@@ -225,12 +225,15 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         }
     }
 
-    private void submit(Decision decision, List<Command> legal) throws IOException, InterruptedException {
+    private void submit(Decision decision, List<Command> legal, long seq) throws IOException, InterruptedException {
         Optional<Rejection> rejection = post(decision.command(), m -> m.afterDecision(decision));
         if (rejection.isEmpty()) {
             commands++;
             consecutiveRejections = 0;
             return;
+        }
+        if (WireCodec.decodeViewEnvelope(getJson("api/view", true)).seq() > seq) {
+            return; // the others moved on, or took a move back, while the bot thought
         }
         rejections++;
         consecutiveRejections++;

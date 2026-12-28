@@ -67,4 +67,24 @@ class SeatMemoryTest {
                 .withPlayInstance(CHAR, OrderType.BUILD, "EXPAND_FOUND_BASE#1");
         assertEquals("EXPAND_FOUND_BASE#1", m.ownOrders().get(0).playInstance().orElseThrow());
     }
+
+    /** {@code VAR-BG-150}: each undo takes the memory back by one move, but not past what can't be undone. */
+    @Test
+    void forgetsMovesThatWereUndone() {
+        PlayerId other = new PlayerId("player2");
+        SeatMemory before = SeatMemory.fresh(ME)
+                .afterEvent(new RedactedEvent.UndoPointSet(other))
+                .afterEvent(new RedactedEvent.OrderRevealed(other, OrderType.BUILD, CHAR, false))
+                .afterEvent(new RedactedEvent.UndoPointsCleared());
+        SeatMemory one = before.afterEvent(new RedactedEvent.UndoPointSet(other))
+                .afterEvent(new RedactedEvent.OrderRevealed(other, OrderType.MOBILIZE, TARSONIS, false));
+        SeatMemory two = one.afterEvent(new RedactedEvent.UndoPointSet(other))
+                .afterEvent(new RedactedEvent.OrderRevealed(other, OrderType.RESEARCH, TARSONIS, false));
+        assertEquals(3, two.revealedBy(other).size());
+
+        RedactedEvent undone = new RedactedEvent.MoveUndone(other);
+        assertEquals(one, two.afterEvent(undone));
+        assertEquals(before, two.afterEvent(undone).afterEvent(undone));
+        assertEquals(before, two.afterEvent(undone).afterEvent(undone).afterEvent(undone));
+    }
 }

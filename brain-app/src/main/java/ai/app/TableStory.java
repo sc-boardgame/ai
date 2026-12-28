@@ -108,6 +108,7 @@ final class TableStory {
             case RedactedEvent.TechnologyGrantedByEventCard e -> tell(false, e.player().leader() + " gets the technology " + e.techName() + " from the Event card " + name(e.card()));
             case RedactedEvent.PlayerEliminated e -> tell(true, e.player().leader() + " is out of the game");
             case RedactedEvent.GameEnded e -> tell(true, "the game ends, won by " + e.winners().stream().map(PlayerId::leader).sorted().collect(Collectors.joining(", ")));
+            case RedactedEvent.MoveUndone e -> did(e.player().leader() + " takes the last move back");
             default -> { }
         }
     }

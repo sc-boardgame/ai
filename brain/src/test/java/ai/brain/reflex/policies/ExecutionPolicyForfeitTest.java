@@ -64,7 +64,7 @@ class ExecutionPolicyForfeitTest {
         return new GameState(state.flow(), state.rng(), state.ruleset(), state.players().plus(seat, edited),
                 state.planets(), state.routes(), state.units(), state.orders(), state.orderStacks(), state.bases(),
                 state.installations(), state.transports(), state.resourceCards(), state.eventCards(), state.eventDeck(),
-                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems(), state.forfeited());
+                state.guardTokens(), state.conquestPointTokens(), state.transportImmunity(), state.scenarioItems(), state.forfeited(), state.undoPoints());
     }
 
     private static Decision decide(At at, GameState state) {
