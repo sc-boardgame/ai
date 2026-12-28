@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/sc-boardgame/ai/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+
+### Features
+
+* play on after a player forfeits ([#18](https://github.com/sc-boardgame/ai/issues/18)) ([af8b399](https://github.com/sc-boardgame/ai/commit/af8b39903d10ce4e5c39ea84bc6c37e57b6c8a0d))
+* the AI writes notes for the notebook while it plays ([#19](https://github.com/sc-boardgame/ai/issues/19)) ([5b300a5](https://github.com/sc-boardgame/ai/commit/5b300a548ec9f4c48f2574f70fabf4cc8e26ab65))
+
 ## [0.7.0](https://github.com/sc-boardgame/ai/compare/v0.6.0...v0.7.0) (2026-12-28)
 
 
