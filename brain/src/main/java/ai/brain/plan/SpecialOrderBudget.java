@@ -12,8 +12,8 @@ import engine.state.PlanetId;
  * {@code SPO-BW-037}).
  *
  * <p>Under Brood War a gold token may be <em>placed</em> freely, but it may only be
- * <em>executed</em> while the owner's Special Order Pool still has room — R&amp;D modules plus the
- * strategic areas he controls. With no room the revealed token can do nothing but buy an Event card
+ * <em>executed</em> while the owner's Special Order Pool still has room — one slot for each
+ * R&amp;D module — or on a planet where he controls a strategic area. With no room the revealed token can do nothing but buy an Event card
  * ({@code EXEC-BG-050}), which is how a Build-below-Mobilize expansion turns into two Event-card
  * draws and no base. Nobody owns an R&amp;D module in the opening round, so an unbudgeted planner
  * throws its whole first round away.

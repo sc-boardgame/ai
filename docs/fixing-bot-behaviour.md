@@ -271,7 +271,7 @@ its own measurement. Expect that: a visible symptom is the last link of a chain.
    takes flyers only). Fix: walk the empty areas in descending value, take the first reachable.
 4. **A shared board fact was zero for something the rules make valuable.** `Board.areaValue`
    scored Brood War's strategic areas 0 because they print neither points nor resources, so no
-   unit ever moved onto one — and they are the only way to open the pool without an R&D module.
+   unit ever moved onto one — and they are the only way to execute a special order without an R&D module.
 5. **A search re-opened a question the planner had already answered.** The Medium planning
    search put both the gold and the ordinary variant of the same placement in its top-K, and a
    two-sample rollout cannot tell them apart (a forfeited order still draws an Event card the

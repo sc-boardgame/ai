@@ -130,8 +130,7 @@ of the few top-K slots.
 `SpecialOrderBudget` (brain) is what both planners know about gold (special) order tokens. Under
 the base game the engine gates the placement itself on the R&D modules built, so an offered gold
 token is always usable and the flag is a small plus. Under Brood War any number may be *placed* but
-one may be *executed* only while the Special Order Pool has room — R&D modules plus the strategic
-areas controlled, less the tokens already in the pool and the gold tokens already placed this round
+one may be *executed* only while the Special Order Pool has room — R&D modules, less the tokens already in the pool and the gold tokens already placed this round
 that will claim a slot. A gold token beyond that budget scores as a wasted order: revealing it can
 do nothing but draw an Event card. On a planet where a strategic area is already held the gold flag
 buys nothing either, because every token executed there is treated as special anyway. Nobody owns
@@ -150,7 +149,7 @@ traced to the play it serves and the next placement knows which plays are half d
   routes, adjacency, control, order legality, area and planet worth. Rule predicates delegate to
   the engine's own `engine.query` classes. Area worth weights conquest points far above resource
   capacity, and gives Brood War's strategic areas — which print neither — a worth of their own, so
-  the bot will move onto one and open its Special Order Pool. It also answers the pool's own
+  the bot will move onto one and have its orders there count as special. It also answers the pool's own
   questions: its remaining room, and whether a strategic area is held on a given planet.
   **`BoardText`** renders the board as text (per planet: areas, units by owner, bases, the order
   stack; per player: conquest points, workers, hand size, bases, transports).
