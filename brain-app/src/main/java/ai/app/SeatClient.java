@@ -371,9 +371,14 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         }
     }
 
+    /** {@code Retry-After} in seconds, at most a minute; one second when it is absent or a date. */
     private static long retryAfterMs(HttpResponse<?> response) {
-        String seconds = response.headers().firstValue("Retry-After").orElse("");
-        return seconds.matches("\\d{1,2}") ? 1000L * Integer.parseInt(seconds) : 1000L;
+        try {
+            long seconds = Long.parseLong(response.headers().firstValue("Retry-After").orElse("1").trim());
+            return 1000 * Math.clamp(seconds, 0, 60);
+        } catch (NumberFormatException e) {
+            return 1000;
+        }
     }
 
     private JsonNode getJson(String path, boolean authenticated) throws IOException, InterruptedException {
