@@ -375,7 +375,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     private static long retryAfterMs(HttpResponse<?> response) {
         try {
             long seconds = Long.parseLong(response.headers().firstValue("Retry-After").orElse("1").trim());
-            return 1000 * Math.clamp(seconds, 0, 60);
+            return 1000L * Math.clamp(seconds, 0, 60);
         } catch (NumberFormatException e) {
             return 1000;
         }
