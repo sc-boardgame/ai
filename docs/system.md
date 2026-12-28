@@ -575,8 +575,8 @@ becomes of the notes is the manager's to decide.
 battles, failed orders, greeting and the result, on its own thread. Opponents write there, so:
 
 - The text goes into a call of its own (`TalkPrompt`), quoted as JSON and introduced as opponents'
-  words. That call sees what is open to everybody: the board, the rules and the factions' cards, and the
-  course of the game (`TableStory`). No hand, no face-down orders, no plan. For its own orders it also
+  words. That call sees what is open to everybody: the board, the cards in play
+  (`CardsInPlay`), the rules and the factions' cards, and the course of the game (`TableStory`). No hand, no face-down orders, no plan. For its own orders it also
   gets the plan's `reason`, once they are revealed.
 - The model first decides whom a message concerns; between others, or when it needs no reply, the seat
   stays silent. It sees its own last lines, so as not to repeat them, and may joke only about something that
