@@ -2,11 +2,18 @@ package ai.strategist.seat;
 
 import ai.api.SituationReport.Question;
 import ai.brain.board.Board;
+import ai.brain.plan.SpecialOrderBudget;
+import ai.brain.reflex.CommandKinds;
+import ai.brain.reflex.Situation;
 import ai.brain.reflex.policies.BattlePolicy;
+import ai.brain.reflex.policies.PlanningPolicy;
+import ai.brain.reflex.policies.RegroupingPolicy;
 import ai.brain.router.Cluster;
 import ai.brain.router.DecisionContext;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
+import ai.brain.seat.PlacedOrder;
+import ai.brain.seat.SeatMemory;
 import engine.catalog.AreaDef;
 import engine.catalog.AreaRestriction;
 import engine.catalog.CardDef;
@@ -24,6 +31,7 @@ import engine.state.CardId;
 import engine.state.EventCardId;
 import engine.state.Frame;
 import engine.state.LeadershipCardId;
+import engine.state.OrderType;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.RouteId;
@@ -40,7 +48,7 @@ import java.util.stream.Stream;
 
 /**
  * Puts a decision that a {@link ai.api.RoundPlan} does not cover — a battle, a Leadership card, a
- * starting position, the Event cards — to the strategist as numbered options. A step of a battle
+ * starting position, the Event cards drawn and those in play — to the strategist as numbered options. A step of a battle
  * takes several commands and is one question: its options may include some the engine offers only
  * once an earlier one is taken, such as a reinforcement beside a card not yet placed.
  */
@@ -54,17 +62,21 @@ final class Questions {
     private static final int MOST_SHOWN = 40;
 
     private final Board b;
+    private final SeatMemory memory;
     private final Map<String, List<Command>> options = new LinkedHashMap<>();
     private final StringBuilder text = new StringBuilder();
     private int most = 1;
 
-    private Questions(Board b) {
-        this.b = b;
+    private Questions(Situation s) {
+        this.b = s.board();
+        this.memory = s.memory();
     }
 
     /** Empty when the decision is not one to ask about, or there is only one thing to do. */
-    static Optional<Asked> about(Board b, DecisionContext context, List<Command> legal, Decision fast) {
-        Questions q = new Questions(b);
+    static Optional<Asked> about(Situation s, Decision fast) {
+        DecisionContext context = s.context();
+        List<Command> legal = s.input().legal();
+        Questions q = new Questions(s);
         Optional<Frame.BattleFrame> battle = context.frame(Frame.BattleFrame.class);
         switch (context.cluster()) {
             case BATTLE_START_ABILITIES -> q.start(battle.orElseThrow(), legal);
@@ -72,6 +84,9 @@ final class Questions {
             case BATTLE_SUPPORT -> q.support(battle.orElseThrow(), legal);
             case BATTLE_CARD_PLACEMENT -> q.cards(battle.orElseThrow(), legal);
             case BATTLE_RETREAT -> q.retreat(battle.orElseThrow(), legal);
+            case PLANNING_CLOSE_CHOICE -> q.bonusOrder(legal);
+            case EXECUTION_EXECUTE_OR_EVENT -> s.memory().revealed().ifPresent(o -> q.beforeOrder(o, legal));
+            case REGROUPING_STRATEGY_CHOICE -> q.strategyCard(legal);
             case REGROUPING_PLAY_EVENT_CARD -> q.eventCards(legal);
             case SETUP_CHOOSE_EVENT_CARDS -> q.scenarioCards(legal);
             case SETUP_CHOOSE_LEADERSHIP, REGROUPING_LEADERSHIP -> q.leadership(legal);
@@ -91,7 +106,8 @@ final class Questions {
             Map<Command, Double> scores = fast.candidates().stream()
                     .collect(Collectors.toMap(Candidate::command, Candidate::score, Math::max));
             shown.sort(java.util.Comparator.comparingDouble(e -> -e.getValue().stream()
-                    .mapToDouble(c -> scores.getOrDefault(c, Double.NEGATIVE_INFINITY)).max().orElseThrow()));
+                    .mapToDouble(c -> CommandKinds.preferenceOf(c) == CommandKinds.Preference.DECLINE ? Double.POSITIVE_INFINITY
+                            : scores.getOrDefault(c, Double.NEGATIVE_INFINITY)).max().orElseThrow()));
             shown = shown.subList(0, MOST_SHOWN);
         }
         List<String> labels = new ArrayList<>();
@@ -241,7 +257,9 @@ final class Questions {
                 option("skirmish " + (p.skirmishIndex() + 1) + ": " + st.printedName() + " [c" + p.card().index() + "] for "
                         + (match ? st.majorAttack() + "/" + st.majorHealth() + ", its icon matches" : st.minorAttack() + "/" + st.minorHealth()), p);
             } else if (c instanceof Command.PlaceCombatCardFromDeck d) {
-                option("skirmish " + (d.skirmishIndex() + 1) + ": the top card of your deck, unseen", d);
+                Optional<Command> two = BattlePolicy.adaptive(legal, d.skirmishIndex());
+                option("skirmish " + (d.skirmishIndex() + 1) + (two.isPresent() ? ": the better one of the top two cards of your deck, unseen (Adaptive Strategy)"
+                        : ": the top card of your deck, unseen"), two.orElse(d));
             } else {
                 continue;
             }
@@ -315,6 +333,72 @@ final class Questions {
         }
     }
 
+    /** Preemptive Action and Unexpected Action: one more order as the Planning Phase begins or ends. */
+    private void bonusOrder(List<Command> legal) {
+        for (Command c : legal) {
+            Optional<Command.PlaceOrder> order = PlanningPolicy.bonusOrder(c);
+            // A gold token that would be spent for nothing is no option of its own (SPO-BW-035/037).
+            if (order.isPresent() && (!order.get().special() || SpecialOrderBudget.placementAdjustment(b, memory, order.get()) > 0)) {
+                option(order.get().type() + (order.get().special() ? " (gold)" : "") + " on " + order.get().planet().name(), c);
+            } else if (c instanceof Command.UsePreemptiveAction || c instanceof Command.UseUnexpectedAction) {
+                continue;
+            } else if (c instanceof Command.DeclinePreemptiveAction) {
+                text.append("The Planning Phase begins, and Preemptive Action lies in play in front of you. You may discard it now to place one ")
+                        .append("extra order before your usual ones. It lies under every token placed on that planet later, so it is executed after them.\n");
+                option("None now: keep the card for a later round", c);
+            } else if (c instanceof Command.DeclineUnexpectedAction) {
+                text.append("Every order of the round is placed, and Unexpected Action lies in play in front of you. You may discard it now to place ")
+                        .append("one extra order. It lies on top of the stack on that planet, so it is executed before everything under it.\n");
+                option("None now: keep the card for a later round", c);
+            }
+        }
+        text.append("The extra order comes on top of your plan for the round, which you can adapt to it afterwards. It needs units or free workers ")
+                .append("that the other orders leave. Which one do you place, if any?\n");
+    }
+
+    /** Double Time and Desperate Measures, before the revealed order is executed. The option without a command goes on without a card. */
+    private void beforeOrder(PlacedOrder order, List<Command> legal) {
+        text.append("You revealed your ").append(order.type()).append(order.special() ? " (gold)" : "").append(" on ").append(order.planet().name())
+                .append(". Do you use an Event card in play in front of you before it is executed? It is discarded then; kept, it stays for later.\n");
+        for (Command c : legal) {
+            if (c instanceof Command.UseDoubleTime x && order.type() != OrderType.MOBILIZE && b.workersAtWork() > 0) {
+                text.append("Without Double Time you have ").append(b.mine().workerPool().available()).append(" free workers to pay with.\n");
+                option(eventCard(x.card()) + " You get " + b.workersAtWork() + " workers back", x);
+            } else if (c instanceof Command.UseDesperateMeasures x && !b.controlsStrategicAreaOn(b.me(), order.planet())) {
+                text.append(legal.stream().anyMatch(e -> e instanceof Command.ExecuteOrder)
+                        ? "Your Special Order Pool has room for " + b.specialOrderPoolRoom() + " more, so the order can be executed without Desperate Measures too.\n"
+                        : "Your Special Order Pool has no room for the order, so it cannot be executed the usual way without Desperate Measures.\n");
+                option(eventCard(x.card()), x);
+            }
+        }
+        if (!options.isEmpty()) {
+            options.put("No card now", List.of());
+        }
+    }
+
+    /** What the Strategy card in play offers as the Regrouping Phase begins. */
+    private void strategyCard(List<Command> legal) {
+        text.append("The Regrouping Phase begins. Your Strategy card stays in play and offers this again each round. Do you use it now?\n");
+        for (Command c : legal) {
+            switch (c) {
+                case Command.UseIndustrialStrategy x -> option(eventCard(x.card()) + " Pay and gain it; the workers come back this phase", x);
+                case Command.UseProgressiveStrategy x -> option(eventCard(x.card()) + " Draw it", x);
+                case Command.UseSpecializedStrategy x -> {
+                    text.append(eventCard(x.card())).append(" The best ones to be had:\n");
+                    RegroupingPolicy.recoveries(b, x).forEach(r -> option("Take " + r.cards().stream().map(this::combatCard).sorted()
+                            .collect(Collectors.joining(" and ")), r));
+                }
+                case Command.DeclineStrategyChoice x -> option("Not this round", x);
+                default -> { }
+            }
+        }
+    }
+
+    private String combatCard(CardId id) {
+        return CombatCardQuery.asStandard(b.catalog(), id).map(st -> st.printedName() + " (" + st.majorAttack() + "/" + st.majorHealth() + ", else "
+                + st.minorAttack() + "/" + st.minorHealth() + ")").orElseGet(() -> card(id));
+    }
+
     private void scenarioCards(List<Command> legal) {
         text.append("Setup: you take four of these six Event cards for the whole game; the other two are out. You play one of them each round, ")
                 .append("the Stage I cards before the Stage II cards.\n");
@@ -335,6 +419,8 @@ final class Questions {
         for (Command c : legal) {
             if (c instanceof Command.ChooseLeadershipCard l) {
                 option(b.catalog().leadershipCards().get(l.card()).printedName() + resolutions(l.resolution().stream().toList()), l);
+            } else if (c instanceof Command.UseSubtlePlanning x) {
+                option("Wait. " + eventCard(x.card()), x);
             }
         }
     }

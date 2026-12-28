@@ -288,7 +288,8 @@ public final class TacticalBot implements Bot {
 
     private static boolean isBattleChoice(Cluster cluster) {
         return cluster == Cluster.BATTLE_ARRANGEMENT || cluster == Cluster.BATTLE_SUPPORT
-                || cluster == Cluster.BATTLE_CARD_PLACEMENT || cluster == Cluster.BATTLE_RETREAT;
+                || cluster == Cluster.BATTLE_CARD_PLACEMENT || cluster == Cluster.BATTLE_RETREAT
+                || cluster == Cluster.BATTLE_START_ABILITIES;
     }
 
     private ReflexBot withStance(MobilizePolicy.Stance stance) {

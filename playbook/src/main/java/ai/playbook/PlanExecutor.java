@@ -6,6 +6,7 @@ import ai.brain.board.ScenarioAims;
 import ai.brain.plan.SpecialOrderBudget;
 import ai.brain.reflex.PaymentPlanner;
 import ai.brain.reflex.Situation;
+import ai.brain.reflex.policies.ExecutionPolicy;
 import ai.brain.reflex.policies.MobilizePolicy;
 import ai.brain.seat.Decision;
 import ai.brain.seat.PlacedOrder;
@@ -313,19 +314,27 @@ public final class PlanExecutor {
     // ---- execution -----------------------------------------------------------------------------
 
     private Optional<Decision> reveal(Situation s) {
-        record Option(Command.RevealOrder command, int index, boolean doable) {
+        record Option(Command.RevealOrder command, double index, boolean doable) {
         }
         List<Option> options = new ArrayList<>();
         for (Command.RevealOrder c : s.offered(Command.RevealOrder.class)) {
             List<PlacedOrder> ours = s.memory().ownOrdersOn(c.planet());
             Optional<Integer> index = ours.isEmpty() ? Optional.empty() : indexOf(s.memory(), c.planet(), ours.size() - 1);
             if (index.isEmpty()) {
+                // A token the plan does not know: as in open(), right before the one of the plan it lies on.
+                for (int depth = ours.size() - 2; depth >= 0; depth--) {
+                    Optional<Integer> under = indexOf(s.memory(), c.planet(), depth);
+                    if (under.isPresent()) {
+                        options.add(new Option(c, under.get() - 0.5, true));
+                        break;
+                    }
+                }
                 continue;
             }
             options.add(new Option(c, index.get(), canServe(s.board(), plan.orders().get(index.get()))));
         }
         return options.stream()
-                .min(Comparator.comparing((Option o) -> !o.doable()).thenComparingInt(Option::index))
+                .min(Comparator.comparing((Option o) -> !o.doable()).thenComparingDouble(Option::index))
                 .map(o -> s.decide(o.command(), NAME));
     }
 
@@ -361,12 +370,18 @@ public final class PlanExecutor {
                 return Optional.of(s.decide(card.get(), NAME + ".reserve"));
             }
         }
+        Optional<Command.UseDoubleTime> workers = s.offered(Command.UseDoubleTime.class).stream().findFirst();
+        if (workers.isPresent() && ExecutionPolicy.worthDoubleTime(s.board(), OrderType.valueOf(o.type().name()), new PlanetId(o.planet()),
+                o.buys().stream().mapToInt(buy -> Math.max(1, buy.count())).sum())) {
+            return Optional.of(s.decide(workers.get(), NAME));
+        }
         List<Command.ExecuteOrder> executes = s.offered(Command.ExecuteOrder.class);
         OrderType type = OrderType.valueOf(o.type().name());
-        // A gold order the Special Order Pool has no room for still goes at the cost of its token (VAR-BW-170).
+        // A gold order the Special Order Pool has no room for still goes with Desperate Measures, or at the cost of its token (VAR-BW-170).
         Optional<Command> execute = executes.stream()
                 .filter(e -> e.starEffectiveType().orElse(type) == type)
                 .min(Comparator.comparing(Command.ExecuteOrder::starTreatAsSpecial)).map(Command.class::cast)
+                .or(() -> s.offered(Command.UseDesperateMeasures.class).stream().findFirst().map(Command.class::cast))
                 .or(() -> s.offered(Command.ExecuteOrderRemovingToken.class).stream().findFirst().map(Command.class::cast));
         boolean broke = o.type() == RoundPlan.OrderKind.BUILD && s.board().mine().workerPool().available() == 0
                 && s.board().mine().resourceTokens().values().stream().allMatch(n -> n == 0);

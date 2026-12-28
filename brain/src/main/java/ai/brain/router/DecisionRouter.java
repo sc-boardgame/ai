@@ -148,7 +148,7 @@ public final class DecisionRouter {
     }
 
     private static Cluster battleCluster(Frame.BattleFrame battle, Set<Class<? extends Command>> kinds) {
-        if (kinds.contains(Command.Retreat.class) || kinds.contains(Command.UseRetreatEventCard.class)) {
+        if (kinds.contains(Command.Retreat.class)) {
             return Cluster.BATTLE_RETREAT;
         }
         if (kinds.contains(Command.PairSkirmish.class) || kinds.contains(Command.ConfirmArrangement.class)) {
