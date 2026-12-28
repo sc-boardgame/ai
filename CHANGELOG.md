@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/sc-boardgame/ai/compare/v0.8.1...v0.9.0) (2026-12-28)
+
+
+### Features
+
+* offer the AI's notes while the game is on ([#23](https://github.com/sc-boardgame/ai/issues/23)) ([7e5b95e](https://github.com/sc-boardgame/ai/commit/7e5b95e8b1677528ad02f0b01f7e5cba8a14f147))
+
+
+### Bug Fixes
+
+* **deps:** let Rich Vein be played with fewer than two workers left ([#27](https://github.com/sc-boardgame/ai/issues/27)) ([061e8af](https://github.com/sc-boardgame/ai/commit/061e8af3932ac1d498c13e8474d2bf1049ed6ee1))
+* let the AI think about using the Event cards it has in play ([#26](https://github.com/sc-boardgame/ai/issues/26)) ([0826a4a](https://github.com/sc-boardgame/ai/commit/0826a4a30105c27bc7ca09117d2e1612ddd379b8))
+* show the chat AI every card in play ([#24](https://github.com/sc-boardgame/ai/issues/24)) ([2a82ea2](https://github.com/sc-boardgame/ai/commit/2a82ea28f863f482c8a4e8f36b00e3cf484761b9))
+
 ## [0.8.1](https://github.com/sc-boardgame/ai/compare/v0.8.0...v0.8.1) (2026-12-28)
 
 
