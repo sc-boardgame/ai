@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/sc-boardgame/ai/compare/v0.8.0...v0.8.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** count only R&D modules toward the Special Order Pool limit ([#21](https://github.com/sc-boardgame/ai/issues/21)) ([4568e50](https://github.com/sc-boardgame/ai/commit/4568e509674a6ba7a0f897f3e6e5785a6b09bce0))
+
 ## [0.8.0](https://github.com/sc-boardgame/ai/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 
