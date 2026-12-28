@@ -232,7 +232,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                     .timeout(Duration.ofSeconds(30))
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = send(request);
             switch (response.statusCode()) {
                 case 200 -> {
                     JsonNode envelope = WireCodec.mapper().readTree(response.body());
@@ -351,12 +351,28 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         return new TableChat.ChatMessage(m.get("id").longValue(), m.get("from").textValue(), m.path("ai").booleanValue(), m.get("text").textValue());
     }
 
+    /** Sends the request, again after a wait for as long as the server answers {@code 429} (its limit per seat). */
+    private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
+        while (true) {
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 429 || closed.get()) {
+                return response;
+            }
+            Thread.sleep(retryAfterMs(response));
+        }
+    }
+
+    private static long retryAfterMs(HttpResponse<?> response) {
+        String seconds = response.headers().firstValue("Retry-After").orElse("");
+        return seconds.matches("\\d{1,2}") ? 1000L * Integer.parseInt(seconds) : 1000L;
+    }
+
     private JsonNode getJson(String path, boolean authenticated) throws IOException, InterruptedException {
         HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(30)).GET();
         if (authenticated) {
             builder.header("Authorization", "Bearer " + token);
         }
-        HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = send(builder.build());
         if (response.statusCode() == 401 || response.statusCode() == 403) {
             throw new IllegalStateException("seat token refused for " + path + " (" + response.statusCode() + ")");
         }

@@ -101,6 +101,23 @@ class WireCodecTest {
         assertThrows(WireCodec.WireError.class, () -> WireCodec.decode(PlayerView.class, nullPlayer));
     }
 
+    /** Bot and server of one game can come from different releases. */
+    @Test
+    void aViewOfAnOlderOrANewerServerIsStillRead() {
+        Games.Position pos = Games.playUntil(21, false, s -> Games.topIs(s, Frame.PlanningFrame.class));
+        PlayerView view = Games.ENGINE.viewFor(pos.state(), Games.P1);
+        ObjectNode newer = (ObjectNode) WireCodec.encode(view);
+        newer.put("somethingNew", 1);
+        assertEquals(view, WireCodec.decode(PlayerView.class, newer));
+        ObjectNode older = (ObjectNode) WireCodec.encode(view);
+        older.remove(List.of("unusedOrders", "unusedSpecialOrders"));
+        PlayerView decoded = (PlayerView) WireCodec.decode(PlayerView.class, older);
+        assertTrue(decoded.unusedOrders().isEmpty() && decoded.unusedSpecialOrders().isEmpty());
+        assertEquals(view.state(), decoded.state());
+        older.remove("eventDeckSize");
+        assertThrows(WireCodec.WireError.class, () -> WireCodec.decode(PlayerView.class, older));
+    }
+
     @Test
     void idsAreBareScalarsAndCompositeIdsAreObjects() {
         Command c = new Command.DeclineEventCards(new PlayerId("player1"));
