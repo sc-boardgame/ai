@@ -66,7 +66,7 @@ public final class Evaluator {
             if (b.onOneTeam(p.id(), seat)) {
                 continue;
             }
-            if (p.eliminated()) {
+            if (WinQuery.isOut(b.state(), p.id())) {
                 out++;
                 continue;
             }

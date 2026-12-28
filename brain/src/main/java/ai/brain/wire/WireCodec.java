@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import engine.command.Command;
 import engine.command.Rejection;
+import engine.state.GameState;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
 import java.lang.reflect.Constructor;
@@ -37,7 +38,7 @@ import org.pcollections.TreePVector;
  * (an id) is its bare scalar, enums are their names, {@code Optional} is the value or {@code null},
  * lists and sets are arrays, maps are arrays of {@code {"key","value"}} entries. Decoding is
  * generic and strict, like the server's, except that a {@link PlayerView} may carry unknown fields and
- * lack those in {@link #ABSENT_AS_EMPTY_MAP}: the bot and the server of one game can come from
+ * lack those in {@link #ABSENT_AS_EMPTY}: the bot and the server of one game can come from
  * different releases. It additionally reconstructs PCollections-typed components ({@code
  * PMap}/{@code PVector}/{@code PSet}) so a whole {@link PlayerView} round-trips.
  * The {@code wire-contract} module proves both directions against the server's own codec.
@@ -54,9 +55,9 @@ public final class WireCodec {
      */
     private static final Set<String> NULLABLE_COMPONENTS = Set.of("PlayerView.eventDeckTopStage");
 
-    /** Components a server on an older engine doesn't send yet; the bots don't need them. */
-    private static final Set<String> ABSENT_AS_EMPTY_MAP =
-            Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders");
+    /** Components a server on an older engine doesn't send yet; the bots play on without them. */
+    private static final Set<String> ABSENT_AS_EMPTY =
+            Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
@@ -343,15 +344,16 @@ public final class WireCodec {
         while (present.hasNext()) {
             String field = present.next();
             // A newer server's view may carry more; a command goes back to the server, so it must be known whole.
-            require(type == PlayerView.class || allowed.contains(field), "unexpected field \"" + field + "\" for " + type.getSimpleName());
+            require(type == PlayerView.class || type == GameState.class || allowed.contains(field),
+                    "unexpected field \"" + field + "\" for " + type.getSimpleName());
         }
         Object[] args = new Object[components.length];
         for (int i = 0; i < components.length; i++) {
             RecordComponent component = components[i];
             JsonNode value = node.get(component.getName());
             boolean optional = component.getType() == Optional.class;
-            if (value == null && ABSENT_AS_EMPTY_MAP.contains(type.getSimpleName() + "." + component.getName())) {
-                args[i] = HashTreePMap.empty();
+            if (value == null && ABSENT_AS_EMPTY.contains(type.getSimpleName() + "." + component.getName())) {
+                args[i] = component.getType() == PSet.class ? HashTreePSet.empty() : HashTreePMap.empty();
                 continue;
             }
             if (value == null) {

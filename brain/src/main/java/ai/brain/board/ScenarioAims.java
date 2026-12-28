@@ -4,6 +4,7 @@ import engine.catalog.Faction;
 import engine.catalog.ScenarioDef;
 import engine.query.ScenarioQuery;
 import engine.query.UnitQuery;
+import engine.query.WinQuery;
 import engine.state.Base;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
@@ -143,7 +144,7 @@ public final class ScenarioAims {
         }
         // What brings the others closer to theirs, such as a hero of ours in their reach, takes as much away from us.
         double score = approach(b, player) - exposed(b, player) - b.state().players().keySet().stream()
-                .filter(p -> !b.onOneTeam(p, player) && !b.player(p).eliminated())
+                .filter(p -> !b.onOneTeam(p, player) && !WinQuery.isOut(b.state(), p))
                 .mapToDouble(p -> approach(b, p) - exposed(b, p)).max().orElse(0);
         if (def.get().variant() == Variant.QUEST_FOR_URAJ_AND_KHALIS) {
             double seekers = CRYSTALS.stream().mapToDouble(c -> brought(b, c)).sum() - HALF_THE_GOAL * (2 - heroes(b).size());
