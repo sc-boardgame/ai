@@ -426,8 +426,9 @@ final class Questions {
 
     /** What a Leadership card in play offers as the Regrouping Phase ends: the Warp Gate, Torrasque, Sarah Kerrigan's technology. */
     private void leadershipOffer(List<Command> legal) {
-        legal.stream().filter(c -> c instanceof Command.PlaceHero).findFirst()
-                .ifPresent(c -> text.append("You place the hero of your new Leadership card in a friendly area. Where?\n"));
+        if (legal.stream().anyMatch(c -> c instanceof Command.PlaceHero)) {
+            text.append("You place the hero of your new Leadership card in a friendly area. Where?\n");
+        }
         for (Command c : legal) {
             switch (c) {
                 case Command.PlaceHero x -> hero(x, x.planet(), x.areaIndex(), x.destroyedForFigure());

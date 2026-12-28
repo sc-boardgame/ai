@@ -47,7 +47,7 @@ class CardOfferPolicyTest {
     private static List<Offer> play() {
         List<Offer> out = new ArrayList<>();
         for (long seed = 1; seed <= 100; seed++) {
-            Games.playUntil(seed, true, s -> false, Integer.MAX_VALUE, (state, seat, input, memory, d) -> {
+            Games.playUntil(seed, true, _ -> false, Integer.MAX_VALUE, (state, seat, input, memory, d) -> {
                 Offer o = new Offer(new Board(input.view(), Games.CATALOG), memory, input.legal(), d);
                 if (!o.has(Command.DiscardCombatCards.class) && (o.has(Command.UseWarpGateRelocation.class) || o.has(Command.RespawnHero.class)
                         || o.has(Command.ResearchFreeHeroTechnology.class) || o.has(Command.ChooseHeroRetaliationTarget.class)

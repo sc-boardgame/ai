@@ -142,8 +142,8 @@ public final class CardOfferPolicy implements Policy {
         Board b = s.board();
         List<Candidate> candidates = s.offered(Command.ChooseHeroRetaliationTarget.class).stream()
                 .map(c -> new Candidate(c, switch (c.target()) {
-                    case HeroRetaliationTarget.DestroyBase x -> 8;
-                    case HeroRetaliationTarget.DestroyInstallation x -> 5;
+                    case HeroRetaliationTarget.DestroyBase _ -> 8;
+                    case HeroRetaliationTarget.DestroyInstallation _ -> 5;
                     case HeroRetaliationTarget.DestroyUnit x -> b.strength(x.unit());
                 })).toList();
         return candidates.stream().max(Comparator.comparingDouble(Candidate::score)).map(best -> s.decide(best.command(), NAME, candidates));
