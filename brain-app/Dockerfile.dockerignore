@@ -3,7 +3,6 @@
 # directory, and Docker reads a plain `.dockerignore` only from the ROOT of that context, which is
 # not a git repository this file could live in. BuildKit's per-Dockerfile ignore file
 # ("<Dockerfile name>.dockerignore", beside the Dockerfile) travels with the repo instead.
-# kaniko knows only the root form, so CI copies this file to the context root before building.
 #
 # Default-deny at the context root, then re-include only the two trees the Dockerfile COPYs from.
 # The root also holds `server/`, `ui-browser/node_modules` and `assets/` (gigabytes), so an

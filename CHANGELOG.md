@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/sc-boardgame/ai/compare/v0.13.0...v0.13.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* count hero bonuses when judging a battle ([#43](https://github.com/sc-boardgame/ai/issues/43)) ([8f25821](https://github.com/sc-boardgame/ai/commit/8f25821730eca17322dfd4b19672792c63155539))
+
 ## [0.13.0](https://github.com/sc-boardgame/ai/compare/v0.12.1...v0.13.0) (2026-12-29)
 
 
