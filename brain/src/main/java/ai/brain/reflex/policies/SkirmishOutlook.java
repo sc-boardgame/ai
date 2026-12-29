@@ -3,12 +3,14 @@ package ai.brain.reflex.policies;
 import ai.brain.board.Board;
 import engine.catalog.Ability;
 import engine.catalog.CardDef;
+import engine.catalog.Catalog;
 import engine.catalog.TechnologyOutcome;
 import engine.catalog.UnitDef;
 import engine.catalog.UnitIconSet;
 import engine.query.CatalogAvailabilityQuery;
 import engine.query.SpecialOrderQuery;
 import engine.query.UnitQuery;
+import engine.rules.CombatValueRules;
 import engine.state.BattleSide;
 import engine.state.CardId;
 import engine.state.Frame;
@@ -28,7 +30,7 @@ import org.pcollections.TreePVector;
  * the outcome is then the same whatever we play, and the card we play is simply spent. The
  * arithmetic is the engine's — major or minor values by icon match, support only from units that
  * can target the opposing front line ({@code GVF-BG-060}), targeting by combat capability ({@code
- * GVF-BG-020}…{@code 050}), battle-wide and guard-token bonuses, the special Mobilize's attack
+ * GVF-BG-020}…{@code 050}), battle-wide, hero and guard-token bonuses, the special Mobilize's attack
  * ({@code SPO-BG-080}) — and the opponent's card is the one hidden term: his standard card is used
  * when the view shows it (face-up, {@code KEY-BG-*}), otherwise his faction's reachable Combat pool
  * less the cards known to be elsewhere, on the assumption that a player holding a card that
@@ -40,6 +42,8 @@ public final class SkirmishOutlook {
     /** A side's best case from the cards it may play: the highest attack and the highest health. */
     public record Reach(int attack, int health) {
     }
+
+    private static final int GUARD_TOKEN_HEALTH = 2;
 
     private SkirmishOutlook() {
     }
@@ -59,14 +63,16 @@ public final class SkirmishOutlook {
             return false; // nothing to choose between: the deck plays for us
         }
         int specialMobilize = SpecialOrderQuery.executesAsSpecial(b.state(), b.catalog(), battle.order(), battle.planet()) ? 1 : 0;
-        int ourAttack = best.get().attack() + support(b, sk, b.me(), theirs) + bonusAttack(battle, side)
+        Reach ourHero = heroGain(b, ourFront);
+        Reach theirHero = heroGain(b, theirFront);
+        int ourAttack = best.get().attack() + ourHero.attack() + support(b, sk, b.me(), theirs) + bonusAttack(battle, side)
                 + (side == BattleSide.ATTACKER ? specialMobilize : 0);
-        int ourHealth = best.get().health() + bonusHealth(battle, side);
+        int ourHealth = best.get().health() + bonusHealth(battle, side, ourHero);
 
         Reach theirWorst = worstOpposing(b, sk, other, opponent, theirFront);
-        int theirAttack = theirWorst.attack() + support(b, sk, opponent, ours) + bonusAttack(battle, other)
+        int theirAttack = theirWorst.attack() + theirHero.attack() + support(b, sk, opponent, ours) + bonusAttack(battle, other)
                 + (other == BattleSide.ATTACKER ? specialMobilize : 0);
-        int theirHealth = theirWorst.health() + bonusHealth(battle, other);
+        int theirHealth = theirWorst.health() + bonusHealth(battle, other, theirHero);
 
         boolean canDestroy = canTargetAnything(b, sk, ours, opponent) && ourAttack >= theirHealth;
         boolean willDie = b.canTarget(theirs, ours) && theirAttack >= ourHealth;
@@ -183,6 +189,23 @@ public final class SkirmishOutlook {
         return false;
     }
 
+    /** {@code HERO-BW-030}: what a hero's own card gives him while he is the front-line unit. */
+    private static Reach heroGain(Board b, UnitId front) {
+        return heroGain(b.catalog(), b.state().units().get(front));
+    }
+
+    static Reach heroGain(Catalog catalog, Unit front) {
+        int attack = 0;
+        int health = 0;
+        for (Ability ability : CombatValueRules.heroAbilities(catalog, front)) {
+            if (ability instanceof Ability.Gain gain) {
+                attack += gain.attackBonus();
+                health += gain.healthBonus();
+            }
+        }
+        return new Reach(attack, health);
+    }
+
     private static int bonusAttack(Frame.BattleFrame battle, BattleSide side) {
         int bonus = 0;
         Ability.GrantsBattleWideBonus wide = battle.battleWideBonus().get(side);
@@ -192,12 +215,13 @@ public final class SkirmishOutlook {
         return bonus;
     }
 
-    private static int bonusHealth(Frame.BattleFrame battle, BattleSide side) {
-        int bonus = battle.guardTokenHealthBonus().contains(side) ? 1 : 0;
+    /** {@code DEF-BW-060}: a guard token's +2 doesn't add to other health bonuses, the higher one counts. */
+    private static int bonusHealth(Frame.BattleFrame battle, BattleSide side, Reach heroGain) {
+        int bonus = heroGain.health();
         Ability.GrantsBattleWideBonus wide = battle.battleWideBonus().get(side);
         Ability.GrantsBattleWideBonus hero = battle.heroBattleWideBonus().get(side);
         bonus += wide == null ? 0 : wide.healthBonus();
         bonus += hero == null ? 0 : hero.healthBonus();
-        return bonus;
+        return battle.guardTokenHealthBonus().contains(side) ? Math.max(bonus, GUARD_TOKEN_HEALTH) : bonus;
     }
 }
