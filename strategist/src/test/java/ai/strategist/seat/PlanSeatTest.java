@@ -21,6 +21,7 @@ import ai.brain.seat.SeatMemory;
 import ai.strategist.PlanRequest;
 import ai.strategist.client.InProcessStrategistClient;
 import ai.strategist.client.StrategistClient;
+import ai.strategist.context.ContextBuilder;
 import ai.strategist.llm.LlmResult;
 import ai.strategist.llm.LlmStrategist;
 import ai.strategist.llm.LlmTransport;
@@ -213,8 +214,8 @@ class PlanSeatTest {
         };
         LlmStrategist strategist = new LlmStrategist("Claude", claude, ModelPolicy.of("model", "small"), Runnable::run);
         List<PlanSeat.Thought> thoughts = new ArrayList<>();
-        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, new InProcessStrategistClient(new Scheduler(strategist, PlanRequest::of)), "g",
-                Duration.ofSeconds(60), thoughts::add);
+        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, new InProcessStrategistClient(new Scheduler(strategist,
+                r -> new PlanRequest(r, new ContextBuilder(Games.CATALOG).prompt(r)))), "g", Duration.ofSeconds(60), thoughts::add);
         first(seat);
         assertEquals(2, prompts.size());
         assertTrue(prompts.get(1).contains("Keep the rest and fix exactly this:\n- order 4 (DEFEND "), prompts.get(1));

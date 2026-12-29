@@ -445,26 +445,26 @@ public final class PlanSeat implements Bot {
         StrategistClient.Answer first = ask(input, memory, CallKind.DEEP, shown, before, SituationReport.Question.NONE, start,
                 patience);
         Optional<Plan> answer = first.plan();
-        Check now = answer.map(a -> check(a.plan(), input, memory)).orElse(new Check(true, List.of(), List.of()));
+        Check tested = answer.map(a -> check(a.plan(), input, memory)).orElse(new Check(true, List.of(), List.of()));
         String source = "strategist";
-        if (answer.isPresent() && !now.problems().isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
+        if (answer.isPresent() && !tested.problems().isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
             lastPlan = answer;
-            Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, shown, now.complaint(),
+            Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, shown, tested.complaint(),
                     SituationReport.Question.NONE, start, patience).plan();
             if (repaired.isPresent()) {
                 Check then = check(repaired.get().plan(), input, memory);
-                if (then.betterThan(now)) {
+                if (then.betterThan(tested)) {
                     answer = repaired;
-                    now = then;
+                    tested = then;
                     source = "strategist, repaired";
                 }
             }
         }
-        List<String> problems = now.problems();
+        List<String> problems = tested.problems();
         boolean draftWorks = draft.map(d -> d.problems().isEmpty()).orElse(false);
         String why = "";
         RoundPlan plan;
-        if (answer.isPresent() && (problems.isEmpty() || now.valid() && !draftWorks)) {
+        if (answer.isPresent() && (problems.isEmpty() || tested.valid() && !draftWorks)) {
             plan = answer.get().plan();
         } else {
             source = "draft";
