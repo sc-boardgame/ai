@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/sc-boardgame/ai/compare/v0.11.0...v0.12.0) (2026-12-29)
+
+
+### Features
+
+* let the AI choose which excess units it loses ([#35](https://github.com/sc-boardgame/ai/issues/35)) ([9cf4161](https://github.com/sc-boardgame/ai/commit/9cf416106447e6cd255555aea18f7eb3d5e8d63c))
+
 ## [0.11.0](https://github.com/sc-boardgame/ai/compare/v0.10.0...v0.11.0) (2026-12-28)
 
 
