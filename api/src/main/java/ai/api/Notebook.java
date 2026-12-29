@@ -38,7 +38,7 @@ public record Notebook(List<Note> notes) {
     /**
      * @param games   how many games support it, {@code against} how many contradict it
      * @param pinned  written or kept by a person: no AI changes it
-     * @param waiting seen in too few games to be played by
+     * @param waiting seen in too few games to count as proven: a tip
      */
     public record Note(long id, String section, Scope ruleset, String text, int games, int against, boolean pinned, boolean waiting) {
     }

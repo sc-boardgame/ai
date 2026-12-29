@@ -619,13 +619,14 @@ public final class PlanSeat implements Bot {
         List<String> misses = misses();
         return (misses.isEmpty() ? "Last round every order was carried out as written."
                 : "Last round these parts of the plan could not be carried out:\n- " + String.join("\n- ", misses)) + battles("Battles last round:", memory.battles().lastRound()) + loss
-                + "\nWhat did last round teach that helps in other games? Look at what came of your orders and battles before you plan, and write a lesson "
-                + "into \"lessons\" if there is one.";
+                + "\nWhat did last round teach that helps in other games? Look at what came of your orders and battles before you plan. If it bore out or "
+                + "refuted a note of the notebook, CONFIRM or CONTRADICT that note in \"lessons\"; if it taught something no note says, ADD it.";
     }
 
     private String fought(SeatMemory memory) {
         String battles = battles("Battles this round:", memory.battles().thisRound());
-        return battles.isEmpty() ? "" : battles + "\nIf one of them teaches something that helps in other games, write it into \"lessons\".";
+        return battles.isEmpty() ? "" : battles + "\nIf one of them bears out or refutes a note of the notebook, CONFIRM or CONTRADICT it in \"lessons\"; "
+                + "if it teaches something no note says that helps in other games, ADD it.";
     }
 
     private List<String> misses() {

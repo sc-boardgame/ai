@@ -88,5 +88,6 @@ class ThinkingGameTest {
         List<NoteChange> notes = ((PlanSeat) story.bots().get(new PlayerId("player1"))).notes().all();
         assertEquals(List.of("lesson of round 1", "lesson of round 2", "lesson of round 3"), notes.stream().map(NoteChange::text).toList());
         assertTrue(dice.asked("you have written in the notebook") > rounds, "it sees what it wrote");
+        assertTrue(dice.asked("CONFIRM or CONTRADICT that note") >= rounds - 1, "after every round it judges the notes it was given");
     }
 }
