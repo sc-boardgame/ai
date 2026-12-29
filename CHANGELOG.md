@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/sc-boardgame/ai/compare/v0.12.1...v0.13.0) (2026-12-29)
+
+
+### Features
+
+* keep an AI's thinking within its turn time ([#39](https://github.com/sc-boardgame/ai/issues/39)) ([5364c10](https://github.com/sc-boardgame/ai/commit/5364c10be144b06be0db57cbee2f7b9244c9d5ee))
+
 ## [0.12.1](https://github.com/sc-boardgame/ai/compare/v0.12.0...v0.12.1) (2026-12-29)
 
 
