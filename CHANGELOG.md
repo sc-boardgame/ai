@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/sc-boardgame/ai/compare/v0.13.2...v0.14.0) (2026-12-29)
+
+
+### Features
+
+* let AIs choose their factions last ([#49](https://github.com/sc-boardgame/ai/issues/49)) ([6474495](https://github.com/sc-boardgame/ai/commit/64744951462630898c412011115a2422f436c4fd))
+
 ## [0.13.2](https://github.com/sc-boardgame/ai/compare/v0.13.1...v0.13.2) (2026-12-29)
 
 
