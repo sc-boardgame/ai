@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/sc-boardgame/ai/compare/v0.12.0...v0.12.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* let the model correct a plan with a mistake in one order ([#37](https://github.com/sc-boardgame/ai/issues/37)) ([9a707a7](https://github.com/sc-boardgame/ai/commit/9a707a700def32298670509940be725961f76890))
+
 ## [0.12.0](https://github.com/sc-boardgame/ai/compare/v0.11.0...v0.12.0) (2026-12-29)
 
 
