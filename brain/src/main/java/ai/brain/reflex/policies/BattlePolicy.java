@@ -366,9 +366,24 @@ public final class BattlePolicy implements Policy {
             candidates.add(new Candidate(c, score));
         }
         if (candidates.isEmpty()) {
-            return Optional.empty();
+            return excessUnits(s);
         }
         return Optional.of(s.choose(candidates, s.profile().temperature().tactical(), NAME));
+    }
+
+    /** What losing a hero costs on top of its unit's own strength: more than any ordinary unit is worth. */
+    private static final double HERO = 10;
+
+    /** {@code BTL-BG-260}: units over the area's limit that cannot retreat are lost, the cheapest first. */
+    private Optional<Decision> excessUnits(Situation s) {
+        Board b = s.board();
+        List<Candidate> candidates = new ArrayList<>();
+        for (Command.DestroyExcessUnits c : s.offered(Command.DestroyExcessUnits.class)) {
+            double loss = c.units().stream().mapToDouble(unit -> b.strength(unit)
+                    + (b.state().units().get(unit).heroFrom().isPresent() ? HERO : 0)).sum();
+            candidates.add(new Candidate(c, -loss));
+        }
+        return candidates.isEmpty() ? Optional.empty() : Optional.of(s.choose(candidates, 0.0, NAME));
     }
 
     /** What an area is worth to a unit that has to leave a battle. */
