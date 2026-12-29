@@ -23,7 +23,7 @@ class CommandKindsTest {
     @Test
     void everyCommandKindHasAPreference() {
         Class<?>[] kinds = Command.class.getPermittedSubclasses();
-        assertEquals(120, kinds.length, "the engine's Command surface changed: re-check the reflex defaults");
+        assertEquals(121, kinds.length, "the engine's Command surface changed: re-check the reflex defaults");
         for (Class<?> kind : kinds) {
             CommandKinds.Preference p = CommandKinds.preferenceOfKind(kind.asSubclass(Command.class));
             String n = kind.getSimpleName();

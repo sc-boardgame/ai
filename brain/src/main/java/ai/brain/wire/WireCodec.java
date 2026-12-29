@@ -58,7 +58,7 @@ public final class WireCodec {
     /** Components a server on an older engine doesn't send yet; the bots play on without them. */
     private static final Set<String> ABSENT_AS_EMPTY =
             Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited",
-                    "GameState.undoPoints", "PlayerView.undoableMoves");
+                    "GameState.undoPoints", "PlayerView.undoableMoves", "SetupFrame.choosingFactionLast");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
