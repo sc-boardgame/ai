@@ -517,7 +517,7 @@ repository root; CI checks out `.engine-ref` and `.server-ref` beside it. Keep t
   the measurement. The message is the record; there is no per-fix plan document in this
   repository. One defect per commit, as the ui-browser#69 series shows.
 - **`system.md`** describes the system as built: update the sentence in §4's policy table, §6, §7,
-  §7a or §15 that no longer holds. `README.md`'s status paragraph only changes when scope does.
+  §7a or §15 that no longer holds. `README.md` only changes when scope does.
 - **The doctrine matrix** if §7 said so.
 - **Reaching players**: a tag of this repository is an AI release — images and the `sc-ai-bot`
   chart publish together (`deploy/README.md` "Releasing"). A fix on `main` changes nothing in a
