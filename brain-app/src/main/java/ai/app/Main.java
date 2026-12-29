@@ -78,6 +78,7 @@ public final class Main {
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
             TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, planner(bot), gameId(env, seat), System::nanoTime);
+            bot.watchTheClock(client::timeToThink);
             if (strategist != StrategistClient.NONE) {
                 client.audience(chat);
                 bot.mayGiveUp(() -> giveUp(client));
