@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/sc-boardgame/ai/compare/v0.13.1...v0.13.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* let the AI try and confirm notes from a single game ([#45](https://github.com/sc-boardgame/ai/issues/45)) ([2af1a8a](https://github.com/sc-boardgame/ai/commit/2af1a8aab7a6321b00641e2294c42aaddd5387da))
+
 ## [0.13.1](https://github.com/sc-boardgame/ai/compare/v0.13.0...v0.13.1) (2026-12-29)
 
 
