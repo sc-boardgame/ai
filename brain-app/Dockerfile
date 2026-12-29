@@ -12,7 +12,7 @@
 # includes the `wire-contract` test module when one exists, and the image needs neither.
 #
 # Context-trimming is `Dockerfile.dockerignore` next to this file (BuildKit's per-Dockerfile ignore
-# file); CI copies it to the context root for kaniko, which only reads a root `.dockerignore`.
+# file).
 FROM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
