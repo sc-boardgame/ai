@@ -136,6 +136,7 @@ public final class CommandKinds {
             case Command.ResolveSkirmish c -> Preference.ACT;
             case Command.ChooseSkirmishTarget c -> Preference.ACT;
             case Command.Retreat c -> Preference.ACT;
+            case Command.DestroyExcessUnits c -> Preference.ACT;
             case Command.UseInfestCommandCenterSwap c -> Preference.ACT;
             case Command.ChooseEndOfDestroyUnitsCasualty c -> Preference.ACT;
             case Command.ChooseCollateralDamageTarget c -> Preference.ACT;

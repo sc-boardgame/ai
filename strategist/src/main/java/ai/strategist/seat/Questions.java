@@ -304,6 +304,16 @@ final class Questions {
 
     private void retreat(Frame.BattleFrame battle, List<Command> legal) {
         String area = " area " + battle.areaIndex() + " of " + battle.planet().name();
+        if (battle.pendingExcessUnitLoss().isPresent()) {
+            text.append("You hold").append(area)
+                    .append(" with more units than it holds, and the rest cannot leave. Which of them are destroyed?\n");
+            for (Command c : legal) {
+                if (c instanceof Command.DestroyExcessUnits d) {
+                    option(d.units().stream().map(this::nameWithHero).sorted().collect(Collectors.joining(", ")), d);
+                }
+            }
+            return;
+        }
         // BTL-BG-260: who takes an area with more units than it holds keeps only as many as fit.
         boolean won = attacking(battle) && b.enemyUnitsIn(battle.planet(), battle.areaIndex()).isEmpty();
         text.append(won ? "You took" + area + " with more units than it holds. Which of them leave, and where do they go?\n"
@@ -318,6 +328,10 @@ final class Questions {
                         + (lost.isEmpty() ? "" : "; no room, so these are destroyed: " + String.join(", ", lost)), r);
             }
         }
+    }
+
+    private String nameWithHero(UnitId unit) {
+        return unit.type().key() + (b.state().units().get(unit).heroFrom().isPresent() ? " (hero)" : "");
     }
 
     private static String names(List<UnitId> units) {

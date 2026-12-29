@@ -19,6 +19,11 @@ import ai.brain.seat.SeatMemory;
 import ai.strategist.client.StrategistClient;
 import engine.ReduceResult;
 import engine.catalog.EventCardEffect;
+import engine.event.Event;
+import engine.query.BattleQuery;
+import engine.reduce.applier.Applier;
+import engine.state.BattleSide;
+import engine.state.UnitId;
 import engine.command.Command;
 import engine.query.EventCardTurnQuery;
 import engine.state.BattleStep;
@@ -208,6 +213,24 @@ class EventCardsInPlayTest {
         PlayerId me = at.whoMayAct();
         assertInstanceOf(Command.UseRetreatEventCard.class, play(at, me, "Retreat").decision().command());
         assertInstanceOf(Command.PassStartOfBattleAbilities.class, play(at, me, "Nothing more").decision().command());
+    }
+
+    @Test
+    void whichExcessUnitIsLostIsAskedAbout() {
+        Games.Position battle = at(s -> s.flow().stack().get(0) instanceof Frame.BattleFrame f && f.step() == BattleStep.START_OF_BATTLE_ABILITIES
+                && BattleQuery.unitsInContestedArea(s, f, f.attacker()).stream().map(u -> u.type()).distinct().count() > 1
+                && !Games.ENGINE.legalCommands(owingOneUnit(s, f), f.attacker()).isEmpty());
+        Frame.BattleFrame frame = (Frame.BattleFrame) battle.state().flow().stack().get(0);
+        GameState owed = owingOneUnit(battle.state(), frame);
+        UnitId last = BattleQuery.unitsInContestedArea(owed, frame, frame.attacker()).getLast();
+        Played p = play(new Games.Position(owed, battle.memories(), battle.commands()), frame.attacker(), last.type().key());
+        assertInstanceOf(Command.DestroyExcessUnits.class, p.decision().command());
+        assertTrue(p.client().questions.get(0).toString().contains("Which of them are destroyed?"));
+    }
+
+    private static GameState owingOneUnit(GameState battle, Frame.BattleFrame frame) {
+        return Applier.applyAll(battle, List.of(new Event.BattleStepAdvanced(BattleStep.RESOLVE_RETREATS),
+                new Event.ExcessUnitLossPending(frame.order(), BattleSide.ATTACKER, 1)));
     }
 
     @Test
