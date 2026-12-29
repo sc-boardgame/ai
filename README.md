@@ -1,4 +1,4 @@
-# ai
+# StarCraft: The Board Game AI
 
 [![CI](https://github.com/sc-boardgame/ai/actions/workflows/ci.yml/badge.svg)](https://github.com/sc-boardgame/ai/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/sc-boardgame/ai/actions/workflows/codeql.yml/badge.svg)](https://github.com/sc-boardgame/ai/security/code-scanning)
@@ -6,109 +6,109 @@
 [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=sc-boardgame_ai&metric=security_rating)](https://sonarcloud.io/summary/overall?id=sc-boardgame_ai)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-AI players for the digital *StarCraft: The Board Game* — the seat-side counterpart to
-[`rulesEngine`](https://github.com/sc-boardgame/rulesEngine) (the rules), [`server`](https://github.com/sc-boardgame/server) (one game over HTTP/SSE),
-[`ui-console`](https://github.com/sc-boardgame/ui-console)/[`ui-browser`](https://github.com/sc-boardgame/ui-browser) (human clients) and
-[`manager`](https://github.com/sc-boardgame/manager) (lobby and provisioning).
+Computer players for a digital version of *StarCraft: The Board Game* and its *Brood War*
+expansion. An AI joins a game on the [`server`](https://github.com/sc-boardgame/server) like any
+other player: it sees only what a human in its seat would see, and it picks from the same legal
+moves.
 
-**Status: milestone A1 (the reflex bot) is built, with the first pieces of A2 and A3.** What exists:
+The project is split into [`rulesEngine`](https://github.com/sc-boardgame/rulesEngine) (the
+rules), [`server`](https://github.com/sc-boardgame/server) (runs one game),
+[`ui-browser`](https://github.com/sc-boardgame/ui-browser) and
+[`ui-console`](https://github.com/sc-boardgame/ui-console) (the clients) and
+[`ai`](https://github.com/sc-boardgame/ai) (computer players).
 
-- [`docs/architecture.md`](docs/architecture.md) — the design: what kind of decision problem the
-  game is, how board-game AIs are normally built, why a layered hybrid (rule-based reflex →
-  simulation search on the embedded engine → optional LLM strategist) is the right shape here, and
-  how to build and deploy it on the existing Kubernetes setup.
-- [`docs/system.md`](docs/system.md) — **what is built and how it works**: the seat model, the
-  router and reflex policies, profiles, the playbook, the evaluator, the arena, the wire codec and
-  the HTTP/SSE seat client. Read this to work on the code.
-- [`docs/implementation-plan.md`](docs/implementation-plan.md) — the roadmap (A1–A7) with the
-  status of every work package.
-- [`docs/fixing-bot-behaviour.md`](docs/fixing-bot-behaviour.md) — **how to work a behaviour bug
-  report** ("the AI did X, which makes no sense"): symptom → decision cluster → code, how
-  to reproduce a decision from a journal or a bug-report issue, what a fix may touch, and what has
-  to be proven before it ships.
-- `brain/`, `playbook/`, `tactician/`, `strategist/`, `sim/`, `brain-app/`, `strategist-app/`,
-  `wire-contract/` — the Gradle modules (below).
-- [`charts/sc-ai-bot`](charts/sc-ai-bot) and [`deploy/README.md`](deploy/README.md) — how a seat
-  becomes a running bot.
-- [`tools/autoplay`](tools/autoplay), [`tools/bench`](tools/bench) — the A0 spikes that produced
-  the measurements in the architecture's Appendix A.
+## How it works
 
-## The design in one paragraph
+- **A language model plans.** With an API key for Anthropic, OpenAI or Google, the model plans each
+  round, reconsiders before every order, and decides battles and other big choices.
+- **The rules engine checks.** The AI plays each plan through in its own copy of the
+  [`rulesEngine`](https://github.com/sc-boardgame/rulesEngine) and sends it back once if an order
+  would not work.
+- **Fast code does the rest.** Rules and simulations handle routine moves. Without an API key, or if
+  the model doesn't answer in time, they play the whole game.
 
-A bot is an ordinary seat: it reads the redacted `PlayerView`, asks the server what is legal, and
-submits one of the offered commands. Inside, decisions are routed by class. Mechanical decisions
-(~45 % of a round) go to rule-based *reflex* policies. Tactical clusters — moving units, arranging
-skirmishes, playing Combat cards, buying things — go to a *tactician* that samples the hidden
-information (hands, decks, face-down orders) and evaluates candidate macro-actions by running the
-real `rulesEngine` in-process. What the round is for is planned
-before its first order: an LLM *strategist* writes the round's four orders with their moves and
-purchases, the plan is played through in the engine and sent back once if an order would not do its
-job, and the fast layers carry it out exactly. The strategist thinks it over before every further
-order and decides battles and other big choices himself. With no model, or no
-answer in time, the seat plays the best plan written by rule. Those rules think in named *plays* from a
-playbook — multi-order procedures such as "Build below Mobilize to found a base" with their
-preconditions, stack constraints and execution scripts — which the reflex planner, the tactician and
-the strategist all share. A per-seat *policy profile*
-(doctrine such as Special-Victory rush or turtle, temperament, evaluator weights, decision
-temperature) shapes the rule-based layers; the AI seat plays the default one. Every layer is a
-complete player without the layers above it. Deployment is
-one pod per AI seat with two containers — a JVM `brain` and, with a provider key, a `strategist` —
-rendered by **this repository's own `sc-ai-bot` Helm chart**, one release per seat, created by the
-manager when an owner fills a seat and deleted when they free it or the game ends.
+[`docs/system.md`](docs/system.md) describes all of this in detail.
+
+## Getting started
+
+You need a Java 25 JDK and checkouts of `rulesEngine` and `server` next to this one:
+
+```sh
+git clone https://github.com/sc-boardgame/rulesEngine
+git clone https://github.com/sc-boardgame/server
+git clone https://github.com/sc-boardgame/ai
+cd ai
+./gradlew build         # compile and run all tests
+```
+
+The versions this repository is tested with are in [`.engine-ref`](.engine-ref) and
+[`.server-ref`](.server-ref). If Gradle doesn't find your JDK, add
+`org.gradle.java.installations.paths=/path/to/jdk-25` to `~/.gradle/gradle.properties`.
+
+### Watch AIs play each other
+
+The arena plays whole games in one process, without a server or an API key:
+
+```sh
+./gradlew :sim:installDist
+sim/build/install/sim/bin/sim 10 ai random --games      # 10 games, AI against random moves
+```
+
+### Play against the AI
+
+Start a [`server`](https://github.com/sc-boardgame/server) and give the AI one of the player tokens
+it prints:
+
+```sh
+./gradlew :brain-app:installDist
+SC_BASE=http://localhost:7070 SC_SEAT=player2 SC_TOKEN=<token> \
+  brain-app/build/install/brain-app/bin/brain-app
+```
+
+To let a language model plan, first start the strategist in a second terminal:
+
+```sh
+./gradlew :strategist-app:installDist
+SC_STRATEGIST_MODE=anthropic ANTHROPIC_API_KEY=<key> \
+  strategist-app/build/install/strategist-app/bin/strategist-app
+```
+
+Then start the AI with `SC_STRATEGIST_URL=http://localhost:8090` added. For the other providers use
+`openai` with `OPENAI_API_KEY`, or `gemini` with `GEMINI_API_KEY`. Your provider bills you for the
+model calls; `SC_TOKEN_CAP` limits the tokens per game (default 400,000).
 
 ## Layout
 
-```
-api/            the brain <-> strategist contract: SituationReport, Plan, the plan JSON schema, validation
-brain/          seat model, router, reflex policies, profiles, threat map, evaluator, journal, wire codec
-playbook/       named plays as data, play grounding, the play-driven order planner, the executor of round plans
-tactician/      the determinizer, rollouts on the embedded engine, the tactical bot, round plans written by rule and their trial
-strategist/     the Strategist port and adapters (Claude, OpenAI, Gemini, recorded, null), context builder, knowledge base,
-                plan cache, scheduler, the AI seat
-strategist-app/ the strategist container: the brain <-> strategist HTTP API, metrics, main, Dockerfile
-sim/            the arena: bot vs bot in process, random baseline, ladder, CLI, whole games as text
-brain-app/      the brain container: HTTP/SSE seat client, env config, /healthz, /metrics, main, Dockerfile
-wire-contract/  tests only: codec agreement with the server, end-to-end game against the real server
-charts/         sc-ai-bot: one Helm release per AI seat, published to the registry on every tag
-deploy/         how a bot reaches the cluster: images, releases, prerequisites, quota, operations
-tools/          the A0 spikes
-docs/           architecture, system description, implementation plan, milestone records
-```
+| Directory | Contents |
+|---|---|
+| `brain/` | Reads the game, routes decisions, plays the routine moves |
+| `playbook/` | Named plays that span several orders |
+| `tactician/` | Simulates possible moves with the rules engine |
+| `strategist/` | Prompts, model providers and round plans |
+| `api/` | The data exchanged between brain and strategist |
+| `brain-app/`, `strategist-app/` | The two programs that run an AI player |
+| `sim/` | The arena |
+| `wire-contract/` | Tests against the real server |
+| `charts/`, `deploy/` | Helm chart and deployment notes |
+| `tools/` | Early experiments and benchmarks |
 
-A **tag of this repository is an AI release**: the two images and the `sc-ai-bot` chart are
-published together, and the chart version is what the manager's AI-version selector offers. See
-[`deploy/README.md`](deploy/README.md).
+## Documentation
 
-Not yet done (see the plan): journals that survive a bot's
-pod (the post-mortem in `sim` rates a real game from the server's journal and the bot's, which are
-still collected by hand), and running any of the deployment on the cluster — the images, the chart, the manager's AI seats, `/metrics`
-and the wire-manifest gate are built and tested but unproven against a real cluster.
+- [`docs/system.md`](docs/system.md): what is built and how it works. Start here to change the code.
+- [`docs/architecture.md`](docs/architecture.md): the design and its reasons.
+- [`docs/fixing-bot-behaviour.md`](docs/fixing-bot-behaviour.md): how to track down a move that makes
+  no sense.
+- [`docs/implementation-plan.md`](docs/implementation-plan.md): the roadmap.
+- [`charts/sc-ai-bot`](charts/sc-ai-bot/README.md) and [`deploy/`](deploy/README.md): running AI
+  players on Kubernetes.
 
-## Build and run
+## Contributing
 
-Requires a **Java 25 JDK** and the `rulesEngine` sibling checkout (and, for the `wire-contract`
-tests, the `server` sibling checkout), exactly like `server`:
-
-```sh
-./gradlew build                      # compile + every module's tests
-./gradlew :sim:installDist && sim/build/install/sim/bin/sim 50 reflex random --games
-./gradlew :brain-app:installDist
-SC_BASE=http://localhost:7070 SC_SEAT=player2 SC_TOKEN=<seat token> brain-app/build/install/brain-app/bin/brain-app
-```
-
-`gradle.properties` forbids Gradle from downloading a JDK; point it at one with
-`org.gradle.java.installations.paths=/path/to/jdk-25` in `~/.gradle/gradle.properties` if the JDK
-is not on the default search path.
-
-## Releasing
-
-Merging release-please's release PR tags the release, and the `packages` workflow publishes it.
-Renovate keeps `.engine-ref` and `.server-ref` current through `fix(deps)` PRs. Use conventional commit subjects
-(`feat:`, `fix:`, …), or a change never triggers a release. Which release PRs to merge across the
-repos, and in which order, is in [the cross-repo release
-guide](https://github.com/sc-boardgame/manager/blob/master/docs/releasing.md).
+Bug reports and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Report
+security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE). Unofficial fan project, not affiliated with Blizzard
-Entertainment or Fantasy Flight Games; see [NOTICE](NOTICE).
+[AGPL-3.0-or-later](LICENSE). This is an unofficial fan project, not affiliated with Blizzard
+Entertainment or Fantasy Flight Games. Game artwork, card text and rules belong to their owners
+and are not covered by the license; see [NOTICE](NOTICE).

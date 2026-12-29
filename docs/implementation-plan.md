@@ -79,8 +79,7 @@ Rules that hold across modules:
 4. **Drift is a build failure.** An exhaustive `switch` over `Command` kinds in the reflex policy and
    over `Frame` kinds in the router means a new engine kind fails compilation here.
 5. **Docs describe the system.** `docs/` documents what exists and how it works; history lives in git
-   and in `docs/plans/a<n>-*.md`. `README.md`'s status paragraph and this plan's status section are
-   updated in the same commit as the code.
+   and in `docs/plans/a<n>-*.md`. This plan's status section is updated in the same commit as the code.
 
 ---
 

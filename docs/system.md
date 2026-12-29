@@ -567,6 +567,10 @@ Then it thinks again at every decision that matters, each within `SC_PLAN_WAIT`:
   its human opponents (`POST /api/clocks/forfeit`), says so in the chat in fixed words and plays on
   until more than half of them agree. With a teammate still in the game it never asks.
 
+**In a game with a turn timer** no wait goes past what the seat's clock and its extensions leave, less a
+third of the turn (at most 15 s) for making the moves (`TurnClock`, from the `clocks` the server sends). With
+less than 6 s left nothing is asked, and once only that last part is left the moves are no longer paced.
+
 After two calls without an answer only the next round's plan is asked for. Without a strategist
 nothing is asked at all.
 
