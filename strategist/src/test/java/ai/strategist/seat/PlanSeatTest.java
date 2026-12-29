@@ -18,7 +18,15 @@ import ai.brain.board.LostCause;
 import ai.brain.fixtures.Games;
 import ai.brain.seat.Decision;
 import ai.brain.seat.SeatMemory;
+import ai.strategist.PlanRequest;
+import ai.strategist.client.InProcessStrategistClient;
 import ai.strategist.client.StrategistClient;
+import ai.strategist.context.ContextBuilder;
+import ai.strategist.llm.LlmResult;
+import ai.strategist.llm.LlmStrategist;
+import ai.strategist.llm.LlmTransport;
+import ai.strategist.llm.ModelPolicy;
+import ai.strategist.plan.Scheduler;
 import engine.catalog.UnitDefId;
 import engine.command.Command;
 import engine.state.BattleOutcome;
@@ -186,6 +194,70 @@ class PlanSeatTest {
         assertEquals("impossible", repair.lastPlan().orElseThrow().plan().goal());
     }
 
+    /** Three good orders and a Defend that does not say which area it guards. */
+    private static RoundPlan mistaken(RoundPlan p) {
+        List<RoundPlan.Order> orders = new ArrayList<>(p.orders().subList(0, 3));
+        orders.add(new RoundPlan.Order(RoundPlan.OrderKind.DEFEND, orders.get(0).planet(), "", List.of(), List.of()));
+        return new RoundPlan("mistaken", orders, "");
+    }
+
+    /** In a running game the whole plan was thrown away for one such order, and the seat went on without Claude. */
+    @Test
+    void aPlanWithAMistakeInOneOrderGoesBackToBeCorrected() {
+        Answers good = new Answers(r -> Optional.of(other(r)));
+        first(seat(good));
+        RoundPlan corrected = other(good.asked.get(0));
+        List<String> prompts = new ArrayList<>();
+        LlmTransport claude = r -> {
+            prompts.add(r.userText());
+            return new LlmResult(LlmResult.DONE, Json.write(prompts.size() == 1 ? mistaken(corrected) : corrected), Usage.NONE, "");
+        };
+        LlmStrategist strategist = new LlmStrategist("Claude", claude, ModelPolicy.of("model", "small"), Runnable::run);
+        List<PlanSeat.Thought> thoughts = new ArrayList<>();
+        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, new InProcessStrategistClient(new Scheduler(strategist,
+                r -> new PlanRequest(r, new ContextBuilder(Games.CATALOG).prompt(r)))), "g", Duration.ofSeconds(60), thoughts::add);
+        first(seat);
+        assertEquals(2, prompts.size());
+        assertTrue(prompts.get(1).contains("Keep the rest and fix exactly this:\n- order 4 (DEFEND "), prompts.get(1));
+        assertEquals("strategist, repaired", seat.history().get(0).source());
+        assertEquals("the strategist's", seat.history().get(0).plan().goal());
+        assertTrue(thoughts.get(0).answered());
+        assertFalse(thoughts.get(0).absent());
+    }
+
+    @Test
+    void aPlanWhoseMistakeStaysIsNotPlayed() {
+        Answers client = new Answers(r -> Optional.of(mistaken(other(r))));
+        List<PlanSeat.Thought> thoughts = new ArrayList<>();
+        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, client, "g", Duration.ofSeconds(60), thoughts::add);
+        first(seat);
+        assertEquals(List.of(CallKind.DEEP, CallKind.REPAIR), client.asked.stream().map(SituationReport::callKind).toList());
+        assertEquals("draft", seat.history().get(0).source());
+        assertTrue(seat.history().get(0).why().startsWith("its plan does not work: order 4 (DEFEND "), seat.history().get(0).why());
+        assertFalse(thoughts.get(0).answered());
+        assertFalse(thoughts.get(0).absent(), "he is there, only this plan was no good");
+    }
+
+    @Test
+    void aMistakeInAChangeOfMindGoesBackTooAndIsNeverPlayed() {
+        for (boolean corrects : new boolean[] {true, false}) {
+            RoundPlan[] open = new RoundPlan[1];
+            Answers client = new Answers(r -> {
+                if (r.callKind() == CallKind.DEEP) {
+                    return Optional.of(other(r));
+                }
+                if (r.callKind() == CallKind.REVISE) {
+                    open[0] = r.lastPlan().orElseThrow().plan();
+                }
+                return Optional.of(r.callKind() == CallKind.REPAIR && corrects ? new RoundPlan("corrected", open[0].orders(), "") : mistaken(open[0]));
+            });
+            PlanSeat seat = seat(client);
+            next(seat, after(OPENING, first(seat)));
+            assertEquals(List.of(CallKind.DEEP, CallKind.REVISE, CallKind.REPAIR), client.asked.stream().map(SituationReport::callKind).toList());
+            assertEquals(corrects ? "corrected" : "the strategist's", seat.history().get(1).plan().goal());
+        }
+    }
+
     @Test
     void aPlanThatStaysBrokenIsNotPlayed() {
         Answers client = new Answers(r -> Optional.of(impossible()));
@@ -249,8 +321,10 @@ class PlanSeatTest {
 
     @Test
     void noAnswerFallsBackToTheDraft() {
-        PlanSeat seat = seat(new Answers(r -> Optional.empty()));
+        List<PlanSeat.Thought> thoughts = new ArrayList<>();
+        PlanSeat seat = new PlanSeat(ME, Games.CATALOG, 11, new Answers(r -> Optional.empty()), "g", Duration.ofSeconds(60), thoughts::add);
         first(seat);
+        assertTrue(thoughts.get(0).absent(), "he has never answered");
         assertEquals("draft", seat.history().get(0).source());
         assertEquals("no credit", seat.history().get(0).why());
     }
@@ -362,5 +436,6 @@ class PlanSeatTest {
         next(seat, pos);
         assertEquals(3, client.asked.size(), "after two silences only the next round's plan is asked for");
         assertEquals(List.of(true, false, false), thoughts.stream().map(PlanSeat.Thought::answered).toList());
+        assertEquals(List.of(false, false, true), thoughts.stream().map(PlanSeat.Thought::absent).toList(), "one miss is no absence");
     }
 }

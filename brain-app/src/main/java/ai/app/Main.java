@@ -165,21 +165,27 @@ public final class Main {
 
     /**
      * How the strategist did in the round so far: whether its last answer came, else why not; the
-     * longest it took; how often it answered.
+     * longest it took; how often it answered; whether the seat has to do without it for now.
      */
-    record Thinking(int round, boolean answered, String why, Duration longest, int thoughts) {
+    record Thinking(int round, boolean answered, String why, Duration longest, int thoughts, boolean absent) {
 
         static Thinking after(Thinking before, PlanSeat.Thought t) {
             boolean same = before != null && before.round() == t.round();
             Duration longest = same && before.longest().compareTo(t.waited()) > 0 ? before.longest() : t.waited();
-            return new Thinking(t.round(), t.answered(), t.answered() ? "" : t.why(), longest, (same ? before.thoughts() : 0) + (t.answered() ? 1 : 0));
+            return new Thinking(t.round(), t.answered(), t.answered() ? "" : openly(t.why()), longest, (same ? before.thoughts() : 0) + (t.answered() ? 1 : 0),
+                    t.absent());
+        }
+
+        /** The host reads this and plays too: what is wrong with a plan would tell him what is in it. The log has it all. */
+        private static String openly(String why) {
+            return why.replaceFirst("(?s)^(its (?:new )?plan does not work|malformed plan): .*", "$1");
         }
     }
 
     /** For whoever wants to show it: null before the first decision. {@code claude} says that the strategist answered, whoever it is. */
     static String planner(Thinking t) {
         return t == null ? "null" : "{\"round\":" + t.round() + ",\"claude\":" + t.answered() + ",\"why\":" + Json.write(t.why())
-                + ",\"seconds\":" + t.longest().toSeconds() + ",\"thoughts\":" + t.thoughts() + "}";
+                + ",\"seconds\":" + t.longest().toSeconds() + ",\"thoughts\":" + t.thoughts() + ",\"absent\":" + t.absent() + "}";
     }
 
     /** {@code GET /healthz}: 200 while the event stream is connected and fresh and once the game is over, 503 otherwise. */

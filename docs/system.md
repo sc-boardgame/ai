@@ -376,7 +376,7 @@ and answered with the first offered command (four in a row abort); `503` retries
 `Main` reads `SC_BASE`, `SC_SEAT`, `SC_TOKEN` or `SCBG_SEAT_TOKENS`, `SC_STRATEGIST_URL` (none: plans
 written by rule only), `SC_PLAN_WAIT`, `SC_GAME_ID` (§15), `SC_SEED`, `SC_PACING` (`off` | `brisk` |
 `normal`), `SC_JOURNAL` (JSON-lines file) and `SC_HEALTH_PORT` (`/healthz` reports stream
-connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, or why it did not; 200 while connected and fresh, and once the game is over; `/metrics` on the same
+connection, last event age, rejections and how the strategist did in the latest round — how often it answered, the longest wait, why it did not (without what was wrong with a plan, because the host reads it), and `absent` once the seat has to do without it; 200 while connected and fresh, and once the game is over; `/metrics` on the same
 port — §15). With a health port the brain stays up after the game, so that it can be asked for its
 notes (`/notes`, §15). Exit code 2 if any command was rejected.
 
@@ -448,7 +448,7 @@ at low effort, 30 s; all on one model so that they read one prompt cache. `SC_MO
 `SC_EFFORT_DEEP` all but the repair, `SC_MODEL_<KIND>` and `SC_EFFORT_<KIND>` one, and an unknown
 effort fails at start), and
 a cache breakpoint on the static prefix. Any stop
-reason but `end_turn`, an API or connection error, a malformed plan or one the validator rejects
+reason but `end_turn`, an API or connection error, a malformed plan or a pick that is no option
 all become `NoPlan` with the reason; tokens are metered either way. `Provider` lists the services:
 `anthropic` (`claude-opus-5-6`, chat `claude-haiku-5-5`, `AnthropicTransport` on `com.anthropic:anthropic-java`), `openai`
 (`gpt-6.2-sol`, chat `gpt-6-luna`) and `gemini` (`gemini-4-carbon`, chat `gemini-3.5-flash-lite`), both on `OpenAiTransport`, which speaks the Chat
@@ -535,6 +535,8 @@ time others take to place:
 3. `PlanTrial.rehearse` plays the answer to the round's end in the engine against opponents who do
    nothing, so whatever goes wrong is the plan's own fault: an order that cannot do what it is for,
    a base or transport that cannot be bought, a base left unguarded within the enemy's reach.
+   `PlanValidator` looks first for planets and areas there are not and Defends without an area;
+   such a plan is never played.
 4. A faulty plan goes back once, as a `repair` call whose `delta` lists exactly those faults. If it
    still does not work, or no answer came within `SC_PLAN_WAIT` seconds (60, everything above
    included), the best draft is played, and the log and `/healthz` say why.

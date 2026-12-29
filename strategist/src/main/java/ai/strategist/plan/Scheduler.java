@@ -25,7 +25,8 @@ import java.util.function.Function;
  * report pre-empts the seat's background work; a call whose assumptions a newer situation has
  * invalidated is cancelled; at most one background deep plan and one repair per round plus a
  * bounded number of urgent re-plans, so the cost ceiling of §5.10 holds. Plans that arrive are
- * validated and published into the seat's {@link PlanCache}; {@link #await} is the long-poll
+ * published into the seat's {@link PlanCache}, choices only if they name options there are; whether
+ * a plan is any good the seat finds out, which can send it back; {@link #await} is the long-poll
  * primitive of §7.5. Thread-safe; the strategist's futures complete on their own threads.
  */
 public final class Scheduler implements AutoCloseable {
@@ -183,7 +184,7 @@ public final class Scheduler implements AutoCloseable {
                 noPlanReasons.merge("error", 1L, Long::sum);
                 answered.put(key, "error: " + error.getClass().getSimpleName());
             } else if (response instanceof PlanResponse.Planned p) {
-                List<String> problems = PlanValidator.validate(p.plan(), call.report);
+                List<String> problems = call.report.callKind() == CallKind.CHOICE ? PlanValidator.validate(p.plan(), call.report) : List.of();
                 if (problems.isEmpty()) {
                     planned++;
                     cache(call.report.seat()).store(p.plan());
