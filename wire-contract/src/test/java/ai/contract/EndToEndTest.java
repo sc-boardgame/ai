@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import scboardgame.server.ServerMain;
@@ -186,6 +187,40 @@ class EndToEndTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** The server isn't told that an AI holds the first seat: the AI lets the person go first by itself. */
+    @Test
+    void anAiChoosesItsFactionLast() throws Exception {
+        Map<String, String> env = Map.of(
+                GameConfig.PLAYERS, "player1,player2",
+                GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[\"AI_FACTIONS_LAST\"]}",
+                GameConfig.SEED, "4242",
+                GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB");
+        ServerMain.Running running = start(4242, env);
+        boolean firstIsOne = !running.host().legalCommands(new PlayerId("player1")).isEmpty();
+        String ai = firstIsOne ? "player1" : "player2";
+        PlayerId person = new PlayerId(firstIsOne ? "player2" : "player1");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        URI base = URI.create("http://127.0.0.1:" + running.port() + "/");
+        try (SeatClient client = client(base, firstIsOne ? "tokA" : "tokB", ai, new InMemoryJournal(), 11)) {
+            client.bootstrap();
+            pool.submit(client::run);
+            await(() -> !running.host().legalCommands(person).isEmpty());
+            assertTrue(running.host().currentState().players().isEmpty(), "nobody has a faction yet");
+
+            running.host().submit(person, running.host().legalCommands(person).getFirst());
+            await(() -> running.host().currentState().players().size() == 2);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static void await(BooleanSupplier condition) throws InterruptedException {
+        for (int i = 0; i < 200 && !condition.getAsBoolean(); i++) {
+            Thread.sleep(50);
+        }
+        assertTrue(condition.getAsBoolean());
     }
 
     private static final String TURN_TIMER = "{\"seconds\":180,\"extensions\":{\"start\":3,\"max\":5,\"everyTurns\":3}}";

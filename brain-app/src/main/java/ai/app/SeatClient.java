@@ -16,6 +16,8 @@ import engine.catalog.CatalogFixtures;
 import engine.command.Command;
 import engine.command.Rejection;
 import engine.query.ScenarioQuery;
+import engine.query.SetupQuery;
+import engine.query.VariantQuery;
 import engine.query.WinQuery;
 import engine.state.Frame;
 import engine.state.PlayerId;
@@ -182,6 +184,9 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             }
             WireCodec.ViewSnapshot snapshot = WireCodec.decodeViewEnvelope(getJson("api/view", true));
             catchUp(snapshot.seq());
+            if (letsTheOthersChooseFirst(snapshot.view(), legal)) {
+                continue;
+            }
             SeatInput input = new SeatInput(snapshot.view(), legal, snapshot.seq());
             long t0 = System.nanoTime();
             // SCEN-BW-550: Jim Raynor's seat is asked as the Overmind when it decides for him.
@@ -193,6 +198,21 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             submit(decision, legal, snapshot.seq());
         }
         return new Outcome("CLOSED", commands, rejections, appliedSeq);
+    }
+
+    /**
+     * {@code VAR-BG-160}: AIs choose their factions last. Usually the server has already seen to it,
+     * but in a new game this seat can have its turn before the server hears that an AI plays it.
+     */
+    private boolean letsTheOthersChooseFirst(PlayerView view, List<Command> legal) throws IOException, InterruptedException {
+        if (!VariantQuery.letsAisChooseFactionsLast(view.state()) || SetupQuery.choosesFactionLast(view.state(), seat)
+                || legal.stream().noneMatch(Command.ChooseFaction.class::isInstance)) {
+            return false;
+        }
+        Command last = new Command.MoveFactionChoice(seat, true);
+        // Refused only if the server was quicker, which the next look at the game shows.
+        post(last, m -> m.afterCommand(last));
+        return true;
     }
 
     /** By the rules, or because the game's time is up. */
