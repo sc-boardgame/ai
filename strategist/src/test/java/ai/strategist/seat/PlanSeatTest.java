@@ -351,6 +351,34 @@ class PlanSeatTest {
         assertEquals(seat.history().get(0).drafts().get(0).plan(), seat.history().get(0).plan());
     }
 
+    @Test
+    void theTurnTimerShortensTheWait() {
+        List<Duration> waits = new ArrayList<>();
+        PlanSeat seat = seat((r, patience) -> {
+            waits.add(patience);
+            return StrategistClient.Answer.none("no credit");
+        });
+        seat.watchTheClock(() -> Optional.of(Duration.ofSeconds(7)));
+        first(seat);
+        assertEquals(List.of(Duration.ofSeconds(7)), waits);
+    }
+
+    /** What nobody was asked about must not pass for "do nothing", the answer without picks. */
+    @Test
+    void withTooLittleOfTheTurnLeftTheBattleIsArrangedByRule() {
+        Games.Position battle = Games.playUntil(11, true, s -> Games.topIs(s, Frame.BattleFrame.class) && s.flow().turnOrder().stream()
+                .anyMatch(p -> Games.ENGINE.legalCommands(s, p).stream().anyMatch(c -> c instanceof Command.PairSkirmish)));
+        PlayerId attacker = battle.whoMayAct();
+        Answers client = new Answers(r -> Optional.empty());
+        PlanSeat hurried = new PlanSeat(attacker, Games.CATALOG, 11, client, "g", Duration.ofSeconds(60));
+        hurried.watchTheClock(() -> Optional.of(Duration.ofSeconds(5)));
+        PlanSeat byRule = new PlanSeat(attacker, Games.CATALOG, 11, StrategistClient.NONE, "g", Duration.ofSeconds(60));
+        Command command = hurried.decide(battle.inputFor(attacker), battle.memories().get(attacker)).command();
+        assertEquals(byRule.decide(battle.inputFor(attacker), battle.memories().get(attacker)).command(), command);
+        assertFalse(command instanceof Command.ConfirmArrangement, "units are still unpaired");
+        assertEquals(List.of(), client.asked);
+    }
+
     /** A failed attack leaves the board as it was; the next request said that every order had done its work, and the same attack was ordered again. */
     @Test
     void theNextRequestTellsHowTheBattlesWent() {

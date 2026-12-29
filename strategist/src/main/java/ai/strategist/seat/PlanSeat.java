@@ -44,6 +44,7 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -90,6 +91,8 @@ public final class PlanSeat implements Bot {
     private static final int SHOWN_HINTS = 5;
     /** With less than this left a repair would not come back in time, so it is not asked for. */
     private static final Duration REPAIR_TIME = Duration.ofSeconds(6);
+    /** With less than this left of the turn no question is asked. */
+    private static final Duration ANSWER_TIME = Duration.ofSeconds(6);
     /** A battle asks several questions, so each gets less time than a plan. */
     private static final Duration CHOICE_TIME = Duration.ofSeconds(40);
     /** After this many calls without an answer only the next round's plan is asked for, so that nobody waits for nothing. */
@@ -126,6 +129,8 @@ public final class PlanSeat implements Bot {
     private long revisedAt = -1;
     private int silent;
     private boolean everAnswered;
+    /** Whether the last question was answered; one there was no time for was not. */
+    private boolean answered;
     private String asked = "";
     /** What the others advised in the chat, and in which round. */
     private volatile Advice advice = new Advice(0, List.of());
@@ -137,6 +142,8 @@ public final class PlanSeat implements Bot {
     private final List<List<Command>> picks = new ArrayList<>();
     /** Asks the others whether this seat may give up; null if it never does. */
     private Runnable giveUp;
+    /** How long the game's turn timer lets this seat think; empty without one. */
+    private Supplier<Optional<Duration>> turnTime = Optional::empty;
     private int askedToGiveUp = -GIVE_UP_EVERY;
 
     /** @param patience how long one decision may take in all: answer, rehearsal and repair */
@@ -178,6 +185,11 @@ public final class PlanSeat implements Bot {
     /** Lets the strategist give up a lost game: {@code offer} then asks the opponents, and the seat plays on until they agree. */
     public void mayGiveUp(Runnable offer) {
         giveUp = offer;
+    }
+
+    /** Keeps every wait for the strategist within {@code turnTime}, asked for each time; the seat plays by rule when too little is left. */
+    public void watchTheClock(Supplier<Optional<Duration>> turnTime) {
+        this.turnTime = turnTime;
     }
 
     /** Takes in advice from the in-game chat; it is shown to the strategist in this round and the next. */
@@ -234,7 +246,7 @@ public final class PlanSeat implements Bot {
             if (card.isPresent()) {
                 return card.get();
             }
-            if (silent == 0 && asked.equals(step(s))) {
+            if (answered && asked.equals(step(s))) {
                 s = without(s); // he keeps the cards, so the rules below do not use them either
             }
         }
@@ -486,14 +498,23 @@ public final class PlanSeat implements Bot {
     private StrategistClient.Answer ask(SeatInput input, SeatMemory memory, CallKind kind, List<SituationReport.Candidate> shown,
                                String delta, SituationReport.Question question, long start, Duration within) {
         Duration left = within.minusNanos(System.nanoTime() - start);
+        if (client != StrategistClient.NONE) {
+            Optional<Duration> turn = turnTime.get();
+            if (turn.isPresent() && turn.get().compareTo(ANSWER_TIME) < 0) {
+                answered &= kind == CallKind.REPAIR;
+                return StrategistClient.Answer.none("too little of the turn left to ask");
+            }
+            left = turn.isPresent() && turn.get().compareTo(left) < 0 ? turn.get() : left;
+        }
         if (left.isNegative() || left.isZero()) {
             return StrategistClient.Answer.none("no time left to ask");
         }
         String talk = tableTalk(memory.round());
         StrategistClient.Answer answer = client.ask(report(input, memory, kind, shown, delta + talk + notes.text(), question, left.toMillis()), left);
         if (kind != CallKind.REPAIR) {
-            silent = answer.plan().isPresent() ? 0 : silent + 1;
-            everAnswered |= answer.plan().isPresent();
+            answered = answer.plan().isPresent();
+            silent = answered ? 0 : silent + 1;
+            everAnswered |= answered;
         }
         return answer.plan().map(p -> StrategistClient.Answer.of(noted(p, "written in round " + memory.round() + (talk.isEmpty() ? "" : ", after advice in the chat")))).orElse(answer);
     }
@@ -575,7 +596,7 @@ public final class PlanSeat implements Bot {
                 return Optional.of(s.decide(c.get(), "strategist"));
             }
         }
-        if (silent > 0) {
+        if (!answered) {
             return Optional.empty();
         }
         return s.input().legal().stream().filter(c -> c instanceof Command.ConfirmArrangement || c instanceof Command.ConfirmSupport

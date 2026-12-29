@@ -75,6 +75,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     private final AtomicLong lastEventSeq = new AtomicLong(-1);
     private final AtomicLong lastEventAtNanos = new AtomicLong(System.nanoTime());
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final TurnClock clock;
     private volatile Audience audience = Audience.NONE;
     private volatile boolean streamConnected;
     private Thread streamThread;
@@ -99,6 +100,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         this.pollInterval = pollInterval;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         this.memory = SeatMemory.fresh(seat);
+        this.clock = new TurnClock(seat.leader(), System::nanoTime);
     }
 
     /** Before {@link #bootstrap}, so that nothing is missed. */
@@ -108,6 +110,16 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
 
     public PlayerId seat() {
         return seat;
+    }
+
+    /** How long the seat may think now if it is to make its moves before its clock runs out; empty without a turn timer. */
+    Optional<Duration> timeToThink() {
+        try {
+            Thread.sleep(clock.unsettled());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return clock.toThink();
     }
 
     public boolean streamConnected() {
@@ -265,6 +277,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             HttpResponse<String> response = send(request);
             switch (response.statusCode()) {
                 case 200 -> {
+                    clock.moved();
                     JsonNode envelope = WireCodec.mapper().readTree(response.body());
                     memory = remember.apply(memory);
                     long last = appliedSeq;
@@ -298,7 +311,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     }
 
     private void pace(Decision decision, long alreadySpentNanos) throws InterruptedException {
-        long minimum = pacing.forCluster(decision.cluster());
+        long minimum = clock.hurries() ? 0 : pacing.forCluster(decision.cluster());
         long remaining = minimum - alreadySpentNanos / 1_000_000;
         if (remaining > 0) {
             Thread.sleep(remaining);
@@ -498,6 +511,8 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                 events.add(envelope);
             } else if (node.has("message")) {
                 audience.onChat(message(node.get("message")));
+            } else if (node.has("clocks")) {
+                clock.update(node.get("clocks"));
             }
             // A "bootstrap-required" control frame is handled by the next /api/view read, which the
             // run loop performs before every decision anyway.
