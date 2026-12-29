@@ -30,7 +30,6 @@ class NotebookTextTest {
         String text = NotebookText.of(NOTEBOOK, "KERRIGAN", List.of("RAYNOR"), true);
         assertTrue(text.contains("## Battles [battles]\n- 1: Attack last. (3 games)\n"), text);
         assertTrue(text.contains("- 4: Hold the queen back.") && text.contains("## Against Raynor [against-raynor]\n- 5: He builds late."), text);
-        assertTrue(text.contains("Do not play by these yet.\n- [battles] 2: Never seen twice. (1 game)\n"), text);
         for (String other : List.of("Base game only", "Not in this game", "FULL\n")) {
             assertFalse(text.contains(other), other);
         }
@@ -40,11 +39,21 @@ class NotebookTextTest {
         assertTrue(prefix.contains("Attack last."));
     }
 
+    /** A note is only proven by a second game that plays by it, so an AI told to leave it alone never could. */
+    @Test
+    void aNoteFromOneGameIsATipToTryAndToJudge() {
+        String text = NotebookText.of(NOTEBOOK, "KERRIGAN", List.of("RAYNOR"), true);
+        int tips = text.indexOf("## Seen in one game only\n");
+        assertTrue(tips > 0 && text.indexOf("- [battles] 2: Never seen twice. (1 game)\n") > tips, text);
+        assertTrue(text.contains("try it") && text.contains("above all for the notes seen in one game only"), text);
+        assertFalse(text.contains("Do not play by these"), text);
+    }
+
     @Test
     void itIsToldHowToWriteEvenInAnEmptyNotebook() {
         String text = NotebookText.of(Notebook.EMPTY, "KERRIGAN", List.of("RAYNOR"), true);
         assertTrue(text.contains("## Writing in it") && text.contains("at most 3 in the whole game, 250 characters each"), text);
-        assertFalse(text.contains("notes in use") || text.contains("Waiting for a second"), text);
+        assertFalse(text.contains("notes in use") || text.contains("Seen in one game only"), text);
     }
 
     @Test

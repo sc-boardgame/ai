@@ -586,7 +586,8 @@ decision put to the strategist is reported as a `Thought`.
 **The notebook.** AI players share lessons across games (`ai.api.Notebook`: notes in sections, general,
 per own faction, per opponent). The manager keeps it. A seat gets a copy when it is filled
 (`strategist.notebook` in the chart), and the notes of the sections that concern it end its static
-prefix, with how to write in it. Every plan can carry `lessons`: `NoteChange`s (add, confirm,
+prefix, with how to write in it. A note seen in one game only (`waiting`) is shown as a tip to try and
+to judge: it is proven once a second game confirms it. Every plan can carry `lessons`: `NoteChange`s (add, confirm,
 contradict, merge, remove), written as soon as the game shows something. The seat keeps them in its
 `Notes` (`SC_NOTES`), is reminded of them with every call and can take its own back. `GET /notes`
 on the health port returns everything written so far, for the manager only: it can give away what the
