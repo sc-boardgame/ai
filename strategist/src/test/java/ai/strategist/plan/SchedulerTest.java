@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.api.Assumptions;
 import ai.api.CallKind;
+import ai.api.Choice;
 import ai.api.Plan;
 import ai.api.Priority;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
+import ai.api.Usage;
 import ai.strategist.PlanRequest;
 import ai.strategist.PlanResponse;
 import ai.strategist.fixtures.Reports;
@@ -150,14 +152,23 @@ class SchedulerTest {
         assertTrue(scheduler.await("player1", 10, CallKind.DEEP, Duration.ofSeconds(1)).isEmpty());
         assertEquals(Optional.of("refusal"), scheduler.outcomeOf(r.key()));
         assertEquals(Map1.of("refusal", 1L), scheduler.stats().noPlanReasons());
-        // A plan naming an unknown planet is refused at the scheduler even if an adapter let it through.
-        SituationReport draft = report(11, CallKind.REPAIR, Priority.BACKGROUND);
-        scheduler.submit(draft);
-        var body = new RoundPlan("", List.of(new RoundPlan.Order(RoundPlan.OrderKind.BUILD, "korhal", "", List.of(), List.of())), "");
-        strategist.last().future().complete(new PlanResponse.Planned(Reports.plan(draft, body)));
-        assertTrue(scheduler.await("player1", 11, CallKind.REPAIR, Duration.ofSeconds(1)).isEmpty());
-        assertTrue(scheduler.outcomeOf(draft.key()).orElseThrow().startsWith("invalid: order 1 (BUILD korhal): unknown planet"));
+        // A pick that is no option is refused at the scheduler even if an adapter let it through.
+        SituationReport question = report(11, CallKind.CHOICE, Priority.URGENT);
+        scheduler.submit(question);
+        strategist.last().future().complete(new PlanResponse.Planned(new Plan("player1", 11, CallKind.CHOICE, question.assumptions(),
+                RoundPlan.empty(), new Choice("", List.of(99)), Usage.NONE, "")));
+        assertTrue(scheduler.await("player1", 11, CallKind.CHOICE, Duration.ofSeconds(1)).isEmpty());
+        assertTrue(scheduler.outcomeOf(question.key()).orElseThrow().startsWith("invalid: picks: "));
         assertEquals(2, scheduler.stats().noPlan());
+    }
+
+    @Test
+    void aPlanWithAMistakeIsHandedOverToBeCorrected() throws Exception {
+        SituationReport r = report(10, CallKind.DEEP, Priority.URGENT);
+        scheduler.submit(r);
+        var body = new RoundPlan("", List.of(new RoundPlan.Order(RoundPlan.OrderKind.BUILD, "korhal", "", List.of(), List.of())), "");
+        strategist.last().future().complete(new PlanResponse.Planned(Reports.plan(r, body)));
+        assertEquals(body, scheduler.await("player1", 10, CallKind.DEEP, Duration.ofSeconds(1)).orElseThrow().plan());
     }
 
     @Test

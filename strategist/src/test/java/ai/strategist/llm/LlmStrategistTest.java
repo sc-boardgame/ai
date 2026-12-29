@@ -195,14 +195,16 @@ class LlmStrategistTest {
     }
 
     @Test
-    void malformedAndInvalidPlansAreNoPlanWithAReason() {
+    void aMalformedPlanIsNoPlanWithAReason() {
         FakeTransport t = new FakeTransport().ok("{\"orders\": \"nope\"}");
         LlmStrategist s = new LlmStrategist("Claude", t, POLICY, Runnable::run);
         assertTrue(assertInstanceOf(PlanResponse.NoPlan.class, s.call(request(CallKind.DEEP))).reason().startsWith("malformed plan"));
-        t.ok(Reports.roundPlanJson().replace("\"chau-sara\"", "\"korhal\""));
-        PlanResponse.NoPlan invalid = assertInstanceOf(PlanResponse.NoPlan.class, s.call(request(CallKind.DEEP)));
-        assertTrue(invalid.reason().startsWith("invalid plan: "), invalid.reason());
-        assertTrue(invalid.reason().contains("unknown planet"), invalid.reason());
-        assertEquals(1700, invalid.usage().total(), "tokens are billed even for a useless plan");
+    }
+
+    @Test
+    void aPlanWithAMistakeIsPassedOnToBeCorrected() {
+        FakeTransport t = new FakeTransport().ok(Reports.roundPlanJson().replace("\"chau-sara\"", "\"korhal\""));
+        PlanResponse r = new LlmStrategist("Claude", t, POLICY, Runnable::run).call(request(CallKind.DEEP));
+        assertTrue(assertInstanceOf(PlanResponse.Planned.class, r).plan().plan().orders().stream().anyMatch(o -> o.planet().equals("korhal")));
     }
 }

@@ -277,7 +277,8 @@ public final class StaticPrefix {
                 .append("the enemy can reach, it takes back an area you held as the round began and he took, or puts a unit on a free conquest ")
                 .append(broodWar ? "or strategic area" : "area").append("; otherwise it becomes an Event card. It never empties another conquest area or a base.\n")
                 .append(broodWar ? "- A Defend takes one of the four orders and happens at once, before anything executes: it brings the listed units "
-                        + "into one area you hold and puts a guard token there, +2 health in every skirmish of a battle for it. Use it for a base or "
+                        + "into one area you hold and puts a guard token there, +2 health in every skirmish of a battle for it. All its moves have "
+                        + "that area as toArea; to bring nobody, list one move with count 0, because the move names the area. Use it for a base or "
                         + "conquest area the enemy can reach.\n" : "- There is no Defend in this game.\n")
                 .append("- To found a base next door: Mobilize to the planet, then Build there with a base in the area you landed in. Without a ")
                 .append("transport, a Build at home that buys it goes first.\n")

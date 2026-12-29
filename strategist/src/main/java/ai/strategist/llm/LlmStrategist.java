@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
  * schema for structured output, the per-call-kind model and effort of {@link ModelPolicy} and a
  * cache breakpoint after the static prefix, and returns the parsed plan plus usage. Every failure
  * is a {@link PlanResponse.NoPlan} with its reason — a refusal stop reason, a truncated output, an
- * API error, a timeout, a malformed or invalid plan — so the scheduler treats it as "no plan this
+ * API error, a timeout, a malformed plan, a pick that is no option — so the scheduler treats it as "no plan this
  * round". Calls run on the given executor so the future can be waited on or cancelled.
  */
 public final class LlmStrategist implements Strategist, AutoCloseable {
@@ -79,9 +79,10 @@ public final class LlmStrategist implements Strategist, AutoCloseable {
         } catch (IllegalArgumentException e) {
             return new PlanResponse.NoPlan("malformed plan: " + e.getMessage(), usage);
         }
-        List<String> problems = PlanValidator.validate(plan, report);
+        // A plan with a mistake in it is passed on: whoever asked sends it back to be corrected.
+        List<String> problems = report.callKind() == CallKind.CHOICE ? PlanValidator.validate(plan, report) : List.of();
         if (!problems.isEmpty()) {
-            return new PlanResponse.NoPlan("invalid plan: " + String.join("; ", problems), usage);
+            return new PlanResponse.NoPlan("invalid choice: " + String.join("; ", problems), usage);
         }
         return new PlanResponse.Planned(plan);
     }

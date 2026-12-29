@@ -4,6 +4,7 @@ import ai.api.CallKind;
 import ai.api.Json;
 import ai.api.NoteChange;
 import ai.api.Plan;
+import ai.api.PlanValidator;
 import ai.api.Priority;
 import ai.api.RoundPlan;
 import ai.api.SituationReport;
@@ -41,6 +42,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -49,7 +51,8 @@ import java.util.stream.Collectors;
  * {@link RoundPlan}, with the best plans written by rule ({@link PlanDrafts}) in view, and is asked
  * again before every order it places and every order it executes: the plan for what is left of the
  * round, given what the others did since. Each plan is rehearsed in the engine ({@link PlanTrial})
- * and, if an order would not do what it is for, sent back once with what went wrong.
+ * and, if it names something there is not or an order would not do what it is for, sent back once with
+ * what went wrong.
  * {@link PlanExecutor} carries it out. Battles, Leadership and Event cards and the starting
  * position are put to the strategist as {@link Questions}.
  *
@@ -73,9 +76,10 @@ public final class PlanSeat implements Bot {
     /**
      * One decision put to the strategist: what about, what came of it, how long it took.
      * {@code answered} is whether his answer is played or, on a rethink, the plan he wrote before;
-     * {@code why} says why not.
+     * {@code why} says why not. {@code absent} is whether the seat has to do without him: he has never
+     * answered, or has been silent so often that he is not asked again before the next round.
      */
-    public record Thought(int round, CallKind kind, String about, String result, boolean answered, String why, Duration waited) {
+    public record Thought(int round, CallKind kind, String about, String result, boolean answered, String why, Duration waited, boolean absent) {
     }
 
     private record Advice(int round, List<String> hints) {
@@ -121,6 +125,7 @@ public final class PlanSeat implements Bot {
     private Map<String, String> seen = Map.of();
     private long revisedAt = -1;
     private int silent;
+    private boolean everAnswered;
     private String asked = "";
     /** What the others advised in the chat, and in which round. */
     private volatile Advice advice = new Advice(0, List.of());
@@ -276,7 +281,7 @@ public final class PlanSeat implements Bot {
             missed.clear();
             revisedAt = input.seq();
             Chosen c = history.get(history.size() - 1);
-            thinking.accept(new Thought(c.round(), CallKind.DEEP, "the round", c.plan().goal(), c.byStrategist(), c.why(), c.waited()));
+            tell(c.round(), CallKind.DEEP, "the round", c.plan().goal(), c.byStrategist(), c.why(), c.waited());
             considerGivingUp(input, memory);
         }
     }
@@ -290,12 +295,16 @@ public final class PlanSeat implements Bot {
         long start = System.nanoTime();
         StrategistClient.Answer answer = ask(input, memory, CallKind.CHOICE, List.of(), "", GIVE_UP, start, choiceTime());
         boolean lost = answer.plan().map(p -> p.choice().picks().equals(List.of(2))).orElse(false);
-        thinking.accept(new Thought(memory.round(), CallKind.CHOICE, "giving up", (lost ? "yes" : "no")
+        tell(memory.round(), CallKind.CHOICE, "giving up", (lost ? "yes" : "no")
                 + answer.plan().map(p -> " (" + p.choice().why() + ")").orElse(""), answer.plan().isPresent(), answer.why(),
-                Duration.ofNanos(System.nanoTime() - start)));
+                Duration.ofNanos(System.nanoTime() - start));
         if (lost) {
             giveUp.run();
         }
+    }
+
+    private void tell(int round, CallKind kind, String about, String result, boolean answered, String why, Duration waited) {
+        thinking.accept(new Thought(round, kind, about, result, answered, why, waited, !everAnswered || silent >= SILENCE));
     }
 
     private Duration choiceTime() {
@@ -331,19 +340,18 @@ public final class PlanSeat implements Bot {
 
         StrategistClient.Answer first = ask(input, memory, CallKind.REVISE, List.of(), delta, SituationReport.Question.NONE, start, patience);
         Optional<Plan> answer = first.plan();
-        PlanTrial.Rehearsal now = before;
+        Check now = new Check(true, before.problems(), before.shortfalls());
         String source = "strategist";
         if (answer.isPresent()) {
-            now = rehearse(answer.get().plan(), input, memory, toPlace);
+            now = check(answer.get().plan(), input, memory, p -> rehearse(p, input, memory, toPlace));
             // What was wrong before may be past mending; only what the new plan adds to it goes back.
-            if (!faults(before).containsAll(faults(now)) && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
+            if (!faults(before).containsAll(now.faults()) && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
                 lastPlan = answer;
-                Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, List.of(), delta + "\n\n" + BROKEN + String.join("\n- ", faults(now)),
+                Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, List.of(), delta + "\n\n" + now.complaint(),
                         SituationReport.Question.NONE, start, patience).plan();
                 if (repaired.isPresent()) {
-                    PlanTrial.Rehearsal then = rehearse(repaired.get().plan(), input, memory, toPlace);
-                    if (then.problems().size() < now.problems().size()
-                            || then.problems().size() == now.problems().size() && then.shortfalls().size() < now.shortfalls().size()) {
+                    Check then = check(repaired.get().plan(), input, memory, p -> rehearse(p, input, memory, toPlace));
+                    if (then.betterThan(now)) {
                         answer = repaired;
                         now = then;
                         source = "strategist, repaired";
@@ -355,7 +363,7 @@ public final class PlanSeat implements Bot {
         String why = "";
         if (answer.isEmpty()) {
             why = first.why();
-        } else if (!before.problems().containsAll(problems) && problems.size() >= before.problems().size()) {
+        } else if (!now.valid() || !before.problems().containsAll(problems) && problems.size() >= before.problems().size()) {
             why = "its new plan does not work: " + String.join("; ", problems);
         }
         RoundPlan plan = why.isEmpty() ? answer.get().plan() : open;
@@ -369,12 +377,40 @@ public final class PlanSeat implements Bot {
         Duration waited = Duration.ofNanos(System.nanoTime() - start);
         history.add(new Chosen(memory.round(), CallKind.REVISE, plan, source, why, problems, waited, List.of()));
         current = plan;
-        thinking.accept(new Thought(memory.round(), CallKind.REVISE, placing ? "placing order " + (memory.ownOrders().size() + 1) : "the next order",
-                plan.goal(), answer.isPresent(), why, waited));
+        tell(memory.round(), CallKind.REVISE, placing ? "placing order " + (memory.ownOrders().size() + 1) : "the next order",
+                plan.goal(), answer.isPresent(), why, waited);
     }
 
-    private static final String BROKEN = "The plan above was played out in the engine against opponents who do nothing, and it "
-            + "does not work. Fix exactly this:\n- ";
+    /** What is wrong with a plan. One that is not {@code valid} names things there are not and can neither be rehearsed nor played. */
+    private record Check(boolean valid, List<String> problems, List<String> shortfalls) {
+
+        List<String> faults() {
+            return java.util.stream.Stream.concat(problems.stream(), shortfalls.stream()).toList();
+        }
+
+        boolean betterThan(Check other) {
+            if (valid != other.valid) {
+                return valid;
+            }
+            return problems.size() < other.problems.size()
+                    || problems.size() == other.problems.size() && shortfalls.size() < other.shortfalls.size();
+        }
+
+        String complaint() {
+            return (valid ? "The plan above was played out in the engine against opponents who do nothing, and it does not work. Fix exactly this:\n- "
+                    : "The plan above breaks the output rules and cannot be carried out. Keep the rest and fix exactly this:\n- ")
+                    + String.join("\n- ", faults());
+        }
+    }
+
+    private Check check(RoundPlan plan, SeatInput input, SeatMemory memory, Function<RoundPlan, PlanTrial.Rehearsal> rehearsal) {
+        List<String> mistakes = PlanValidator.validate(plan, report(input, memory, CallKind.DEEP, List.of(), "", SituationReport.Question.NONE, 0));
+        if (!mistakes.isEmpty()) {
+            return new Check(false, mistakes, List.of());
+        }
+        PlanTrial.Rehearsal r = rehearsal.apply(plan);
+        return new Check(true, r.problems(), r.shortfalls());
+    }
 
     private PlanTrial.Rehearsal rehearse(RoundPlan plan, SeatInput input, SeatMemory memory, int toPlace) {
         return trial.rehearse(executor.revised(plan, memory, toPlace), input, memory);
@@ -409,25 +445,26 @@ public final class PlanSeat implements Bot {
         StrategistClient.Answer first = ask(input, memory, CallKind.DEEP, shown, before, SituationReport.Question.NONE, start,
                 patience);
         Optional<Plan> answer = first.plan();
-        List<String> problems = answer.map(a -> problems(a.plan(), input, memory)).orElse(List.of());
+        Check now = answer.map(a -> check(a.plan(), input, memory)).orElse(new Check(true, List.of(), List.of()));
         String source = "strategist";
-        if (answer.isPresent() && !problems.isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
+        if (answer.isPresent() && !now.problems().isEmpty() && patience.minusNanos(System.nanoTime() - start).compareTo(REPAIR_TIME) > 0) {
             lastPlan = answer;
-            Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, shown, BROKEN + String.join("\n- ", problems),
+            Optional<Plan> repaired = ask(input, memory, CallKind.REPAIR, shown, now.complaint(),
                     SituationReport.Question.NONE, start, patience).plan();
             if (repaired.isPresent()) {
-                List<String> left = problems(repaired.get().plan(), input, memory);
-                if (left.size() < problems.size()) {
+                Check then = check(repaired.get().plan(), input, memory);
+                if (then.betterThan(now)) {
                     answer = repaired;
-                    problems = left;
+                    now = then;
                     source = "strategist, repaired";
                 }
             }
         }
+        List<String> problems = now.problems();
         boolean draftWorks = draft.map(d -> d.problems().isEmpty()).orElse(false);
         String why = "";
         RoundPlan plan;
-        if (answer.isPresent() && (problems.isEmpty() || !draftWorks)) {
+        if (answer.isPresent() && (problems.isEmpty() || now.valid() && !draftWorks)) {
             plan = answer.get().plan();
         } else {
             source = "draft";
@@ -440,8 +477,10 @@ public final class PlanSeat implements Bot {
         return plan;
     }
 
-    private List<String> problems(RoundPlan plan, SeatInput input, SeatMemory memory) {
-        return trial.rehearse(plan, input, memory).problems();
+    /** Lesser misses do not count against the round's plan. */
+    private Check check(RoundPlan plan, SeatInput input, SeatMemory memory) {
+        Check c = check(plan, input, memory, p -> trial.rehearse(p, input, memory));
+        return new Check(c.valid(), c.problems(), List.of());
     }
 
     private StrategistClient.Answer ask(SeatInput input, SeatMemory memory, CallKind kind, List<SituationReport.Candidate> shown,
@@ -454,6 +493,7 @@ public final class PlanSeat implements Bot {
         StrategistClient.Answer answer = client.ask(report(input, memory, kind, shown, delta + talk + notes.text(), question, left.toMillis()), left);
         if (kind != CallKind.REPAIR) {
             silent = answer.plan().isPresent() ? 0 : silent + 1;
+            everAnswered |= answer.plan().isPresent();
         }
         return answer.plan().map(p -> StrategistClient.Answer.of(noted(p, "written in round " + memory.round() + (talk.isEmpty() ? "" : ", after advice in the chat")))).orElse(answer);
     }
@@ -505,8 +545,8 @@ public final class PlanSeat implements Bot {
         numbers.forEach(n -> picks.add(q.get().options().get(n - 1)));
         String result = numbers.stream().map(n -> q.get().question().options().get(n - 1)).collect(Collectors.joining("; "))
                 + answer.plan().map(p -> " (" + p.choice().why() + ")").orElse("");
-        thinking.accept(new Thought(s.memory().round(), CallKind.CHOICE, s.cluster().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), result,
-                answer.plan().isPresent(), answer.why(), Duration.ofNanos(System.nanoTime() - start)));
+        tell(s.memory().round(), CallKind.CHOICE, s.cluster().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), result,
+                answer.plan().isPresent(), answer.why(), Duration.ofNanos(System.nanoTime() - start));
         return pick(s);
     }
 
