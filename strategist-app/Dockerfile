@@ -4,7 +4,7 @@
 # `strategist-app` is a Gradle `application` module with main class `ai.strategist.app.Main`
 # serving the §7.5 API (`POST /v1/situations`, `GET /v1/plans/wait`, `GET /v1/plans/latest`,
 # `GET /healthz`, `GET /metrics`) on port 8090. Built exactly as brain-app/Dockerfile builds the
-# brain, and published beside it by .gitea/workflows/build-publish.yml, so one `ai` release is one
+# brain, and published beside it by .github/workflows/packages.yml, so one `ai` release is one
 # pair of images sharing a tag — which is what lets charts/sc-ai-bot default both to
 # `.Chart.AppVersion`.
 #

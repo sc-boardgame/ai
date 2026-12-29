@@ -41,7 +41,7 @@ docker build -f ai/strategist-app/Dockerfile -t ai-strategist:dev .
 ```
 
 `brain-app/Dockerfile.dockerignore` (BuildKit's per-Dockerfile ignore file) trims the context to
-the two trees; CI copies it to the context root for kaniko, which only reads a root `.dockerignore`.
+the two trees.
 
 JVM flags baked into the brain image: `-XX:+UseSerialGC -XX:MaxRAMPercentage=50
 -XX:InitialRAMPercentage=25 -XX:+ExitOnOutOfMemoryError` — against the chart's 768 Mi limit that is
@@ -51,31 +51,18 @@ a ~384 Mi heap (§7.2's 256–384 Mi). The JVM reads the cgroup CPU limit for it
 
 ## Releasing
 
-GitHub is the source of truth and verifies; the cluster's own Gitea runner is the only machine
-that can reach Harbor, so it is the only one that publishes.
+| Workflow | When | Does |
+|---|---|---|
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PRs, pushes to `main` | wire-manifest gate, compile and the whole suite against the `.engine-ref` / `.server-ref` checkouts, chart lint and golden renders |
+| [`.github/workflows/packages.yml`](../.github/workflows/packages.yml) | tags | pushes both images and the `sc-ai-bot` chart to `ghcr.io/sc-boardgame`, at the tag's version |
 
-| Workflow | Runs on | When | Does |
-|---|---|---|---|
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | GitHub | PRs, pushes to `main` | wire-manifest gate, then compile and the whole suite against the `.engine-ref` / `.server-ref` checkouts |
-| [`.github/workflows/push-to-gitea.yml`](../.github/workflows/push-to-gitea.yml) | GitHub | every push | mirrors the branch or tag to `gitea_admin/ai` |
-| [`.gitea/workflows/build-publish.yml`](../.gitea/workflows/build-publish.yml) | Gitea | every push | `verify`, `chart-lint`, and `build-images` → both images at `:<sha8>` |
-| ” | Gitea | **tags only** | `publish-chart` → both images at `:<tag>` and `:<tag>-<sha8>`, and `sc-ai-bot` at the tag's semver |
-
-**A tag is an AI release.** `helm package --version <tag without v> --app-version <tag>-<sha8>`
+**A tag is an AI release.** `helm package --version 1.2.0 --app-version 1.2.0`
 means the published chart already names the images it was built beside, so the manager selects a
 *chart version* and never an image tag, and the two cannot disagree. A non-semver tag publishes the
 images and skips the chart, loudly: the manager only lists `x.y.z` versions, because "latest" has
 to mean something.
 
-```sh
-git tag v1.2.0 && git push origin v1.2.0     # → ai-brain:v1.2.0, ai-strategist:v1.2.0, sc-ai-bot 1.2.0
-```
-
-Secrets and variables are the server's set — `HARBOR_USERNAME`, `HARBOR_PASSWORD`, `HARBOR_CA`,
-`SIBLING_REPO_TOKEN`, `GITEA_TOKEN`, and the `RULES_ENGINE_REPO`/`RULES_ENGINE_REF`,
-`SERVER_REPO`/`SERVER_REF` variables. Every secret travels through `env:`, never interpolated into
-a script body. The engine revision comes from `.engine-ref` and is stamped on both images as
-`de.copjo.sc-boardgame.rules-engine-revision`.
+Release PRs from release-please create the tags. The engine revision comes from `.engine-ref`.
 
 ## The chart
 
@@ -113,7 +100,7 @@ waits forever.
 
 ## Cluster prerequisites
 
-1. **The images and the chart in Harbor** — a tag, per *Releasing* above.
+1. **The images and the chart on ghcr.io** — a tag, per *Releasing* above. They are public.
 2. **No LLM Secret for you to create** — but there is still one per seat, and it is load-bearing.
    The manager mints `game-<shortId>-bot-<player>-llm` from the key its owner typed in, before the
    seat's `Application`, and deletes it after. Nothing to provision, nothing to rotate.

@@ -37,7 +37,6 @@ jobs:
   soak:
     name: soak (${{ matrix.engine }} engine)
     runs-on: ubuntu-latest
-    if: ${{ github.server_url == 'https://github.com' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

@@ -684,13 +684,9 @@ directory holding `ai/` and `rulesEngine/`, like `server/Dockerfile`): `ai-brain
 `<PROVIDER>_API_KEY`).
 
 **Pipelines.** `.github/workflows/ci.yml` verifies on GitHub — the wire-manifest gate, then
-compile and the whole suite against the `.engine-ref`/`.server-ref` checkouts — and
-`push-to-gitea.yml` mirrors the default branch, `deploy/**` and tags to the self-hosted Gitea, because Harbor is
-reachable only from the cluster's own runner. There,
-[`.gitea/workflows/build-publish.yml`](../.gitea/workflows/build-publish.yml) verifies again, lints
-and golden-renders the chart, and builds both images with kaniko at `<sha8>`. **On a tag** it also
-pushes them at `<tag>` and `<tag>-<sha8>` and packages `sc-ai-bot` at the tag's semver with
-`--app-version <tag>-<sha8>`. A tag of this repository is therefore an AI release, and its
+compile and the whole suite against the `.engine-ref`/`.server-ref` checkouts, and the chart's lint
+and golden renders. **On a tag**, `.github/workflows/packages.yml` pushes both images and the
+`sc-ai-bot` chart to ghcr.io at the tag's version. A tag of this repository is therefore an AI release, and its
 version is one number end to end: the chart version the manager offers, and — through the chart's
 appVersion — the images that chart deploys.
 
