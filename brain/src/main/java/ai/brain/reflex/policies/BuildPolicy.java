@@ -230,6 +230,22 @@ public final class BuildPolicy implements Policy {
         return score;
     }
 
+    /** Above every other module and an ordinary building: without it no transport of ours gets to that base. */
+    static final double OFFENSIVE_NEEDED = 6;
+
+    /** {@code MOD-BG-060}, {@code MOD-BW-140}: whether an enemy base next to one of our planets is closed to our transports. */
+    static boolean closedBaseInReach(Board b) {
+        return b.state().bases().values().stream().filter(base -> b.closedToTransports(base.planet(), base.areaIndex()))
+                .anyMatch(base -> b.adjacent(base.planet()).stream().anyMatch(p -> b.hasPresence(b.me(), p)));
+    }
+
+    /** {@code MOD-BG-060}: whether an enemy could transport units onto one of our bases this round. */
+    private static boolean enemiesCanLand(Board b) {
+        return b.basesOf(b.me()).stream().anyMatch(base -> b.opponents().stream().anyMatch(enemy ->
+                b.transportRoutesOf(enemy, base.planet()).stream().flatMap(r -> b.routePlanets(r).stream())
+                        .anyMatch(p -> !p.equals(base.planet()) && !b.unitsOf(enemy, p).isEmpty())));
+    }
+
     private Optional<Decision> upgrades(Situation s) {
         Board b = s.board();
         List<Candidate> candidates = new ArrayList<>();
@@ -240,8 +256,9 @@ public final class BuildPolicy implements Policy {
                 case Command.PurchaseBuildingOrModule.Upgrade.Module module -> switch (module.id().type()) {
                     case SUPPLY -> 4;
                     case RESEARCH_AND_DEVELOPMENT -> 3;
-                    case AIR_SUPPORT -> 2.5;
-                    case DEFENSIVE, ASSIST, OFFENSIVE -> 2;
+                    case AIR_SUPPORT -> enemiesCanLand(b) ? 3.5 : 2.5;
+                    case OFFENSIVE -> closedBaseInReach(b) ? OFFENSIVE_NEEDED : 1;
+                    case DEFENSIVE, ASSIST -> 2;
                 };
             };
             if (c.useSpecialDiscount()) {

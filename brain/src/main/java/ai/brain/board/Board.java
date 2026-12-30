@@ -127,6 +127,20 @@ public final class Board {
                 .toList();
     }
 
+    /**
+     * {@code RuleId.MOD_BG_060}: whether an enemy base with Air Support keeps our transports out of
+     * the area. Units may still land in another area of the planet and walk in with a later Mobilize
+     * ({@code RuleId.MOD_BG_070}).
+     */
+    public boolean closedToTransports(PlanetId planet, int areaIndex) {
+        return ConstructionQuery.blockedByLimitedOrbitalDefense(state(), me(), planet, areaIndex);
+    }
+
+    /** {@code RuleId.MOD_BW_140}: whether we may land on such a base all the same, at the price of the transports used. */
+    public boolean hasOffensiveModule() {
+        return ConstructionQuery.offensiveModuleOwned(mine());
+    }
+
     // --- planets and areas ---------------------------------------------------------------------
 
     public PlanetDef planetDef(PlanetId planet) {

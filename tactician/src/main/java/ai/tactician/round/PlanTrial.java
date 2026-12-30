@@ -21,12 +21,14 @@ import engine.EngineImpl;
 import engine.catalog.Catalog;
 import engine.command.Command;
 import engine.state.Base;
+import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.RouteId;
 import engine.state.Unit;
 import engine.state.UnitLocation;
+import engine.state.VictoryResolution;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,17 +48,25 @@ public final class PlanTrial {
 
     private static final int STEP_CAP = 800;
 
+    /** What a game that is over counts in one deal, more than any position but not so much that a single deal decides. */
+    private static final double DECIDED = 100;
+
+    /** The same where the Event deck had to play along: its cards fall as they like, whatever the plan. */
+    private static final double LUCK = 25;
+
     private final PlayerId seat;
     private final Catalog catalog;
     private final long gameSeed;
     private final Rollout rollout;
     private final EngineImpl engine;
+    private final Evaluator evaluator;
 
     public PlanTrial(PlayerId seat, Catalog catalog, long gameSeed, Evaluator evaluator) {
         this.seat = seat;
         this.catalog = catalog;
         this.gameSeed = gameSeed;
         this.engine = new EngineImpl(catalog);
+        this.evaluator = evaluator;
         this.rollout = new Rollout(engine, catalog, evaluator);
     }
 
@@ -89,11 +99,26 @@ public final class PlanTrial {
             GameState start = Determinizer.sample(input.view(), catalog, memory, seed);
             Rollout.Result r = run(start, memory, new PlanFollower(seat, catalog, gameSeed, new PlanExecutor(plan)), true, seed);
             if (r.completed()) {
-                sum += r.score();
+                sum += r.score() + toned(r.end());
                 n++;
             }
         }
         return n == 0 ? Double.NEGATIVE_INFINITY : sum / n;
+    }
+
+    /**
+     * What to add to the score of a game that is over, played for points. A few deals are a small
+     * sample: one that ended because of the card on or off the Event deck, "The End Draws Near"
+     * ({@code WIN-BG-070}, {@code WIN-BG-120}) or a Stage III card that lets a Special Victory count
+     * ({@code WIN-BG-060}), decided between plans that had nothing to do with it.
+     */
+    private double toned(GameState end) {
+        Board b = new Board(engine.viewFor(end, seat), catalog);
+        if (!b.wonByPoints() || !(b.top().orElse(null) instanceof Frame.GameOverFrame over)) {
+            return 0;
+        }
+        double decided = evaluator.score(b, seat).terms().get("gameOver");
+        return Math.signum(decided) * (over.resolution() instanceof VictoryResolution.Normal ? DECIDED : LUCK) - decided;
     }
 
     private Rollout.Result run(GameState start, SeatMemory memory, Bot me, boolean opponentsAct, long seed) {

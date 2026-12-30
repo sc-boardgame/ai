@@ -176,8 +176,12 @@ traced to the play it serves and the next placement knows which plays are half d
   conquest points, pace per round and distance to their victory threshold.
 - **`Evaluator.score(board, seat)`** — the position score with named terms: conquest points (scaled
   toward the seat's victory threshold), conquest income, workers, resource capacity, territory,
-  bases, army, garrison, exposure, development, hand quality, Special Victory progress, and a
-  paranoia term subtracting the best opponent's score. *Territory* is what the areas the seat
+  bases, army, garrison, exposure, development, hand quality, Special Victory progress, the race, and a
+  paranoia term subtracting the best opponent's score. *Race* compares the rounds the seat and the
+  best opponent need to their thresholds if everybody keeps the conquest areas he controls, so an
+  area taken from the leader counts for one side and against the other. *Bases* counts the best base in full and
+  any other by the resources its planet pays, so a base among enemies on a poor planet is worth less than one point area;
+  workers and resource cards count for the rounds left to earn in, four at the most. *Territory* is what the areas the seat
   controls (`CORE-BG-030`) are worth before any other term sees them: the capacity of every
   resource area whose card it does not hold yet (`REGR-BG-070` deals it once a base stands on the
   planet, and the unit standing there is what lets a Build found one, `BLD-BG-120`) and, under
@@ -529,8 +533,12 @@ first (`Bot.prepare`, called by `SeatClient`), so several AI seats think at the 
 time others take to place:
 
 1. `PlanDrafts` (`ai.tactician.round`) writes plans by rule, one per goal the board offers: found a
-   base next door, take an enemy area, hold more of a planet, build up at home or at another base. Each is tried by
-   `PlanTrial`; the best is what is played when no strategist answers.
+   base next door, take an enemy area, hold more of a planet, build up at home or at another base. A plan that
+   takes a conquest area comes twice, with the landing first and with it last (`REGR-BG-110`). Past Air Support
+   (`MOD-BG-060`, `Board.closedToTransports`) it lands beside the base and walks in with a second Mobilize, or buys
+   an Offensive module first in Brood War. Each is tried by `PlanTrial`, three deals for all and five for the best
+   eight; the best is what is played when no strategist answers. A deal in which the game ends counts a fixed
+   100, or 25 where the Event deck had to play along, so that one lucky deal does not decide.
 2. The strategist is asked for a plan and shown up to three drafts that work, with their scores.
 3. `PlanTrial.rehearse` plays the answer to the round's end in the engine against opponents who do
    nothing, so whatever goes wrong is the plan's own fault: an order that cannot do what it is for,
@@ -632,7 +640,7 @@ each plan, and what every order did.
 | `api` | report and plan round-trips; unknown properties refused; the schema's properties, `required` list and enum vocabularies equal the records; every object closed; the validator's reasons for unknown planets, illegal placements, bad area indices and Mobilizes without moves; the assumptions rule |
 | `strategist` | the AI seat over a scripted strategist: a plan that works is played as written, a faulty one goes back once with the reason, one that stays broken or never comes is replaced by the best draft; the provider adapter through a fake transport (plan, per-kind model/effort/timeout, refusal, truncation, provider error, malformed and invalid plans); the SDK request shapes without a network; recorder → replayer by key; the token cap; the rules digest (ids kept, reader aids and Brood War stripped or swapped); a byte-stable prefix per faction and ruleset within 8–24 K tokens; a real mid-game report and prompt within budget; the plan cache; the scheduler with a scripted strategist and a fake clock (single flight, idempotency, supersede, pre-empt, invalidate, round budgets, long-poll, close) |
 | `strategist-app` | the app in process with a recorded strategist: post, idempotent re-post, long-poll the plan, latest, the reason on a refusal and at the timeout, health, metrics; bad requests; the adapter chain from the environment |
-| `tactician` | round plans: the opening expansion founds its base, a Build before the landing and a move without a transport are reported, the best draft has no fault; determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; an opponent's revealed habits shift his sampled tokens while the sample still redacts to the view; the tactical bot plays whole games without rejections, commits a stance per order and round (the same order id is searched afresh after the next `PlanningPhaseBegan`), journals every stance it weighed and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
+| `tactician` | round plans: the opening expansion founds its base, a Build before the landing and a move without a transport are reported, the best draft has no fault; in a game lost to a human the conquest area is taken with the last order, and a base with Air Support from beside it or with an Offensive module; determinizer round-trips (redact(sample) = view, same offered commands) at Planning, Execution, Build, Battle, Regrouping and Brood War positions; an opponent's revealed habits shift his sampled tokens while the sample still redacts to the view; the tactical bot plays whole games without rejections, commits a stance per order and round (the same order id is searched afresh after the next `PlanningPhaseBegan`), journals every stance it weighed and is deterministic; one candidate per (type, planet) reaches the Planning search, and a whole Brood War Planning phase played by Medium bots spends a gold token only when the pool has room or no ordinary token is left; the aggregation rule |
 | `sim` | reported games replayed from their issue's journal to the decision reported and decided again by the container's bot (ui-browser#71: the Medium bot lands on Pridewater in both rounds, and buys a technology its units can use instead of Cloaking Field; the AI seat founds its second base in the first round of #71 and #88 and uses every order of #89's second); a whole game of the AI in which almost no order does nothing; the post-mortem: arena verdicts deterministic with non-negative regret, the report and position export, and a server journal plus a bot journal rating the same decisions as the arena did; seeded games with zero rejections in both rulesets and with three players; same seed → same game; reflex beats random (≥ 90 %); every decision journaled with a provider, placements labelled with plays |
 | `wire-contract` | server view/event envelopes decode to equal values; commands cross both codecs; every command kind is registered on both sides; two seat clients play a whole game over HTTP/SSE against the real server |
 

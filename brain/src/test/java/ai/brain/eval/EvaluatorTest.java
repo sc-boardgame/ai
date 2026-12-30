@@ -113,6 +113,49 @@ class EvaluatorTest {
                 "territory " + before + " -> " + after + " for a " + capacity + "-capacity area");
     }
 
+    /**
+     * A base on a poor planet shared with an enemy outweighed a conquest area, so the seat founded one
+     * there and left the points to its opponent. Taking a point area from him now beats any base.
+     */
+    @Test
+    void aConquestAreaIsWorthMoreThanABase() {
+        Board b = boardAtFirstPlanning(3, Games.P1);
+        GameState s = b.state();
+        Evaluator e = new Evaluator();
+        double before = e.score(b, Games.P1).total();
+        PlanetId planet = null;
+        int area = -1;
+        for (PlanetId p : b.placedPlanets()) {
+            for (int a = 0; a < b.areaCount(p); a++) {
+                if (b.area(p, a).conquestPoints() > 0 && b.isEmpty(p, a)) {
+                    planet = p;
+                    area = a;
+                }
+            }
+        }
+        assertNotNull(planet, "no empty conquest area on the table");
+        Unit mover = b.unitsOf(Games.P1, b.basesOf(Games.P1).get(0).planet()).get(0);
+        GameState next = withUnits(s, s.units().plus(mover.id(), new Unit(mover.id(), new UnitLocation.InArea(planet, area))));
+        double after = e.score(new Board(Games.ENGINE.viewFor(next, Games.P1), Games.CATALOG), Games.P1).total();
+        assertTrue(after - before > Weights.DEFAULT.bases(), before + " -> " + after);
+    }
+
+    /** WIN-BG-020: the closer we are to the threshold than he is, the better, and the other way round for him. */
+    @Test
+    void theRaceIsTheSameFromBothSides() {
+        Board b = boardAtFirstPlanning(3, Games.P1);
+        double ours = Evaluator.race(b, Games.P1);
+        assertTrue(ours > -1 && ours < 1, "race " + ours);
+        assertEquals(-ours, Evaluator.race(b, Games.P2), 1e-9);
+    }
+
+    /** The first base is what keeps a player going; any other is worth what its planet brings in. */
+    @Test
+    void theOnlyBaseCountsInFull() {
+        Board b = boardAtFirstPlanning(3, Games.P1);
+        assertEquals(java.util.List.of(1.0), java.util.List.copyOf(Evaluator.baseWorth(b, Games.P1).values()));
+    }
+
     @Test
     void objectiveProgressIsBounded() {
         Board b = boardAtFirstPlanning(3, Games.P1);

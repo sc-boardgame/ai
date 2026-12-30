@@ -45,6 +45,24 @@ public final class Evaluator {
     /** What an opponent out of the game is worth where nothing else wins it. */
     private static final double ELIMINATION = 200;
 
+    /** What being twice as close to the victory threshold as the best opponent is worth, times three. */
+    private static final double RACE = 60;
+
+    /** The conquest points per round that count for a side which controls none: there are cards that give some. */
+    private static final double SLOWEST = 0.4;
+
+    /** What a base is worth, as a share of the weight, on a planet it draws nothing from: units can be built there. */
+    private static final double BARE_BASE = 0.4;
+
+    /** Per resource the base draws; four of them make a full base. */
+    private static final double PER_RESOURCE = 0.15;
+
+    /** For a base in a conquest or strategic area: it holds the area even when its guards are gone ({@code CORE-BG-030}). */
+    private static final double HOLDS_POINTS = 0.3;
+
+    /** The strength of the guard that a full base pays for. */
+    private static final double FULL_GUARD = 8;
+
     private final Weights w;
 
     public Evaluator(Weights w) {
@@ -84,9 +102,65 @@ public final class Evaluator {
         if (b.top().orElse(null) instanceof Frame.GameOverFrame over) {
             own += put(terms, "gameOver", over.winners().contains(seat) ? GAME_OVER : -GAME_OVER);
         }
+        own += put(terms, "race", b.wonByPoints() ? RACE * race(b, seat) : 0);
         own += put(terms, "scenarioGoal", ScenarioAims.progress(b, seat));
         terms.put("paranoia", paranoia);
         return new Score(own + paranoia, terms);
+    }
+
+    /**
+     * Who gets to the victory threshold first ({@code WIN-BG-020}, {@code WIN-BG-110}) if everybody
+     * keeps the conquest areas he controls now ({@code REGR-BG-110}): from -1, an opponent is about
+     * to, to 1, we are. An area taken from the leader counts twice, for us and against him.
+     */
+    static double race(Board b, PlayerId seat) {
+        double theirs = Double.POSITIVE_INFINITY;
+        for (Player p : b.state().players().values()) {
+            if (!b.onOneTeam(p.id(), seat) && !WinQuery.isOut(b.state(), p.id())) {
+                theirs = Math.min(theirs, roundsToWin(b, p.id()));
+            }
+        }
+        double ours = roundsToWin(b, seat);
+        return theirs == Double.POSITIVE_INFINITY ? 1 : (theirs - ours) / (theirs + ours);
+    }
+
+    /** How many rounds a worker, a base or a resource card got now goes on earning ({@code REGR-BG-100}): until somebody wins, four at the most. */
+    private static double payingRounds(Board b) {
+        return !b.wonByPoints() ? 1 : Math.min(4, b.state().players().values().stream().filter(p -> !WinQuery.isOut(b.state(), p.id()))
+                .mapToDouble(p -> roundsToWin(b, p.id())).min().orElse(1));
+    }
+
+    /** At the least one round: points count at the round's end only. */
+    private static double roundsToWin(Board b, PlayerId player) {
+        int income = 0;
+        for (PlayerId p : b.state().players().keySet()) {
+            income += b.onOneTeam(p, player) ? RegroupingQuery.conquestPointsControlled(b.state(), b.catalog(), p) : 0;
+        }
+        int missing = WinQuery.normalVictoryThreshold(b.state(), b.catalog(), player) - b.conquestPoints(player);
+        return Math.max(1, missing / Math.max(SLOWEST, income));
+    }
+
+    /**
+     * What each base is worth, as a share of the weight: the first one is what keeps us going, any
+     * other what its planet brings in. A resource area counts if we control it or nobody does and no
+     * other base stands on the planet ({@code REGR-BG-070}, {@code REGR-BG-080}). The points of a
+     * conquest area have terms of their own.
+     */
+    static Map<Base, Double> baseWorth(Board b, PlayerId seat) {
+        Map<Base, Double> out = new LinkedHashMap<>();
+        for (Base base : b.basesOf(seat)) {
+            boolean sole = b.state().bases().values().stream()
+                    .noneMatch(x -> x.planet().equals(base.planet()) && !x.id().owner().equals(seat));
+            int drawn = 0;
+            for (int a = 0; a < b.areaCount(base.planet()); a++) {
+                if (b.controls(seat, base.planet(), a) || sole && b.isEmpty(base.planet(), a)) {
+                    drawn += b.resourceOf(base.planet(), a).map(ResourceCardDef::capacity).orElse(0);
+                }
+            }
+            out.put(base, Math.min(1, BARE_BASE + PER_RESOURCE * drawn + (b.paysByItself(base.planet(), base.areaIndex()) ? HOLDS_POINTS : 0)));
+        }
+        out.entrySet().stream().max(Map.Entry.comparingByValue()).ifPresent(e -> e.setValue(1.0));
+        return out;
     }
 
     private double ownTerms(Board b, PlayerId seat, Map<String, Double> terms) {
@@ -112,11 +186,14 @@ public final class Evaluator {
         for (ResourceCardId card : ResourcePaymentQuery.availableResourceCards(b.state(), b.catalog(), seat)) {
             capacity += ResourcePaymentQuery.capacityOf(b.state(), b.catalog(), card).orElse(0);
         }
-        total += put(terms, "workers", w.workers() * Math.min(workers, capacity + 2) * later);
-        total += put(terms, "resourceCapacity", w.resourceCapacity() * capacity * later);
+        double rounds = payingRounds(b);
+        total += put(terms, "workers", w.workers() * rounds * Math.min(workers, capacity + 2) * later);
+        total += put(terms, "resourceCapacity", w.resourceCapacity() * rounds * capacity * later);
         total += put(terms, "territory", w.territory() * territory(b, seat) * later);
         // VAR-BW-200: in Survival a lost base never comes back, and the last one takes the player with it.
-        total += put(terms, "bases", w.bases() * b.basesOf(seat).size() * (VariantQuery.survival(b.state()) ? 2 : 1) * later);
+        Map<Base, Double> bases = baseWorth(b, seat);
+        double founded = bases.values().stream().mapToDouble(Double::doubleValue).sum() * (b.wonByPoints() ? 0.5 + rounds / 4 : 1);
+        total += put(terms, "bases", w.bases() * founded * (VariantQuery.survival(b.state()) ? 2 : 1) * later);
 
         double army = 0;
         Set<PlanetId> planets = new HashSet<>();
@@ -137,7 +214,7 @@ public final class Evaluator {
                 here += b.strength(u.id());
             }
             double threat = threats.at(base.planet()).strength();
-            garrison += Math.min(here, threat + 2);
+            garrison += Math.min(here, Math.min(threat + 2, FULL_GUARD * bases.get(base)));
             if (threat > here) {
                 exposed += 1;
             }
