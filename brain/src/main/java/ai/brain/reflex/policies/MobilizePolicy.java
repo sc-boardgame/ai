@@ -79,7 +79,8 @@ public final class MobilizePolicy implements Policy {
         List<Command.TransportUnit> transports = s.offered(Command.TransportUnit.class);
         List<Command> movement = new ArrayList<>();
         movement.addAll(moves);
-        movement.addAll(transports.stream().filter(t -> !t.useOffensiveModule()).toList());
+        // MOD-BW-140: the transport is lost, so only where Air Support leaves no other way in.
+        movement.addAll(transports.stream().filter(t -> t.useOffensiveModule() == b.closedToTransports(planet, t.destAreaIndex())).toList());
         if (ScenarioQuery.isUnplayedOvermind(b.state(), b.me())) {
             return swarm(s, planet, transports);
         }

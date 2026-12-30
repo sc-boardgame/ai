@@ -13,7 +13,8 @@ dropped when a rule changes.
 - To take a planet and found a base in one round, let the Mobilize execute before the Build there:
   the units arrive, then the Build's base step finds a friendly unit [BLD-BG-020, BLD-BG-060].
 - Landing late in the round leaves the enemy fewer orders to throw you out again; attacking early
-  hits him before he has built.
+  hits him before he has built. Conquest points go to whoever stands in the area at Regrouping
+  [REGR-BG-110], so a conquest area is best taken with the last order.
 - An order may only go where you have a unit or base, or on an adjacent planet [PLAN-BG-040]. A
   Research on a planet without your base is only an Event-card draw [RCH-BG-010, EXEC-BG-050] — a
   bluff that costs one order.
@@ -48,6 +49,10 @@ dropped when a rule changes.
   [MOB-BG-050, MOB-BG-060].
 - A base is destroyed if an enemy unit stands in its area at Regrouping [REGR-BG-020]; enemies can
   land straight from an adjacent planet over their transport [MOB-BG-040].
+- Air Support closes areas with that player's bases to transports from other planets [MOD-BG-060].
+  Land in another area of the planet and walk in with a second Mobilize [MOD-BG-070]; he often
+  leaves such a base with few guards. In Brood War an Offensive module lands there directly, at the
+  price of the transports used [MOD-BW-140].
 
 ## Cards
 - Hands are only trimmed at Regrouping [REGR-BG-180], so a Research order's three Combat cards
@@ -60,6 +65,8 @@ dropped when a rule changes.
 ## Tempo and victory
 - Fifteen conquest points win at Regrouping [WIN-BG-020] (twenty for everyone but Aldaris when
   Aldaris plays [WIN-BG-110]). Count the leader's income per round, not just his total.
+- Compare how many rounds each player needs to get there. A conquest area taken from the leader
+  counts twice; a base or an attack on a poor resource area while he collects points counts little.
 - Two "The End Draws Near" cards end the game on points [WIN-BG-070]; when leading, draw Event
   cards (Event-card option, obstruction) to run the deck down; when trailing, avoid them.
 - Special victories need Stage III on top of the Event deck [WIN-BG-060]; time the objective for

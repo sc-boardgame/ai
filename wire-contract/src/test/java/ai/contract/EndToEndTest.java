@@ -294,7 +294,8 @@ class EndToEndTest {
     /**
      * The opening of a game a player lost interest in: the AI's Mobilize and Build on Hydrax both
      * went for an Event card, because the seat had lost track of its orders. Two units and a base
-     * belong there after the first round.
+     * belong where it sends them; since it plays for points that is Halcyon's conquest area, before
+     * the person founds his own there.
      */
     @Test
     void theOpeningOfALoggedGameIsPlayedAsPlanned() throws Exception {
@@ -319,11 +320,12 @@ class EndToEndTest {
             Future<SeatClient.Outcome> f1 = pool.submit(c1::run);
             Future<SeatClient.Outcome> f2 = pool.submit(c2::run);
             SeatInput second = planner.secondRound.get(180, java.util.concurrent.TimeUnit.SECONDS);
-            assertEquals(0, scripted.left() + setup.left(), "the logged moves were all played");
+            assertEquals(0, setup.left(), "the logged setup was played");
+            assertTrue(scripted.left() <= 1, "of the logged moves only his base on Halcyon may have become impossible");
             Board board = new Board(second.view(), CatalogFixtures.m1Stub());
-            PlanetId hydrax = new PlanetId("hydrax");
-            assertTrue(board.basesOf(ai).stream().anyMatch(b -> b.planet().equals(hydrax)), "a base on Hydrax");
-            assertTrue(board.unitsOf(ai, hydrax).size() >= 2, "both units on Hydrax");
+            PlanetId halcyon = new PlanetId("halcyon");
+            assertTrue(board.basesOf(ai).stream().anyMatch(b -> b.planet().equals(halcyon) && b.areaIndex() == 0), "a base in Halcyon's conquest area");
+            assertTrue(board.unitsOf(ai, halcyon).size() >= 2, "both units on Halcyon");
             assertEquals(List.of(), planner.wasted, "orders given up for an Event card");
             assertEquals(List.of(), planner.lapses);
             c1.close();

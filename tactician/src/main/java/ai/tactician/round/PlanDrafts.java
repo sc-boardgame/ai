@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
 
 /**
@@ -36,12 +37,15 @@ public final class PlanDrafts {
     public record Tried(RoundPlan plan, List<String> problems, double score) {
     }
 
-    private static final int SAMPLES = 4;
+    private static final int FIRST_LOOK = 3;
+    private static final int SAMPLES = 5;
     private static final int CLOSER_LOOK = 8;
     private static final int PARTNERS = 4;
     private static final int LANDING = 3;
     private static final Comparator<Tried> ORDER =
-            Comparator.comparingInt((Tried t) -> t.problems().size()).thenComparing(t -> -t.score());
+            Comparator.comparingInt((Tried t) -> t.problems().size()).thenComparing(t -> -t.score())
+                    // Alike in every deal: then rather a reserve than a second Build with nothing left to spend.
+                    .thenComparing(t -> t.plan().orders().stream().noneMatch(o -> o.type() == OrderKind.MOBILIZE && o.moves().isEmpty()));
 
     private PlanDrafts() {
     }
@@ -50,17 +54,17 @@ public final class PlanDrafts {
     public static List<Tried> ranked(PlanTrial trial, Board b, SeatInput input, SeatMemory memory) {
         List<Tried> out = new ArrayList<>();
         List<RoundPlan> drafts = drafts(b);
-        // The map of a scenario offers dozens: one look at each, and a closer one at the best.
-        boolean many = drafts.size() > CLOSER_LOOK * 2;
+        // A quick look at each and a closer one at the best. The map of a scenario offers dozens: one deal each has to do there.
+        int first = drafts.size() > CLOSER_LOOK * 3 ? 1 : FIRST_LOOK;
         for (RoundPlan p : drafts) {
-            out.add(tried(trial, p, input, memory, many ? 1 : SAMPLES));
+            out.add(tried(trial, p, input, memory, first));
         }
         out.sort(ORDER);
-        if (many) {
+        if (out.size() > CLOSER_LOOK) {
             out.subList(CLOSER_LOOK, out.size()).clear();
-            out.replaceAll(t -> t.problems().isEmpty() ? new Tried(t.plan(), t.problems(), trial.score(t.plan(), input, memory, SAMPLES)) : t);
-            out.sort(ORDER);
         }
+        out.replaceAll(t -> t.problems().isEmpty() ? new Tried(t.plan(), t.problems(), trial.score(t.plan(), input, memory, SAMPLES)) : t);
+        out.sort(ORDER);
         List<RoundPlan> more = new ArrayList<>();
         if (!out.isEmpty()) {
             more.addAll(improvements(b, out.get(0).plan()));
@@ -84,26 +88,28 @@ public final class PlanDrafts {
     static List<RoundPlan> improvements(Board b, RoundPlan best) {
         List<RoundPlan> out = new ArrayList<>();
         int all = b.ordersPerRound();
+        List<Order> rest = withoutAFiller(best);
         for (PlanetId target : b.placedPlanets()) {
             Optional<Order> spread = spread(b, target);
-            if (spread.isPresent() && best.orders().size() == all
+            if (spread.isPresent() && best.orders().size() == all && !rest.isEmpty()
                     && best.orders().stream().noneMatch(o -> o.type() == OrderKind.MOBILIZE && o.planet().equals(target.name()))) {
-                List<Order> orders = new ArrayList<>(best.orders().subList(0, all - 1));
+                List<Order> orders = new ArrayList<>(rest);
                 orders.add(0, spread.get());
                 out.add(new RoundPlan(best.goal() + ", and hold more of " + target.name(), orders, best.notes()));
             }
         }
-        for (Base base : b.basesOf(b.me())) {
-            if (best.orders().size() < all || PlanTrial.enemiesInReach(b, base.planet()) == 0) {
+        // The reserve belongs where most of them can come first.
+        for (Base base : b.basesOf(b.me()).stream()
+                .sorted(Comparator.comparingInt((Base x) -> -PlanTrial.enemiesInReach(b, x.planet()))).toList()) {
+            if (best.orders().size() < all || rest.isEmpty() || PlanTrial.enemiesInReach(b, base.planet()) == 0) {
                 continue;
             }
             String at = base.planet().name();
-            List<Order> butTheLast = best.orders().subList(0, all - 1);
-            List<Order> reserve = new ArrayList<>(butTheLast);
+            List<Order> reserve = new ArrayList<>(rest);
             reserve.add(new Order(OrderKind.MOBILIZE, at, "Take back whatever he takes here", List.of(), List.of()));
             out.add(new RoundPlan(best.goal() + ", with a reserve on " + at, reserve, best.notes()));
             if (b.broodWar() && b.enemyUnitsIn(base.planet(), base.areaIndex()).isEmpty()) {
-                List<Order> guard = new ArrayList<>(butTheLast);
+                List<Order> guard = new ArrayList<>(rest);
                 guard.add(new Order(OrderKind.DEFEND, at, "A guard token on the base", List.of(new Move("any", 0, "", RoundPlan.ANY_AREA,
                         base.areaIndex())), List.of()));
                 out.add(new RoundPlan(best.goal() + ", with a guard on " + at, guard, best.notes()));
@@ -121,20 +127,38 @@ public final class PlanDrafts {
         return out;
     }
 
-    /** Two plans in one round, for whoever plays two factions' pieces and places eight orders ({@code SCEN-BW-340}). */
+    /** The plan's orders but the last one that is only work at home, and none if all are what the plan is about. */
+    private static List<Order> withoutAFiller(RoundPlan best) {
+        for (int i = best.orders().size() - 1; i >= 0; i--) {
+            if (best.orders().get(i).moves().isEmpty() && best.orders().get(i).buys().isEmpty()) {
+                List<Order> out = new ArrayList<>(best.orders());
+                out.remove(i);
+                return out;
+            }
+        }
+        return List.of();
+    }
+
+    /** Two plans in one round, where their orders fit in: a conquest area here and one there, or more ({@code SCEN-BW-340}). */
     private static Optional<RoundPlan> together(Board b, RoundPlan one, RoundPlan other) {
         List<Order> core = new ArrayList<>(aimed(one));
         core.addAll(aimed(other));
-        if (core.size() > b.ordersPerRound() || b.ordersPerRound() == 4 || aimed(one).isEmpty() || aimed(other).isEmpty()) {
+        if (core.size() > b.ordersPerRound() || b.basesOf(b.me()).isEmpty() || aimed(one).isEmpty() || aimed(other).isEmpty()) {
             return Optional.empty();
         }
-        PlanetId home = b.basesOf(b.me()).stream().map(Base::planet).max(Comparator.comparingInt(b::planetValue)).orElseThrow();
+        PlanetId home = home(b);
         return Optional.of(plan(one.goal() + "; " + other.goal(), core, b, home));
     }
 
     /** The orders a plan is about, without the work at home that fills it up. */
     private static List<Order> aimed(RoundPlan p) {
         return p.orders().stream().filter(o -> !o.moves().isEmpty() || !o.buys().isEmpty()).toList();
+    }
+
+    /** The base that brings in the most: a rich planet shared with an enemy who holds its areas is no home. */
+    private static PlanetId home(Board b) {
+        return b.basesOf(b.me()).stream().map(Base::planet).max(Comparator.comparingInt((PlanetId p) -> IntStream.range(0, b.areaCount(p))
+                .filter(a -> b.controls(b.me(), p, a) || b.isEmpty(p, a) && !b.hasEnemyBaseOn(p)).map(a -> b.areaValue(p, a)).sum())).orElseThrow();
     }
 
     static List<RoundPlan> drafts(Board b) {
@@ -149,10 +173,14 @@ public final class PlanDrafts {
             }
             return out;
         }
-        PlanetId home = bases.stream().map(Base::planet).max(Comparator.comparingInt(b::planetValue)).orElseThrow();
+        PlanetId home = home(b);
         Order research = new Order(OrderKind.RESEARCH, home.name(), "Combat cards and a technology", List.of(), List.of());
         Order build = new Order(OrderKind.BUILD, home.name(), "Spend the workers at home", List.of(), List.of());
 
+        BiConsumer<String, List<Order>> offer = (name, core) -> {
+            out.add(plan(name, core, b, home));
+            late(b, name, core, home).ifPresent(out::add);
+        };
         out.add(plan("Build up at home", List.of(build, research), b, home));
         for (Base base : bases) {
             if (!base.planet().equals(home)) {
@@ -179,21 +207,36 @@ public final class PlanDrafts {
                 }
                 expand(b, from, target).ifPresent(orders -> {
                     out.add(plan("Found a base on " + target.name(), orders, b, from.planet()));
+                    late(b, "Found a base on " + target.name(), orders, from.planet()).ifPresent(out::add);
                     fannedOut(b, from.planet(), target, orders).ifPresent(wide ->
                             out.add(plan("Found a base on " + target.name() + " and hold the areas around it", wide, b, from.planet())));
                 });
             }
             for (int a = 0; a < b.areaCount(target); a++) {
                 if (!b.enemyUnitsIn(target, a).isEmpty() || b.baseIn(target, a).filter(x -> !b.friendly(x.id().owner())).isPresent()) {
-                    int area = a;
+                    String take = "Take area " + a + " of " + target.name();
                     attack(b, target, a).ifPresent(m -> {
-                        String goal = "Take area " + area + " of " + target.name();
-                        out.add(plan(goal, List.of(m), b, home));
-                        out.add(plan(goal + " with fresh Combat cards", List.of(research, m), b, home));
+                        offer.accept(take, List.of(m));
+                        out.add(plan(take + " with fresh Combat cards", List.of(research, m), b, home));
                     });
+                    if (b.closedToTransports(target, a)) {
+                        landBeside(b, target, a).ifPresent(orders -> offer.accept(take + " from the area beside it", orders));
+                        if (b.broodWar() && !b.hasOffensiveModule()) {
+                            Order module = new Order(OrderKind.BUILD, home.name(), "The Offensive module gets us past Air Support", List.of(),
+                                    List.of(new Buy("offensive", 1, -1, "")));
+                            attackFrom(b, target, a, true).ifPresent(m -> offer.accept(take + " with an Offensive module", List.of(module, m)));
+                        }
+                    }
                 }
             }
-            spread(b, target).ifPresent(m -> out.add(plan("Hold more of " + target.name(), List.of(m), b, home)));
+            for (int a = 0; a < b.areaCount(target); a++) {
+                // One unit there is thrown out again by whoever stands next to it.
+                if (b.isEmpty(target, a) && b.paysByItself(target, a) && !b.enemyUnitsOn(target).isEmpty()) {
+                    String hold = "Hold area " + a + " of " + target.name() + " in force";
+                    attack(b, target, a).ifPresent(m -> offer.accept(hold, List.of(m)));
+                }
+            }
+            spread(b, target).ifPresent(m -> offer.accept("Hold more of " + target.name(), List.of(m)));
         }
         for (PlanetId target : ScenarioAims.destinations(b)) {
             for (PlanetId from : b.placedPlanets()) {
@@ -212,6 +255,22 @@ public final class PlanDrafts {
             bringHome(b, item).ifPresent(orders -> out.add(plan(goal, orders, b, home)));
         }
         return out;
+    }
+
+    /**
+     * The same plan with the work at home first. Points go to whoever stands in a conquest area when
+     * the round ends ({@code REGR-BG-110}), so arriving with the last orders leaves the enemy none to
+     * throw us out again. Empty for a plan that takes no such area.
+     */
+    private static Optional<RoundPlan> late(Board b, String goal, List<Order> core, PlanetId home) {
+        boolean points = core.stream().anyMatch(o -> o.moves().stream()
+                .anyMatch(m -> b.area(new PlanetId(o.planet()), m.toArea()).conquestPoints() * b.conquestPointValue() > 0));
+        List<Order> orders = new ArrayList<>(plan(goal, core, b, home).orders());
+        if (!points || orders.size() == core.size()) {
+            return Optional.empty();
+        }
+        java.util.Collections.rotate(orders, -core.size());
+        return Optional.of(new RoundPlan(goal + " late in the round", orders, ""));
     }
 
     /** Fills the round up with work at home: a Build and a Research first, then one more Build; the bases elsewhere where there are more orders. */
@@ -468,7 +527,7 @@ public final class PlanDrafts {
         return Optional.of(out);
     }
 
-    /** The enemy-free area a base would stand in: room for guards first, then what the area is worth. */
+    /** The enemy-free area a base would stand in: room for guards and what the area is worth, a conquest area before all others. */
     private static int landingArea(Board b, PlanetId target) {
         int best = -1;
         double bestValue = Double.NEGATIVE_INFINITY;
@@ -477,7 +536,7 @@ public final class PlanDrafts {
                     || b.area(target, a).restriction() == AreaRestriction.FLYING_ONLY) {
                 continue;
             }
-            double v = b.area(target, a).unitLimit() * 2 + b.areaValue(target, a) * 0.5 + b.unitsOf(b.me(), target, a).size() * 3;
+            double v = b.area(target, a).unitLimit() * 2 + b.areaValue(target, a) + b.unitsOf(b.me(), target, a).size() * 3;
             if (v > bestValue) {
                 bestValue = v;
                 best = a;
@@ -511,6 +570,13 @@ public final class PlanDrafts {
         // Whoever stands where a scenario is lost stays there.
         List<UnitLocation.InArea> keeps = ScenarioAims.keeps(b, b.me());
         units.removeIf(u -> u.inArea().filter(keeps::contains).isPresent());
+        // One stays on every area that pays for it: points given up here are points not won there.
+        for (int a = 0; a < b.areaCount(from); a++) {
+            int held = a;
+            if (a != baseArea && b.paysByItself(from, a) && b.enemyUnitsIn(from, a).isEmpty()) {
+                units.stream().filter(u -> b.areaIndexOf(u) == held).min(Comparator.comparingDouble(u -> b.strength(u.id()))).ifPresent(units::remove);
+            }
+        }
         // Units outside the base area go first, and the strongest of them.
         units.sort(Comparator.comparing((Unit u) -> b.areaIndexOf(u) == baseArea).thenComparing(u -> -b.strength(u.id())));
         int atBase = baseArea < 0 ? 0 : b.unitsOf(b.me(), from, baseArea).size();
@@ -551,12 +617,16 @@ public final class PlanDrafts {
         };
     }
 
-    /** Everything in reach that can be spared, when that is more than what stands there. */
+    /** Everything in reach that can be spared, when that is more than what stands there; past Air Support only by whoever is on the planet already. */
     private static Optional<Order> attack(Board b, PlanetId target, int area) {
+        return attackFrom(b, target, area, !b.closedToTransports(target, area) || b.hasOffensiveModule());
+    }
+
+    private static Optional<Order> attackFrom(Board b, PlanetId target, int area, boolean overRoads) {
         int room = b.area(target, area).unitLimit() + 2;
         List<Move> moves = new ArrayList<>(spare(b, target, target, area, room));
         int count = moves.stream().mapToInt(Move::count).sum();
-        for (RouteId r : b.transportRoutesOf(b.me(), target)) {
+        for (RouteId r : overRoads ? b.transportRoutesOf(b.me(), target) : List.<RouteId>of()) {
             for (PlanetId other : b.routePlanets(r)) {
                 if (!other.equals(target) && count < room) {
                     List<Move> more = spare(b, other, target, area, room - count);
@@ -568,8 +638,48 @@ public final class PlanDrafts {
         if (count == 0 || count <= b.enemyUnitsIn(target, area).size()) {
             return Optional.empty();
         }
-        return Optional.of(new Order(OrderKind.MOBILIZE, target.name(), "Attack area " + area + " with everything that can be spared",
+        return Optional.of(new Order(OrderKind.MOBILIZE, target.name(), "Into area " + area + " with everything that can be spared",
                 moves, List.of()));
+    }
+
+    /**
+     * Past Air Support: everybody lands in another area of the planet ({@code MOD-BG-060}, {@code
+     * MOD-BG-070}), and a second Mobilize takes them into the one that counts. The area most of them
+     * fit into, over the roads there are or the first one a base can build.
+     */
+    private static Optional<List<Order>> landBeside(Board b, PlanetId target, int goal) {
+        List<PlanetId> roads = b.transportRoutesOf(b.me(), target).stream().flatMap(r -> b.routePlanets(r).stream())
+                .filter(p -> !p.equals(target)).distinct().sorted(Comparator.comparing(PlanetId::name)).toList();
+        List<List<PlanetId>> starts = new ArrayList<>();
+        if (roads.isEmpty()) {
+            b.basesOf(b.me()).stream().map(Base::planet).filter(p -> b.adjacent(p).contains(target)).forEach(p -> starts.add(List.of(p)));
+        } else {
+            starts.add(roads);
+        }
+        List<Order> best = null;
+        int most = b.enemyUnitsIn(target, goal).size();
+        for (List<PlanetId> from : starts) {
+            for (int a = 0; a < b.areaCount(target); a++) {
+                if (a == goal || !b.enemyUnitsIn(target, a).isEmpty() || !b.mayEnter(target, a) || b.closedToTransports(target, a)) {
+                    continue;
+                }
+                List<Move> landing = new ArrayList<>();
+                int landed = b.unitsOf(b.me(), target, a).size();
+                for (PlanetId p : from) {
+                    List<Move> more = spare(b, p, target, a, b.area(target, a).unitLimit() - landed);
+                    landing.addAll(more);
+                    landed += more.stream().mapToInt(Move::count).sum();
+                }
+                Optional<List<Order>> way = overRoad(b, from.get(0), target, landing, "Land beside area " + goal + ", which Air Support closes to transports");
+                if (landed > most && way.isPresent()) {
+                    most = landed;
+                    best = new ArrayList<>(way.get());
+                    best.add(new Order(OrderKind.MOBILIZE, target.name(), "Then take area " + goal,
+                            List.of(new Move("any", landed, target.name(), a, goal)), List.of()));
+                }
+            }
+        }
+        return Optional.ofNullable(best);
     }
 
     /** One unit that can be spared, here or one transport away, into each empty area that pays for standing in it. */

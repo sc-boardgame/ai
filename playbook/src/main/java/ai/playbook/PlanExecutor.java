@@ -563,9 +563,10 @@ public final class PlanExecutor {
 
     /** The reserve's next unit, then the pass that starts its battle. */
     private static Optional<Decision> reserve(Situation s, Strike to) {
+        boolean closed = s.context().frame(Frame.MobilizeFrame.class).map(f -> s.board().closedToTransports(f.planet(), to.area())).orElse(false);
         for (Command c : s.input().legal()) {
             if (c instanceof Command.MoveUnit m && m.destAreaIndex() == to.area() && to.units().contains(m.unit())
-                    || c instanceof Command.TransportUnit t && !t.useOffensiveModule() && t.destAreaIndex() == to.area() && to.units().contains(t.unit())) {
+                    || c instanceof Command.TransportUnit t && t.useOffensiveModule() == closed && t.destAreaIndex() == to.area() && to.units().contains(t.unit())) {
                 return Optional.of(s.decide(c, NAME + ".reserve"));
             }
         }
@@ -638,6 +639,10 @@ public final class PlanExecutor {
         }
         if (!from.equals(planet) && b.transportRoutesOf(b.me(), planet).stream().noneMatch(r -> b.routePlanets(r).contains(from))) {
             return "you have no transport between the two planets";
+        }
+        if (!from.equals(planet) && b.closedToTransports(planet, m.toArea()) && !b.hasOffensiveModule()) {
+            return "an enemy base with Air Support keeps transports out of that area: land in another area of the planet and walk in with a "
+                    + "second Mobilize" + (b.broodWar() ? ", or build an Offensive module first" : "");
         }
         return switch (b.area(planet, m.toArea()).restriction()) {
             case FLYING_ONLY -> "the area takes flying units only, or is full";

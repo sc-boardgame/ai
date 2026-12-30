@@ -17,6 +17,8 @@ import engine.event.Event;
 import engine.query.ScenarioQuery;
 import engine.state.Frame;
 import engine.state.GameState;
+import engine.state.ModuleType;
+import engine.state.Player;
 import engine.state.PlayerId;
 import engine.state.Ruleset;
 import engine.state.Variant;
@@ -70,6 +72,18 @@ public final class Games {
     public static GameState newGame(long seed, boolean broodWar, int players, Variant... options) {
         List<PlayerId> seats = IntStream.rangeClosed(1, players).mapToObj(i -> new PlayerId("player" + i)).toList();
         return GameState.newGame(TreePVector.from(seats), new Ruleset(broodWar, HashTreePSet.from(List.of(options))), seed);
+    }
+
+    /** {@code state} with one more module of the type for {@code player}. */
+    public static GameState withModule(GameState s, PlayerId player, ModuleType module) {
+        Player p = s.players().get(player);
+        Player richer = new Player(p.id(), p.faction(), p.conquestPoints(), p.workerPool(), p.buildingLevels(),
+                p.moduleCounts().plus(module, p.moduleCounts().getOrDefault(module, 0) + 1), p.combatCardDrawPile(), p.hand(), p.discardPile(),
+                p.technologyDeck(), p.playAreaTechnologies(), p.eliminated(), p.resourceTokens(), p.chosenLeadershipCards(),
+                p.leadershipCardsInPlayArea(), p.specialOrderPool(), p.armedLeadershipCards(), p.lostComponents());
+        return new GameState(s.flow(), s.rng(), s.ruleset(), s.players().plus(player, richer), s.planets(), s.routes(), s.units(), s.orders(),
+                s.orderStacks(), s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(), s.eventDeck(), s.guardTokens(),
+                s.conquestPointTokens(), s.transportImmunity(), s.scenarioItems(), s.forfeited(), s.undoPoints());
     }
 
     /** Called with every decision a bot makes while a game is driven, so a test can assert on it. */
