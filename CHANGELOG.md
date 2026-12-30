@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/sc-boardgame/ai/compare/v0.14.0...v0.15.0) (2026-12-30)
+
+
+### Features
+
+* let the basic AI play for conquest points and past Air Support ([#51](https://github.com/sc-boardgame/ai/issues/51)) ([c19de99](https://github.com/sc-boardgame/ai/commit/c19de992ecce221b4cc11d40a27bbd695ecfc70f))
+
 ## [0.14.0](https://github.com/sc-boardgame/ai/compare/v0.13.2...v0.14.0) (2026-12-29)
 
 
