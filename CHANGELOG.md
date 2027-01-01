@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/sc-boardgame/ai/compare/v0.16.0...v0.17.0) (2027-01-01)
+
+
+### Features
+
+* let an AI be switched off and keep count of its tokens ([#57](https://github.com/sc-boardgame/ai/issues/57)) ([88f1291](https://github.com/sc-boardgame/ai/commit/88f1291a7a2dfb4f2ef0055d1c58c6dee7a5b0da))
+
+
+### Bug Fixes
+
+* let an AI play on after its game server restarts ([#55](https://github.com/sc-boardgame/ai/issues/55)) ([78491d2](https://github.com/sc-boardgame/ai/commit/78491d2914c9b9313ce292115c66ff973a919e92))
+
 ## [0.16.0](https://github.com/sc-boardgame/ai/compare/v0.15.0...v0.16.0) (2027-01-01)
 
 
