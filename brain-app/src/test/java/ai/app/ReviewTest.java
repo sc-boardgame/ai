@@ -25,7 +25,7 @@ class ReviewTest {
     private void serve(Review review) throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/review", review);
-        server.createContext("/notes", Main.notes(() -> new Notes.Log("log-1", List.of(CHANGE))));
+        server.createContext("/notes", Main.json(() -> new Notes.Log("log-1", List.of(CHANGE))));
         server.start();
     }
 

@@ -5,6 +5,7 @@ import ai.api.SituationReport;
 import ai.api.TableTalk;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 /**
  * The brain's side of the §7.5 API (docs/architecture.md §7.5): ask for one plan and wait for it.
@@ -32,6 +33,11 @@ public interface StrategistClient {
     /** Puts the in-game chat to the strategist and waits for what to say. */
     default TableTalk.Answer talk(TableTalk talk, Duration patience) {
         return TableTalk.Answer.none("no API key");
+    }
+
+    /** The tokens used in this game so far, as far as they count towards its cap; empty if nobody can say. */
+    default OptionalLong tokensUsed() {
+        return OptionalLong.empty();
     }
 
     /** A client with no strategist behind it. */

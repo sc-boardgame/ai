@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,9 +47,9 @@ class StrategistServerTest {
         RecordedStrategist strategist = new RecordedStrategist(List.of(
                 new Recording("game-1", "player1", 42, CallKind.DEEP, Optional.of(plan), "", plan.usage()),
                 new Recording("game-1", "player1", 43, CallKind.REPAIR, Optional.empty(), "refusal", new Usage("claude-sonnet-5", 500, 0, 0, 3))));
-        meter = new TokenMeter(1_000_000);
+        meter = new TokenMeter(1_000_000, 5_000);
         Scheduler scheduler = new Scheduler(new BudgetedStrategist(strategist, meter), PlanRequest::of);
-        server = new StrategistServer(scheduler, t -> new TableTalk.Answer("heard " + t.chat().size(), "", "", false), new Metrics(scheduler, meter), 0);
+        server = new StrategistServer(scheduler, t -> new TableTalk.Answer("heard " + t.chat().size(), "", "", false), new Metrics(scheduler, meter), meter::spent, 0);
         server.start();
     }
 
@@ -129,6 +130,16 @@ class StrategistServerTest {
         assertEquals(notebook, Main.notebook(Map.of("SC_NOTEBOOK", file.toString())));
         java.nio.file.Files.writeString(file, "{");
         assertEquals(Notebook.EMPTY, Main.notebook(Map.of("SC_NOTEBOOK", file.toString())));
+    }
+
+    @Test
+    void theTokensUsedIncludeThoseFromBeforeTheStart() throws Exception {
+        HttpStrategistClient client = new HttpStrategistClient(server.uri());
+        assertEquals(OptionalLong.of(5_000), client.tokensUsed());
+        meter.add("game-1", "player1", new Usage("claude-opus-5", 100, 0, 0, 20));
+        assertEquals(OptionalLong.of(5_120), client.tokensUsed());
+        server.close();
+        assertEquals(OptionalLong.empty(), client.tokensUsed());
     }
 
     @Test

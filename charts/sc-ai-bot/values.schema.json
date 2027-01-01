@@ -8,6 +8,7 @@
   "properties": {
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
+    "suspended": { "type": "boolean" },
 
     "seat": {
       "type": "object",
@@ -121,6 +122,7 @@
         },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "tokenCap": { "type": "integer", "minimum": 0 },
+        "tokensUsed": { "type": "integer", "minimum": 0 },
         "models": {
           "type": "object",
           "additionalProperties": { "type": "string", "minLength": 1 },

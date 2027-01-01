@@ -28,6 +28,7 @@ deletes all of them.
 | `openai-values.yaml` | The same seat with another provider: its name reaches the strategist, and its key the variable that provider's client reads. |
 | `minimal-values.yaml` | Only the four values with no sensible default. Proves the claim that "anything the manager does not set must have a working default in the chart" — a claim that is otherwise just hope. |
 | `offline-values.yaml` | A seat with `strategist.mode: "null"`, no Service and no NetworkPolicy. Nothing here is how a real game runs; it exists so a change that quietly makes a provider credential mandatory, or the chart OpenShift-only, fails in CI rather than the next time someone tries to smoke-test a bot without an API key. |
+| `suspended-values.yaml` | A seat of a suspended game: no pod, and the tokens it has used so far are kept. |
 
 ## Keeping `manager-values.yaml` honest
 

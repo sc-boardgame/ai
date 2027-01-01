@@ -11,6 +11,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * {@link StrategistClient} over HTTP to the strategist container (docs/architecture.md §7.2,
@@ -63,6 +64,21 @@ public final class HttpStrategistClient implements StrategistClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return TableTalk.Answer.none("interrupted");
+        }
+    }
+
+    @Override
+    public OptionalLong tokensUsed() {
+        try {
+            HttpResponse<String> answer = http.send(HttpRequest.newBuilder(base.resolve("v1/usage"))
+                    .timeout(Duration.ofSeconds(2)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            return answer.statusCode() == 200 && Json.read(answer.body(), Map.class).get("tokens") instanceof Number tokens
+                    ? OptionalLong.of(tokens.longValue()) : OptionalLong.empty();
+        } catch (IOException | IllegalArgumentException e) {
+            return OptionalLong.empty();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return OptionalLong.empty();
         }
     }
 

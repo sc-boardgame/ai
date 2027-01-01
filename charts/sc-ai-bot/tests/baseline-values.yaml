@@ -23,6 +23,7 @@
 
 nameOverride: ""
 fullnameOverride: ""
+suspended: false
 
 seat:
   gameId: ""

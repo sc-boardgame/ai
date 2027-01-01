@@ -599,7 +599,8 @@ to judge: it is proven once a second game confirms it. Every plan can carry `les
 contradict, merge, remove), written as soon as the game shows something. The seat keeps them in its
 `Notes` (`SC_NOTES`), is reminded of them with every call and can take its own back. `GET /notes`
 on the health port returns everything written so far, for the manager only: it can give away what the
-seat holds. `/review` hands the same over once the game is over, for managers before 0.19.0. What
+seat holds. `GET /usage` returns the tokens the seat has used of its cap; whoever stops the pod hands the
+number to the next one (`strategist.tokensUsed` in the chart, `SC_TOKENS_USED`). `/review` hands the notes over once the game is over, for managers before 0.19.0. What
 becomes of the notes is the manager's to decide.
 
 **The in-game chat.** `TableChat` (brain-app) answers what people write and comments on the seat's own

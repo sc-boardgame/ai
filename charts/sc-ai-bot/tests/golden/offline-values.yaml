@@ -33,8 +33,8 @@ metadata:
     sc-boardgame.io/game-id: "9f3c1a2b-4d5e-6f70-8192-a3b4c5d6e7f8"
     sc-boardgame.io/seat: "player4"
 spec:
-  # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
-  # would submit commands the first did not expect and each would see the other's as its own.
+  # EXACTLY ONE, or none while the game is suspended. One seat has one player: a second brain on
+  # the same seat token would submit commands the first did not expect and each would see the other's as its own.
   replicas: 1
   revisionHistoryLimit: 3
   strategy:

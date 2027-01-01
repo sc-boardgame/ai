@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 /**
  * The brain ↔ strategist API of docs/architecture.md §7.5 on the JDK's HTTP server:
@@ -27,6 +28,7 @@ import java.util.function.Function;
  * /v1/plans/wait?seat=&seq=&callKind=&timeoutMs=} (the long-poll: 200 with the plan, or 404 with the reason there is none),
  * {@code GET /v1/plans/latest?seat=} (200 or 404),
  * {@code POST /v1/chat} (200 with what to say in the in-game chat),
+ * {@code GET /v1/usage} (the tokens used in this game so far, as {@code {"tokens":1234}}),
  * {@code GET /healthz} and {@code GET /metrics}.
  * Handlers run on virtual threads so long-polls do not starve each other. Inside a pod there is no
  * auth (§7.5).
@@ -38,7 +40,7 @@ public final class StrategistServer implements AutoCloseable {
     private final Metrics metrics;
     private final HttpServer server;
 
-    public StrategistServer(Scheduler scheduler, Function<TableTalk, TableTalk.Answer> talker, Metrics metrics, int port) throws IOException {
+    public StrategistServer(Scheduler scheduler, Function<TableTalk, TableTalk.Answer> talker, Metrics metrics, LongSupplier tokens, int port) throws IOException {
         this.scheduler = scheduler;
         this.talker = talker;
         this.metrics = metrics;
@@ -48,6 +50,7 @@ public final class StrategistServer implements AutoCloseable {
         server.createContext("/v1/plans/wait", this::wait);
         server.createContext("/v1/plans/latest", this::latest);
         server.createContext("/v1/chat", this::chat);
+        server.createContext("/v1/usage", ex -> respond(ex, 200, "application/json", "{\"tokens\":" + tokens.getAsLong() + "}"));
         server.createContext("/healthz", ex -> respond(ex, 200, "application/json", "{\"ok\":true}"));
         server.createContext("/metrics", ex -> respond(ex, 200, "text/plain; version=0.0.4", metrics.render()));
     }
