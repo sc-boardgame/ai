@@ -57,8 +57,16 @@ public final class Main {
     private Main() {
     }
 
-    public static void main(String[] args) throws Exception {
-        Map<String, String> env = System.getenv();
+    public static void main(String[] args) {
+        try {
+            play(System.getenv());
+        } catch (Throwable e) {
+            e.printStackTrace();
+            System.exit(1); // the health server would keep the process up, and nobody would restart it
+        }
+    }
+
+    private static void play(Map<String, String> env) throws Exception {
         URI base = URI.create(require(env, "SC_BASE"));
         PlayerId seat = new PlayerId(require(env, "SC_SEAT"));
         String token = tokenFor(env, seat);

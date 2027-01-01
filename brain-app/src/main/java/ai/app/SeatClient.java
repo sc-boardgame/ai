@@ -11,6 +11,7 @@ import ai.brain.seat.SeatInput;
 import ai.brain.seat.SeatMemory;
 import ai.brain.wire.WireCodec;
 import ai.tactician.TacticalBot;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import engine.catalog.CatalogFixtures;
 import engine.command.Command;
@@ -59,6 +60,19 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     /** The server may be gone for good after the game, and the brain stays up. */
     private static final long LONGEST_RECONNECT_MS = 4_000;
 
+    /** The server is up and answers something nobody expects: asking again would not help. */
+    private static final class UnexpectedAnswer extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        UnexpectedAnswer(String message) {
+            super(message);
+        }
+    }
+
+    /** A command whose answer never came, and where the memory stood when it was sent. */
+    private record Unanswered(UnaryOperator<SeatMemory> remember, long seq) {
+    }
+
     /** How a run ended. */
     public record Outcome(String phase, int commands, int rejections, long lastSeq) {
     }
@@ -89,6 +103,9 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
     private int commands;
     private int rejections;
     private int consecutiveRejections;
+    private Unanswered unanswered;
+    /** The wait before the next attempt while the server is away; 0 while it answers. */
+    private long away;
 
     public SeatClient(URI base, String token, Bot bot, Journal journal, Pacing pacing, Duration pollInterval) {
         this.base = base.toString().endsWith("/") ? base : URI.create(base + "/");
@@ -153,22 +170,36 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         openStream(snapshot.seq());
     }
 
-    /** Plays until the game is over (or the client is closed). */
+    /** Plays until the game is over (or the client is closed), and waits for a server that is away: it may be restarting. */
     public Outcome run() throws IOException, InterruptedException {
-        try {
-            return play();
-        } catch (IOException e) {
-            if (closed.get()) {
-                return new Outcome("CLOSED", commands, rejections, appliedSeq); // closing cut the request short
+        while (true) {
+            try {
+                return play();
+            } catch (UnexpectedAnswer | JsonProcessingException e) {
+                throw e;
+            } catch (IOException e) {
+                if (closed.get()) {
+                    return new Outcome("CLOSED", commands, rejections, appliedSeq); // closing cut the request short
+                }
+                if (away == 0) {
+                    System.out.println("ai-brain: the game server is away (" + e + "); waiting for it");
+                }
+                away = Math.clamp(away * 2, RECONNECT_MS, LONGEST_RECONNECT_MS);
+                Thread.sleep(away);
             }
-            throw e;
         }
     }
 
     private Outcome play() throws IOException, InterruptedException {
+        settle();
         while (!closed.get()) {
             drainEvents();
-            if (gameOver()) {
+            boolean over = gameOver();
+            if (away > 0) {
+                System.out.println("ai-brain: the game server is back");
+                away = 0;
+            }
+            if (over) {
                 WireCodec.ViewSnapshot last = WireCodec.decodeViewEnvelope(getJson("api/view", true));
                 catchUp(last.seq());
                 return new Outcome("GAME_OVER", commands, rejections, appliedSeq);
@@ -198,6 +229,19 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
             submit(decision, legal, snapshot.seq());
         }
         return new Outcome("CLOSED", commands, rejections, appliedSeq);
+    }
+
+    /** Finds out whether the command that got no answer was carried out. If so the memory takes it in before its events, as in {@link #post}. */
+    private void settle() throws IOException, InterruptedException {
+        if (unanswered == null) {
+            return;
+        }
+        if (WireCodec.decodeViewEnvelope(getJson("api/view", true)).seq() > unanswered.seq()) {
+            memory = unanswered.remember().apply(memory);
+            clock.moved();
+            commands++;
+        }
+        unanswered = null;
     }
 
     /**
@@ -294,7 +338,9 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                     .timeout(Duration.ofSeconds(30))
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
+            unanswered = new Unanswered(remember, appliedSeq);
             HttpResponse<String> response = send(request);
+            unanswered = null;
             switch (response.statusCode()) {
                 case 200 -> {
                     clock.moved();
@@ -325,7 +371,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                     throw new IllegalStateException("the server takes no more commands from this seat: " + response.body());
                 }
                 case 401, 403 -> throw new IllegalStateException("seat token refused (" + response.statusCode() + ")");
-                default -> throw new IOException("POST /api/commands -> " + response.statusCode() + ": " + response.body());
+                default -> throw new UnexpectedAnswer("POST /api/commands -> " + response.statusCode() + ": " + response.body());
             }
         }
     }
@@ -449,8 +495,11 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
         if (response.statusCode() == 401 || response.statusCode() == 403) {
             throw new IllegalStateException("seat token refused for " + path + " (" + response.statusCode() + ")");
         }
+        if (response.statusCode() == 503) {
+            throw new IOException("GET " + path + " -> 503");
+        }
         if (response.statusCode() != 200) {
-            throw new IOException("GET " + path + " -> " + response.statusCode() + ": " + response.body());
+            throw new UnexpectedAnswer("GET " + path + " -> " + response.statusCode() + ": " + response.body());
         }
         return WireCodec.mapper().readTree(response.body());
     }
