@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/sc-boardgame/ai/compare/v0.15.0...v0.16.0) (2027-01-01)
+
+
+### Features
+
+* let teams choose their factions ([#53](https://github.com/sc-boardgame/ai/issues/53)) ([51f02f0](https://github.com/sc-boardgame/ai/commit/51f02f0a33626deafb167101c682c55ab91aecf8))
+
 ## [0.15.0](https://github.com/sc-boardgame/ai/compare/v0.14.0...v0.15.0) (2026-12-30)
 
 
