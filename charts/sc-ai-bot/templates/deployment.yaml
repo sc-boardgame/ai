@@ -12,9 +12,9 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  # EXACTLY ONE, and not a value. One seat has one player: a second brain on the same seat token
-  # would submit commands the first did not expect and each would see the other's as its own.
-  replicas: 1
+  # EXACTLY ONE, or none while the game is suspended. One seat has one player: a second brain on
+  # the same seat token would submit commands the first did not expect and each would see the other's as its own.
+  replicas: {{ if .Values.suspended }}0{{ else }}1{{ end }}
   revisionHistoryLimit: 3
   strategy:
     # Recreate, for the same reason: a rolling update deliberately runs two pods at once.
@@ -173,6 +173,10 @@ spec:
               # through Helm's float64 pipeline, and `Long.parseLong("2e+06")` is a container
               # that exits at start.
               value: {{ int64 .Values.strategist.tokenCap | quote }}
+            {{- with .Values.strategist.tokensUsed }}
+            - name: SC_TOKENS_USED
+              value: {{ int64 . | quote }}
+            {{- end }}
             {{- range $kind, $model := .Values.strategist.models }}
             - name: SC_MODEL_{{ $kind | upper }}
               value: {{ $model | quote }}

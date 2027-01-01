@@ -43,6 +43,9 @@ seat:
   # game watchable; `off` is as fast as the engine allows and is what the arena uses.
   pacing: brisk
 
+# true stops this AI and keeps its seat, while its game is suspended.
+suspended: false
+
 # ── The game server this seat plays at ──────────────────────────────────────────────────────
 game:
   # SC_BASE. **The in-cluster Service URL**, e.g.
@@ -121,6 +124,8 @@ strategist:
   # SC_TOKEN_CAP: tokens this seat may spend before it silently falls back to the plans
   # written by rule for the rest of the game. `0` removes the cap.
   tokenCap: 2000000
+  # SC_TOKENS_USED: how many of them the seat had used when it was last suspended.
+  tokensUsed: 0
   # SC_MODEL_<KIND> and SC_EFFORT_<KIND> overrides: `deep` is the round's plan; `revise`,
   # `repair` and `choice` follow its model, and all but `repair` its effort, unless named themselves.
   # `chat`, the in-game chat, has a small model of its own and no effort setting.

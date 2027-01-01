@@ -23,8 +23,10 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -45,7 +47,7 @@ import java.util.function.Supplier;
  *   <li>{@code SC_PACING} — {@code off} | {@code brisk} (default) | {@code normal}</li>
  *   <li>{@code SC_JOURNAL} — path of a JSON-lines decision journal (default: none)</li>
  *   <li>{@code SC_NOTES} — a file with what the seat has written down for the notebook, which then survives a restart (default: kept in memory)</li>
- *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz}, {@code /metrics}, {@code /notes} and {@code /review} (default 8080; {@code 0} disables). With it the
+ *   <li>{@code SC_HEALTH_PORT} — port of {@code /healthz}, {@code /metrics}, {@code /notes}, {@code /usage} and {@code /review} (default 8080; {@code 0} disables). With it the
  *       brain stays up after the game to hand over its notes ({@link Review}); without it, it exits</li>
  *   <li>{@code SC_WAIT_FOR_GAME} — seconds to keep retrying a game server that is not answering
  *       yet, because the seat was filled while the game was still being provisioned (default 600;
@@ -82,7 +84,7 @@ public final class Main {
         Pacing pacing = Pacing.named(env.get("SC_PACING"));
 
         try (SeatClient client = new SeatClient(base, token, bot, journal, pacing, Duration.ofMillis(1500))) {
-            HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get, review, () -> bot.notes().log());
+            HttpServer health = health(Integer.parseInt(env.getOrDefault("SC_HEALTH_PORT", "8080")), client, planned::get, review, () -> bot.notes().log(), strategist::tokensUsed);
             Metrics.expose(health, journal, client);
             System.out.println("ai-brain: seat " + seat.leader() + " on " + base + " strategist=" + env.getOrDefault("SC_STRATEGIST_URL", "none"));
             TableChat chat = new TableChat(seat, CatalogFixtures.m1Stub(), client, strategist, planner(bot), gameId(env, seat), System::nanoTime);
@@ -198,7 +200,8 @@ public final class Main {
     }
 
     /** {@code GET /healthz}: 200 while the event stream is connected and fresh and once the game is over, 503 otherwise. */
-    static HttpServer health(int port, SeatClient client, Supplier<Thinking> planned, Review review, Supplier<Notes.Log> notes) throws IOException {
+    static HttpServer health(int port, SeatClient client, Supplier<Thinking> planned, Review review, Supplier<Notes.Log> notes,
+                             Supplier<OptionalLong> tokens) throws IOException {
         if (port <= 0) {
             return null;
         }
@@ -216,15 +219,22 @@ public final class Main {
             }
         });
         server.createContext("/review", review);
-        server.createContext("/notes", notes(notes));
+        server.createContext("/notes", json(notes::get));
+        server.createContext("/usage", json(() -> {
+            OptionalLong used = tokens.get();
+            return Collections.singletonMap("tokens", used.isPresent() ? used.getAsLong() : null);
+        }));
         server.start();
         return server;
     }
 
-    /** {@code GET /notes}: what the seat has written for the notebook so far. For the manager only, never for a player. */
-    static HttpHandler notes(Supplier<Notes.Log> notes) {
+    /**
+     * For the manager only, never for a player. {@code GET /notes}: what the seat has written for the notebook so far.
+     * {@code GET /usage}: {@code {"tokens":1234}}, what it has used of its cap, or {@code null} if nobody can say.
+     */
+    static HttpHandler json(Supplier<Object> answer) {
         return exchange -> {
-            byte[] out = Json.write(notes.get()).getBytes(StandardCharsets.UTF_8);
+            byte[] out = Json.write(answer.get()).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, out.length);
             try (var body = exchange.getResponseBody()) {

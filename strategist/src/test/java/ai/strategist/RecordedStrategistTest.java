@@ -73,5 +73,7 @@ class RecordedStrategistTest {
         assertEquals("token cap reached for game game-1", capped.reason());
         assertEquals(300, meter.total().total(), "a capped call costs nothing");
         assertEquals(false, new TokenMeter(0).exhausted("game-1"), "no cap");
+        assertEquals(List.of(false, true), List.of(new TokenMeter(300, 299).exhausted("game-1"), new TokenMeter(300, 300).exhausted("game-1")),
+                "what was used before a restart counts");
     }
 }
