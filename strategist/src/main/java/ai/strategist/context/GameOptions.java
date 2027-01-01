@@ -98,7 +98,7 @@ final class GameOptions {
             } + "unplayed_overmind is a Zerg force nobody plays: before each Planning Phase it builds on every planet where it has a base, "
                     + "and once the PSI_EMITTER is on dylar_iv it also moves to torus or dylar_iv, destroying whoever stands in "
                     + "the area it enters. It draws no Event cards, never retreats and defends with two Combat cards more than it has units.";
-            case RANDOMIZED_FACTIONS, MORE_STARTING_PLANET_TOKENS, UNDO, AI_FACTIONS_LAST -> null;
+            case RANDOMIZED_FACTIONS, MORE_STARTING_PLANET_TOKENS, UNDO, AI_FACTIONS_LAST, TEAMS_CHOOSE_FACTIONS -> null;
         });
     }
 }

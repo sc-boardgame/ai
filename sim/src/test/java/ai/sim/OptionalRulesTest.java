@@ -33,6 +33,7 @@ class OptionalRulesTest {
                 new Game(2, true, Variant.GALACTIC_CONQUEST),
                 new Game(4, false, Variant.TEAM_PLAY),
                 new Game(4, true, Variant.TEAM_PLAY, Variant.GALACTIC_CONQUEST),
+                new Game(4, true, Variant.TEAM_PLAY, Variant.TEAMS_CHOOSE_FACTIONS),
                 new Game(3, true, Variant.RANDOMIZED_FACTIONS, Variant.MORE_STARTING_PLANET_TOKENS),
                 new Game(2, true, Variant.DISPOSABLE_SPECIAL_ORDERS),
                 new Game(3, true, Variant.LARGER_GALAXY),
