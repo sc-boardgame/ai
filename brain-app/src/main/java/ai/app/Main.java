@@ -61,7 +61,7 @@ public final class Main {
         try {
             play(System.getenv());
         } catch (Throwable e) {
-            e.printStackTrace();
+            System.getLogger("ai-brain").log(System.Logger.Level.ERROR, "the brain failed", e);
             System.exit(1); // the health server would keep the process up, and nobody would restart it
         }
     }
