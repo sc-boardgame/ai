@@ -473,7 +473,7 @@ final class Questions {
 
     private void hero(Command c, PlanetId planet, int areaIndex, Optional<UnitId> destroyed) {
         option("At " + planet.name() + "/" + area(planet, areaIndex) + occupants(planet, areaIndex)
-                + destroyed.map(u -> "; your " + u.type().key() + where(u) + " is destroyed to make room").orElse(""), c);
+                + destroyed.map(u -> "; your " + u.type().key() + where(u) + " is destroyed for it").orElse(""), c);
     }
 
     /** The units at the Warp Gate, which every move offered takes along. */
@@ -594,7 +594,7 @@ final class Questions {
             s = s.replace(t.id().toString(), t.id().owner().leader() + "'s on " + route(t.route()));
         }
         s = java.util.regex.Pattern.compile("RouteId\\[\\w+=(\\d+)\\]").matcher(s).replaceAll(m -> route(new RouteId(Integer.parseInt(m.group(1)))));
-        s = s.replaceAll(",? ?payment=Payment\\[workers=\\{[^}]*\\}, tokens=\\{[^}]*\\}\\]", "").replace("Optional.empty", "none");
+        s = s.replace(", destroyed=[]", "").replaceAll(",? ?payment=Payment\\[workers=\\{[^}]*\\}, tokens=\\{[^}]*\\}\\]", "").replace("Optional.empty", "none");
         for (String before = ""; !before.equals(s); ) {
             before = s;
             s = s.replaceAll("\\b\\w+Id\\[\\w+=([^\\[\\],]+)\\]", "$1");

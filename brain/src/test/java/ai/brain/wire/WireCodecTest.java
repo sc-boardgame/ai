@@ -7,15 +7,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.brain.fixtures.Games;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import engine.catalog.UnitDefId;
 import engine.command.Command;
+import engine.command.EventCardResolution;
 import engine.event.Event;
+import engine.state.EventCardId;
 import engine.state.Frame;
+import engine.state.PlanetId;
 import engine.state.PlayerId;
+import engine.state.UnitId;
 import engine.view.EventRedactor;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.pcollections.HashTreePSet;
+import org.pcollections.PSet;
 
 /** The brain's codec round-trips real views, commands and events through its own two directions. */
 class WireCodecTest {
@@ -118,6 +125,20 @@ class WireCodecTest {
         assertEquals(view.state(), decoded.state());
         older.remove("eventDeckSize");
         assertThrows(WireCodec.WireError.class, () -> WireCodec.decode(PlayerView.class, older));
+    }
+
+    /** A server on an older engine refuses the field, and never offers a gift that would need it. */
+    @Test
+    void anEventCardGiftThatDestroysNothingIsWrittenAsForAnOlderServer() {
+        EventCardId card = Games.CATALOG.eventCards().keySet().iterator().next();
+        UnitId zealot = new UnitId(Games.P1, new UnitDefId("protoss_zealot"), 0);
+        for (PSet<UnitId> destroyed : List.of(HashTreePSet.<UnitId>empty(), HashTreePSet.singleton(zealot))) {
+            Command play = new Command.PlayEventCard(Games.P1, card,
+                    new EventCardResolution.GainUnitsChoice(0, new PlanetId("bhekar_ro"), 1, destroyed));
+            ObjectNode encoded = WireCodec.encodeCommand(play);
+            assertEquals(!destroyed.isEmpty(), encoded.toString().contains("destroyed"));
+            assertEquals(play, WireCodec.decodeCommand(encoded));
+        }
     }
 
     @Test

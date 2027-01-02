@@ -96,7 +96,7 @@ public final class CardPlacementIsmcts {
                     PlayerId actor = null;
                     List<Command> legal = List.of();
                     for (PlayerId p : ScenarioQuery.withUnplayedOvermind(state, state.flow().turnOrder())) {
-                        legal = engine.legalCommands(state, p);
+                        legal = CommandKinds.choices(engine.legalCommands(state, p));
                         if (!CommandKinds.waits(legal)) {
                             actor = p;
                             break;

@@ -1,6 +1,7 @@
 package ai.sim.postmortem;
 
 import ai.brain.router.Cluster;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.seat.Candidate;
 import ai.brain.seat.Decision;
 import ai.brain.seat.SeatInput;
@@ -77,7 +78,7 @@ public final class JournalReplay {
 
         /** What {@code seat} would be handed to decide here. */
         public SeatInput inputFor(PlayerId seat, Engine engine) {
-            return new SeatInput(engine.viewFor(state, seat), engine.legalCommands(state, seat), seq);
+            return new SeatInput(engine.viewFor(state, seat), CommandKinds.choices(engine.legalCommands(state, seat)), seq);
         }
     }
 
