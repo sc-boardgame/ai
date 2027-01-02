@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/sc-boardgame/ai/compare/v0.19.0...v0.19.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* return a reinforcement card to hand when its skirmish is played from the deck ([#67](https://github.com/sc-boardgame/ai/issues/67)) ([303d3fc](https://github.com/sc-boardgame/ai/commit/303d3fc1a17772d7ed31495e6ccc7b120bc35833))
+
 ## [0.19.0](https://github.com/sc-boardgame/ai/compare/v0.18.0...v0.19.0) (2027-01-02)
 
 
