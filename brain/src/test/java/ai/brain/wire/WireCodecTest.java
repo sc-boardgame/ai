@@ -146,6 +146,23 @@ class WireCodecTest {
         assertEquals(new RedactedEvent.UnitDestroyed(Games.P1, zealot, null), WireCodec.decode(RedactedEvent.class, event));
     }
 
+    /** An order that did nothing draws an Event card, and the view says so beforehand. */
+    @Test
+    void aBuildOrderOfAServerThatDoesNotCountWorkersIsStillRead() {
+        Games.Position pos = Games.playUntil(21, false, s -> Games.topIs(s, Frame.BuildFrame.class));
+        PlayerView view = Games.ENGINE.viewFor(pos.state(), Games.P1);
+        ObjectNode older = (ObjectNode) WireCodec.encode(view);
+        older.remove("endingOrderDrawsEventCard");
+        int removed = 0;
+        for (JsonNode frame : older.at("/state/flow/stack")) {
+            removed += ((ObjectNode) frame).remove("workersAndTransportsBuilt") != null ? 1 : 0;
+        }
+        assertEquals(1, removed);
+        PlayerView decoded = (PlayerView) WireCodec.decode(PlayerView.class, older);
+        assertEquals(false, decoded.endingOrderDrawsEventCard());
+        assertEquals(view.state(), decoded.state());
+    }
+
     /** A server on an older engine refuses the field, and never offers a gift that would need it. */
     @Test
     void anEventCardGiftThatDestroysNothingIsWrittenAsForAnOlderServer() {

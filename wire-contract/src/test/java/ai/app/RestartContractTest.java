@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.brain.journal.Journal;
 import ai.brain.profile.PolicyProfile;
+import ai.brain.reflex.CommandKinds;
 import ai.brain.reflex.ReflexBot;
 import engine.catalog.CatalogFixtures;
 import engine.state.GameState;
@@ -51,7 +52,7 @@ class RestartContractTest {
         ServerMain.Running running = ServerMain.start(0, 7, 4096, PersistenceConfig.fromMap(Map.of()), GameConfig.fromMap(Map.of(
                 GameConfig.PLAYERS, "player1,player2", GameConfig.RULESET, "{\"broodWar\":true,\"variants\":[]}",
                 GameConfig.SEED, "7", GameConfig.SEAT_TOKENS, "player1=tokA,player2=tokB")), new BugReportConfig(Optional.empty()));
-        try (Line line = new Line(running.port(), nth, delivered);
+        try (Line line = new Line(running, nth, delivered);
              SeatClient one = client(line, "tokA", "player1"); SeatClient two = client(line, "tokB", "player2")) {
             List<CompletableFuture<SeatClient.Outcome>> outcomes = List.of(played(one), played(two));
             for (CompletableFuture<SeatClient.Outcome> outcome : outcomes) {
@@ -83,19 +84,22 @@ class RestartContractTest {
         return outcome;
     }
 
-    /** Passes everything on to the server, until it breaks: every connection is cut, and for a while none is accepted. */
+    /**
+     * Passes everything on to the server, until it breaks: every connection is cut, and for a while none is accepted.
+     * Where both seats may act, player2 hears of it after player1 is done: who is quicker would change the game.
+     */
     private static final class Line implements AutoCloseable {
 
         final int port;
         final AtomicInteger breaks = new AtomicInteger();
-        private final int server;
+        private final ServerMain.Running server;
         private final int nth;
         private final boolean delivered;
         private final AtomicInteger posts = new AtomicInteger();
         private final List<Socket> sockets = new CopyOnWriteArrayList<>();
         private volatile ServerSocket door;
 
-        Line(int server, int nth, boolean delivered) throws IOException {
+        Line(ServerMain.Running server, int nth, boolean delivered) throws IOException {
             this.server = server;
             this.nth = nth;
             this.delivered = delivered;
@@ -112,7 +116,7 @@ class RestartContractTest {
                 try {
                     while (true) {
                         Socket client = opened.accept();
-                        Socket there = new Socket(InetAddress.getLoopbackAddress(), server);
+                        Socket there = new Socket(InetAddress.getLoopbackAddress(), server.port());
                         sockets.addAll(List.of(client, there));
                         Thread.ofVirtual().start(() -> pass(client, there, true));
                         Thread.ofVirtual().start(() -> pass(there, client, false));
@@ -127,7 +131,11 @@ class RestartContractTest {
             byte[] buffer = new byte[65536];
             try (from; to) {
                 for (int n; (n = from.getInputStream().read(buffer)) > 0; ) {
-                    boolean breaks = request && new String(buffer, 0, n, StandardCharsets.ISO_8859_1).startsWith("POST /api/commands")
+                    String text = request ? new String(buffer, 0, n, StandardCharsets.ISO_8859_1) : "";
+                    while (text.startsWith("GET /api/legal-commands") && text.contains("Bearer tokB") && mayAct(new PlayerId("player1"))) {
+                        Thread.sleep(1);
+                    }
+                    boolean breaks = text.startsWith("POST /api/commands")
                             && posts.incrementAndGet() % nth == 0;
                     if (!breaks) {
                         to.getOutputStream().write(buffer, 0, n);
@@ -146,6 +154,10 @@ class RestartContractTest {
             } catch (IOException | InterruptedException e) {
                 // cut
             }
+        }
+
+        private boolean mayAct(PlayerId seat) {
+            return !CommandKinds.waits(CommandKinds.choices(server.host().legalCommands(seat)));
         }
 
         private void breakDown() throws IOException, InterruptedException {
