@@ -3,14 +3,24 @@ package ai.tactician;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.brain.fixtures.Edits;
 import ai.brain.fixtures.Games;
+import engine.ReduceResult;
 import engine.command.Command;
+import engine.state.BattleSide;
+import engine.state.BattleStep;
+import engine.state.CardId;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.PlayerId;
+import engine.state.Skirmish;
+import engine.state.Unit;
+import engine.state.UnitId;
+import engine.state.UnitLocation;
 import engine.state.Variant;
 import engine.view.PlayerView;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -119,5 +129,32 @@ class DeterminizerTest {
             check(pos, Games.P1, seed);
             check(pos, Games.P2, seed);
         }
+    }
+
+    /** {@code KEY-BW-260}: a mind-controlled unit's card comes from the deck of the player it was taken from. */
+    @Test
+    void aMindControlledUnitsCardIsOneOfItsOriginalOwners() {
+        Games.Position pos = Games.playUntil(1, true, s -> s.flow().stack().get(0) instanceof Frame.BattleFrame f
+                && f.step() == BattleStep.PLACE_COMBAT_CARDS && f.awaiting().equals(Optional.of(BattleSide.ATTACKER)), 20000);
+        Frame.BattleFrame battle = (Frame.BattleFrame) pos.state().flow().stack().get(0);
+        PlayerId me = battle.attacker();
+        Skirmish first = battle.skirmishes().get(0);
+        UnitId stolen = new UnitId(battle.defender(), first.defenderUnit().type(), 90);
+        pos = Edits.withUnit(pos, new Unit(stolen, new UnitLocation.InArea(battle.planet(), battle.areaIndex()), Optional.of(me)));
+        Frame changed = battle.withSkirmishes(battle.skirmishes().with(0,
+                new Skirmish(stolen, first.defenderUnit(), first.supportingUnits())));
+        pos = Edits.withTopFrame(pos, changed);
+
+        List<Command> offered = Games.ENGINE.legalCommands(pos.state(), me);
+        assertTrue(offered.stream().noneMatch(c -> c instanceof Command.PlaceStandardCard p && p.skirmishIndex() == 0));
+        Command fromDeck = offered.stream().filter(c -> c instanceof Command.PlaceCombatCardFromDeck p && p.skirmishIndex() == 0)
+                .findFirst().orElseThrow();
+        GameState placed = ((ReduceResult.Reduced) Games.ENGINE.reduce(pos.state(), fromDeck)).state();
+        Games.Position after = new Games.Position(placed, pos.memories(), pos.commands() + 1);
+        check(after, me, 1);
+        check(after, battle.defender(), 2);
+        GameState sample = Determinizer.sample(Games.ENGINE.viewFor(placed, me), Games.CATALOG, after.memories().get(me), 3);
+        CardId card = ((Frame.BattleFrame) sample.flow().stack().get(0)).skirmishes().get(0).attackerCards().standard().orElseThrow();
+        assertTrue(Games.CATALOG.factionCardPool().get(placed.players().get(battle.defender()).faction()).contains(card));
     }
 }

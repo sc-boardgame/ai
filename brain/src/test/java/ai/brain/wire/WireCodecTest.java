@@ -11,10 +11,13 @@ import engine.catalog.UnitDefId;
 import engine.command.Command;
 import engine.command.EventCardResolution;
 import engine.event.Event;
+import engine.state.BattleSide;
+import engine.state.CardId;
 import engine.state.EventCardId;
 import engine.state.Frame;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
+import engine.state.TriggeredSplash;
 import engine.state.UnitId;
 import engine.state.UnitLossCause;
 import engine.view.EventRedactor;
@@ -24,6 +27,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.pcollections.HashTreePSet;
 import org.pcollections.PSet;
+import org.pcollections.TreePVector;
 
 /** The brain's codec round-trips real views, commands and events through its own two directions. */
 class WireCodecTest {
@@ -136,7 +140,15 @@ class WireCodecTest {
         ObjectNode older = (ObjectNode) WireCodec.encode(view);
         older.findParents("losses").forEach(frame -> ((ObjectNode) frame).remove("losses"));
         older.findParents("revealedFinalAttack").forEach(skirmish -> ((ObjectNode) skirmish).remove("revealedFinalAttack"));
+        older.findParents("eligibleReinforcements").forEach(skirmish -> ((ObjectNode) skirmish).remove("eligibleReinforcements"));
         assertEquals(view, WireCodec.decode(PlayerView.class, older));
+
+        Frame.BattleFrame battle = (Frame.BattleFrame) pos.state().flow().stack().get(0);
+        Frame.BattleFrame splash = battle.withTriggeredSplash(TreePVector.singleton(
+                new TriggeredSplash.CardTriggered(BattleSide.DEFENDER, new CardId(1), battle.defender())));
+        ObjectNode unowned = (ObjectNode) WireCodec.encode(splash);
+        ((ObjectNode) unowned.get("triggeredSplash").get(0)).remove("owner");
+        assertEquals(splash, WireCodec.decode(Frame.class, unowned));
 
         UnitId zealot = new UnitId(Games.P1, new UnitDefId("protoss_zealot"), 0);
         RedactedEvent lost = new RedactedEvent.UnitDestroyed(Games.P1, zealot, new UnitLossCause.OverUnitLimit());

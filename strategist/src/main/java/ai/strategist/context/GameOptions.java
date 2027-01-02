@@ -56,12 +56,14 @@ final class GameOptions {
             case SURVIVAL -> "Nobody gains conquest points. You win only as the last player in the game. A player without a base is "
                     + "out at once, and a destroyed base can never be built again, so guard yours and go for theirs. An area's "
                     + "conquest points pay that many resource tokens of your choice each round instead. You can build "
-                    + basesLeft(b) + " more bases in this game.";
+                    + basesLeft(b) + " more bases in this game. You can build transports on a planet without a base of yours if you "
+                    + "control an area there.";
             case FASTER_SURVIVAL -> "Every player has only three bases for the entire game, the first one included. Build them where "
                     + "you can hold them.";
             case TEAM_PLAY -> "Teams of two win together. " + b.teammate(b.me()).map(PlayerId::leader).orElse("Nobody")
                     + " is your teammate: you may not attack him or enter an area where he has units or a base, and his conquest "
-                    + "points and yours count together. Help him, and fight the other teams.";
+                    + "points and yours count together. Help him, and fight the other teams."
+                    + (b.state().ruleset().broodWar() ? "" : " Your team may not build a base in every area of a planet.");
             case LARGER_GALAXY -> "There is no Special Victory in this game.";
             case DISPOSABLE_SPECIAL_ORDERS -> "A special order may be executed even when the Special Order Pool has no room; its "
                     + "token is then gone for the rest of the game.";

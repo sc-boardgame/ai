@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -258,6 +259,9 @@ final class Questions {
                 .append("and may get one reinforcement beside a card from your hand. A front-line unit is destroyed when the other side's ")
                 .append("attack reaches its health and can hit it. Pick the standard card of every skirmish first, then any reinforcement. ")
                 .append("Cards you keep are there for the next battle.\n");
+        if (IntStream.range(0, battle.skirmishes().size()).anyMatch(i -> mindControlled(battle, side, i))) {
+            text.append("A mind-controlled unit fights with the top card of its original owner's deck, and may still get a reinforcement of yours.\n");
+        }
         List<Integer> placeable = new ArrayList<>();
         for (Command c : legal) {
             if (c instanceof Command.PlaceStandardCard p) {
@@ -269,7 +273,8 @@ final class Questions {
             } else if (c instanceof Command.PlaceCombatCardFromDeck d) {
                 Optional<Command> two = BattlePolicy.adaptive(legal, d.skirmishIndex());
                 option("skirmish " + (d.skirmishIndex() + 1) + (two.isPresent() ? ": the better one of the top two cards of your deck, unseen (Adaptive Strategy)"
-                        : ": the top card of your deck, unseen"), two.orElse(d));
+                        : ": the top card of " + (mindControlled(battle, side, d.skirmishIndex())
+                                ? "the deck this mind-controlled unit came from" : "your deck") + ", unseen"), two.orElse(d));
             } else {
                 continue;
             }
@@ -296,6 +301,11 @@ final class Questions {
                 });
             }
         }
+    }
+
+    private boolean mindControlled(Frame.BattleFrame battle, BattleSide side, int skirmish) {
+        Unit unit = b.state().units().get(front(battle, side, skirmish));
+        return unit != null && unit.mindControlledBy().isPresent();
     }
 
     private static UnitId front(Frame.BattleFrame battle, BattleSide side, int skirmish) {
