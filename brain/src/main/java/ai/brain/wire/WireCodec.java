@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import engine.command.Command;
 import engine.command.Rejection;
 import engine.state.GameState;
+import engine.state.UnitLossCause;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
 import java.lang.reflect.Constructor;
@@ -59,7 +60,7 @@ public final class WireCodec {
     private static final Set<String> ABSENT_AS_EMPTY =
             Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited",
                     "GameState.undoPoints", "PlayerView.undoableMoves", "SetupFrame.choosingFactionLast",
-                    "GainUnitsChoice.destroyed");
+                    "GainUnitsChoice.destroyed", "BattleFrame.losses", "Skirmish.revealedFinalAttack", "UnitDestroyed.cause");
 
     /** Components left out while empty, because a server on an older engine refuses them. */
     private static final Set<String> EMPTY_AS_ABSENT = Set.of("GainUnitsChoice.destroyed");
@@ -384,6 +385,9 @@ public final class WireCodec {
     private static Object nothing(Class<?> type) {
         if (type == int.class) {
             return 0;
+        }
+        if (type == UnitLossCause.class) {
+            return null;
         }
         return type == PSet.class ? HashTreePSet.empty() : type == PVector.class ? TreePVector.empty() : HashTreePMap.empty();
     }

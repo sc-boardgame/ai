@@ -16,6 +16,7 @@ import engine.state.Frame;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.UnitId;
+import engine.state.UnitLossCause;
 import engine.view.EventRedactor;
 import engine.view.PlayerView;
 import engine.view.RedactedEvent;
@@ -125,6 +126,24 @@ class WireCodecTest {
         assertEquals(view.state(), decoded.state());
         older.remove("eventDeckSize");
         assertThrows(WireCodec.WireError.class, () -> WireCodec.decode(PlayerView.class, older));
+    }
+
+    /** A server on an older engine doesn't say why units were destroyed. */
+    @Test
+    void aBattleOfAnOlderServerIsStillRead() {
+        Games.Position pos = Games.playUntil(21, false, s -> Games.topIs(s, Frame.BattleFrame.class));
+        PlayerView view = Games.ENGINE.viewFor(pos.state(), Games.P1);
+        ObjectNode older = (ObjectNode) WireCodec.encode(view);
+        older.findParents("losses").forEach(frame -> ((ObjectNode) frame).remove("losses"));
+        older.findParents("revealedFinalAttack").forEach(skirmish -> ((ObjectNode) skirmish).remove("revealedFinalAttack"));
+        assertEquals(view, WireCodec.decode(PlayerView.class, older));
+
+        UnitId zealot = new UnitId(Games.P1, new UnitDefId("protoss_zealot"), 0);
+        RedactedEvent lost = new RedactedEvent.UnitDestroyed(Games.P1, zealot, new UnitLossCause.OverUnitLimit());
+        ObjectNode event = (ObjectNode) WireCodec.encode(lost);
+        assertEquals(lost, WireCodec.decode(RedactedEvent.class, event));
+        event.remove("cause");
+        assertEquals(new RedactedEvent.UnitDestroyed(Games.P1, zealot, null), WireCodec.decode(RedactedEvent.class, event));
     }
 
     /** A server on an older engine refuses the field, and never offers a gift that would need it. */
