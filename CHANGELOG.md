@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.19.0](https://github.com/sc-boardgame/ai/compare/v0.18.0...v0.19.0) (2027-01-02)
+
+
+### Features
+
+* play the option Faster Survival ([#65](https://github.com/sc-boardgame/ai/issues/65)) ([b9590f6](https://github.com/sc-boardgame/ai/commit/b9590f605a019f4c57fcf310ddf153bad526e37f))
+
+
+### Bug Fixes
+
+* follow the rulings of the ambiguous rules PDF and the official FAQ ([#66](https://github.com/sc-boardgame/ai/issues/66)) ([735ebfe](https://github.com/sc-boardgame/ai/commit/735ebfe7c8c9f3a16d9f59f3bc9758c973a3d781))
+* lift a base only after a unit has moved ([#63](https://github.com/sc-boardgame/ai/issues/63)) ([d4ab2aa](https://github.com/sc-boardgame/ai/commit/d4ab2aabf525fa4e0f0a677f1181299ff70a6baf))
+
 ## [0.18.0](https://github.com/sc-boardgame/ai/compare/v0.17.0...v0.18.0) (2027-01-02)
 
 
