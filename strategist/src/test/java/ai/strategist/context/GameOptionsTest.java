@@ -51,6 +51,16 @@ class GameOptionsTest {
     }
 
     @Test
+    void survivalCountsTheBasesLeftToBuild() {
+        Board normal = firstPlanning(2, Variant.SURVIVAL);
+        Board faster = firstPlanning(2, Variant.SURVIVAL, Variant.FASTER_SURVIVAL);
+        int placed = normal.basesOf(Games.P1).size();
+        assertTrue(GameOptions.describe(normal).contains("You can build " + (6 - placed) + " more bases"));
+        assertTrue(GameOptions.describe(faster).contains("You can build " + (3 - placed) + " more bases"));
+        assertTrue(GameOptions.describe(faster).contains("only three bases"));
+    }
+
+    @Test
     void aScenarioSaysWhatThisSideHasToDo() {
         Board quest = firstPlanning(4, Variant.QUEST_FOR_URAJ_AND_KHALIS);
         boolean seeker = quest.faction(Games.P1) == Faction.KERRIGAN || quest.faction(Games.P1) == Faction.TASSADAR;

@@ -3,6 +3,7 @@ package ai.strategist.context;
 import ai.brain.board.Board;
 import engine.catalog.Faction;
 import engine.catalog.Race;
+import engine.query.ComponentLimitQuery;
 import engine.state.PlayerId;
 import engine.state.Variant;
 import java.util.Optional;
@@ -38,6 +39,11 @@ final class GameOptions {
         return b.faction(b.me()) == Faction.KERRIGAN || b.faction(b.me()) == Faction.TASSADAR;
     }
 
+    private static int basesLeft(Board b) {
+        return ComponentLimitQuery.baseComponentLimit(b.state(), b.catalog(), b.mine())
+                - ComponentLimitQuery.basesInPlay(b.state(), b.me());
+    }
+
     private static String teams(Board b) {
         return b.teammate(b.me()).map(mate -> mate.leader() + " is your teammate: you may not attack him or enter an area where he "
                 + "has units or a base. ").orElse("");
@@ -49,7 +55,10 @@ final class GameOptions {
                     + "eliminating everybody else: destroy their units and bases, and keep yours.";
             case SURVIVAL -> "Nobody gains conquest points. You win only as the last player in the game. A player without a base is "
                     + "out at once, and a destroyed base can never be built again, so guard yours and go for theirs. An area's "
-                    + "conquest points pay that many resource tokens of your choice each round instead.";
+                    + "conquest points pay that many resource tokens of your choice each round instead. You can build "
+                    + basesLeft(b) + " more bases in this game.";
+            case FASTER_SURVIVAL -> "Every player has only three bases for the entire game, the first one included. Build them where "
+                    + "you can hold them.";
             case TEAM_PLAY -> "Teams of two win together. " + b.teammate(b.me()).map(PlayerId::leader).orElse("Nobody")
                     + " is your teammate: you may not attack him or enter an area where he has units or a base, and his conquest "
                     + "points and yours count together. Help him, and fight the other teams.";
