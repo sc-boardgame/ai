@@ -172,7 +172,8 @@ final class Questions {
 
     private void start(Frame.BattleFrame battle, List<Command> legal) {
         scene(battle);
-        text.append("The battle begins. Which start-of-battle ability do you use, if any? You are asked again after each.\n");
+        text.append("The battle begins. Which start-of-battle ability do you use, if any? ")
+                .append("You may use one in this battle; a guard token does not count, and you are asked again after it.\n");
         for (Command c : legal) {
             switch (c) {
                 case Command.UseStartOfBattleAbility x -> option(card(x.ability()) + paid(x.payment().toString()), x);
@@ -180,7 +181,7 @@ final class Questions {
                 case Command.UseEventCardStartOfBattleAbility x -> option(eventCard(x.card()), x);
                 case Command.UseRetreatEventCard x -> option(eventCard(x.card()) + " Withdraw to area " + x.destAreaIndex(), x);
                 case Command.UseGuardToken x -> option("Use the guard token: +2 health in every skirmish", x);
-                case Command.UseHeroStartOfBattleAbility x -> option("Use the hero's ability: " + x.hero().type().key(), x);
+                case Command.UseHeroStartOfBattleAbility x -> option("Use your hero's ability. " + heroCard(x.hero()), x);
                 case Command.PassStartOfBattleAbilities x -> option("Nothing more", x);
                 default -> { }
             }
@@ -558,6 +559,10 @@ final class Questions {
             start.add(d.startingTransports() + " transports");
         }
         return d.printedName() + (start.isEmpty() ? "" : " (you start with " + String.join(", ", start) + ")") + ": " + line(d.cardText());
+    }
+
+    private String heroCard(UnitId hero) {
+        return b.state().units().get(hero).heroFrom().map(this::leadershipCard).orElse(hero.type().key());
     }
 
     private String card(CardId id) {

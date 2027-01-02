@@ -99,9 +99,13 @@ public final class BattleSearch {
     /** On the evaluator's scale: two units of army strength. */
     private static final double EVENT_CARD_WORTH = 2;
 
-    /** Passing, and the Event cards in play that can be used as the battle starts; none while the reflex layer has something better to do first. */
+    /**
+     * What the reflex layer does as the battle starts (a hero's or a technology's ability, or nothing),
+     * and the Event cards in play that could take its place: one ability a battle ({@code BTL-BG-030}).
+     * None while there is a guard token to use, which comes on top.
+     */
     private static List<Command> eventCards(SeatInput input, Decision reflexAnswer) {
-        if (!(reflexAnswer.command() instanceof Command.PassStartOfBattleAbilities)) {
+        if (reflexAnswer.command() instanceof Command.UseGuardToken) {
             return List.of();
         }
         List<Command> out = new ArrayList<>(List.of(reflexAnswer.command()));
