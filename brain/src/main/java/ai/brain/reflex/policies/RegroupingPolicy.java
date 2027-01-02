@@ -11,6 +11,8 @@ import engine.catalog.EventCardDef;
 import engine.catalog.EventCardEffect;
 import engine.catalog.LeadershipCardDef;
 import engine.catalog.ResourceType;
+import engine.catalog.UnitGift;
+import engine.catalog.UnitGiftOption;
 import engine.command.Command;
 import engine.command.EventCardResolution;
 import engine.query.EventCardTurnQuery;
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.pcollections.HashTreePSet;
 
 /**
@@ -203,12 +206,13 @@ public final class RegroupingPolicy implements Policy {
     /** How well a concrete resolution serves us: units onto our base planets, depletion onto opponents. */
     static double resolutionValue(Board b, Map<EventCardId, EventCardResolution> resolutions) {
         double value = 0;
-        for (EventCardResolution r : resolutions.values()) {
-            value += switch (r) {
+        for (Map.Entry<EventCardId, EventCardResolution> r : resolutions.entrySet()) {
+            value += switch (r.getValue()) {
                 case EventCardResolution.GainUnitsChoice g ->
                         b.areaValue(g.planet(), g.areaIndex()) * 0.3
                                 + (b.baseOf(b.me(), g.planet()).isPresent() ? 2 : 0)
-                                - b.enemyUnitsIn(g.planet(), g.areaIndex()).size() * 3;
+                                - b.enemyUnitsIn(g.planet(), g.areaIndex()).size() * 3
+                                - replaced(b, r.getKey(), g);
                 case EventCardResolution.DepleteAreasChoice d -> {
                     double v = 0;
                     for (ResourceCardId.AreaResourceCardId area : d.areas()) {
@@ -243,6 +247,20 @@ public final class RegroupingPolicy implements Policy {
             };
         }
         return value;
+    }
+
+    /** What our own units destroyed for the gift take away from it ({@code UNIT-BG-090}): everything, if it only makes up for them. */
+    private static double replaced(Board b, EventCardId card, EventCardResolution.GainUnitsChoice g) {
+        if (g.destroyed().isEmpty()) {
+            return 0;
+        }
+        List<UnitGiftOption> options = b.catalog().eventCards().get(card).effects().stream().flatMap(e -> switch (e) {
+            case EventCardEffect.GainUnits u -> u.options().stream();
+            case EventCardEffect.GainUnitsOrTransports u -> u.unitOptions().stream();
+            default -> Stream.<UnitGiftOption>empty();
+        }).toList();
+        int gained = options.get(g.optionIndex()).units().stream().mapToInt(UnitGift::count).sum();
+        return g.destroyed().size() >= gained ? 100 : g.destroyed().stream().mapToDouble(b::strength).sum();
     }
 
     /**

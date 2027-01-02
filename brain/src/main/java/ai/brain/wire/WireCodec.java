@@ -58,7 +58,11 @@ public final class WireCodec {
     /** Components a server on an older engine doesn't send yet; the bots play on without them. */
     private static final Set<String> ABSENT_AS_EMPTY =
             Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited",
-                    "GameState.undoPoints", "PlayerView.undoableMoves", "SetupFrame.choosingFactionLast");
+                    "GameState.undoPoints", "PlayerView.undoableMoves", "SetupFrame.choosingFactionLast",
+                    "GainUnitsChoice.destroyed");
+
+    /** Components left out while empty, because a server on an older engine refuses them. */
+    private static final Set<String> EMPTY_AS_ABSENT = Set.of("GainUnitsChoice.destroyed");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
@@ -197,7 +201,10 @@ public final class WireCodec {
                 object.put(KIND_KEY, type.getSimpleName());
             }
             for (RecordComponent component : type.getRecordComponents()) {
-                object.set(component.getName(), encode(read(component, value)));
+                Object part = read(component, value);
+                if (!(part instanceof Collection<?> c && c.isEmpty() && EMPTY_AS_ABSENT.contains(type.getSimpleName() + "." + component.getName()))) {
+                    object.set(component.getName(), encode(part));
+                }
             }
             return object;
         }

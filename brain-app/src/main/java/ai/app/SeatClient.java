@@ -204,7 +204,7 @@ public final class SeatClient implements TableChat.Table, AutoCloseable {
                 catchUp(last.seq());
                 return new Outcome("GAME_OVER", commands, rejections, appliedSeq);
             }
-            List<Command> legal = WireCodec.decodeLegalCommands(getJson("api/legal-commands", true));
+            List<Command> legal = CommandKinds.choices(WireCodec.decodeLegalCommands(getJson("api/legal-commands", true)));
             if (CommandKinds.waits(legal)) {
                 prepare();
                 WireCodec.EventEnvelope woke = events.poll(pollInterval.toMillis(), TimeUnit.MILLISECONDS);

@@ -48,7 +48,7 @@ public final class Games {
     public record Position(GameState state, Map<PlayerId, SeatMemory> memories, int commands) {
 
         public SeatInput inputFor(PlayerId seat) {
-            return new SeatInput(ENGINE.viewFor(state, seat), ENGINE.legalCommands(state, seat), commands);
+            return new SeatInput(ENGINE.viewFor(state, seat), CommandKinds.choices(ENGINE.legalCommands(state, seat)), commands);
         }
 
         public PlayerId whoMayAct() {
@@ -130,7 +130,7 @@ public final class Games {
             }
             boolean acted = false;
             for (PlayerId p : seats) {
-                List<Command> legal = ENGINE.legalCommands(state, p);
+                List<Command> legal = CommandKinds.choices(ENGINE.legalCommands(state, p));
                 if (CommandKinds.waits(legal)) {
                     continue;
                 }

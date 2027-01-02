@@ -85,7 +85,7 @@ public final class GameStory {
             PlayerId seat = null;
             List<Command> legal = List.of();
             for (PlayerId p : config.actors()) {
-                legal = engine.legalCommands(state, p);
+                legal = CommandKinds.choices(engine.legalCommands(state, p));
                 if (!CommandKinds.waits(legal)) {
                     seat = p;
                     break;

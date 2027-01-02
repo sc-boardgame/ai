@@ -1,7 +1,12 @@
 package ai.brain.reflex;
 
 import engine.command.Command;
+import engine.command.EventCardResolution;
+import engine.state.EventCardId;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * The reflex layer's exhaustive knowledge of every {@link Command} kind: which are mechanical
@@ -31,12 +36,46 @@ public final class CommandKinds {
     }
 
     /**
-     * Whether a seat with these commands has to wait for somebody else: it has none, or it is its
-     * turn but another player may react to the order it revealed. It may still destroy its own
-     * pieces then ({@code UNIT-BG-070}), which is no reason to do so.
+     * What a bot chooses among: nothing that destroys its own pieces for nothing ({@code
+     * UNIT-BG-070}), and no hero or Event card units in the place of its own units ({@code
+     * HERO-BW-050}, {@code UNIT-BG-090}) where they can come without that.
+     */
+    public static List<Command> choices(List<Command> legal) {
+        Set<Object> free = new HashSet<>();
+        legal.stream().filter(c -> !costsOwnUnits(c)).forEach(c -> free.add(gain(c)));
+        return legal.stream().filter(c -> preferenceOf(c) != Preference.DESTROY && !(costsOwnUnits(c) && free.contains(gain(c)))).toList();
+    }
+
+    /**
+     * Whether a seat with these commands has to wait for somebody else: it has no choice, or only an
+     * Event card for the order it revealed while another player may still react to that. The card
+     * can be used when the order can be executed.
      */
     public static boolean waits(List<Command> legal) {
-        return legal.stream().allMatch(c -> preferenceOf(c) == Preference.DESTROY);
+        return choices(legal).stream().allMatch(c -> c instanceof Command.UseDoubleTime || c instanceof Command.UseDesperateMeasures);
+    }
+
+    private static boolean costsOwnUnits(Command command) {
+        return switch (command) {
+            case Command.PlaceHero h -> h.destroyedForFigure().isPresent();
+            case Command.RespawnHero h -> h.destroyedForFigure().isPresent();
+            case Command.PlayEventCard p -> costsOwnUnits(p.resolutions());
+            case Command.ResolveDrawnEventCard r -> costsOwnUnits(r.resolutions());
+            default -> false;
+        };
+    }
+
+    private static boolean costsOwnUnits(Map<EventCardId, EventCardResolution> resolutions) {
+        return resolutions.values().stream().anyMatch(r -> r instanceof EventCardResolution.GainUnitsChoice g && !g.destroyed().isEmpty());
+    }
+
+    /** What the command is for, wherever the units go: the kind of command, and the Event cards played. */
+    private static Object gain(Command command) {
+        return switch (command) {
+            case Command.PlayEventCard p -> List.of(Command.PlayEventCard.class, p.cards());
+            case Command.ResolveDrawnEventCard r -> List.of(Command.ResolveDrawnEventCard.class, r.card());
+            default -> command.getClass();
+        };
     }
 
     public static Preference preferenceOf(Command command) {

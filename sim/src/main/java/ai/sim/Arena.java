@@ -170,7 +170,7 @@ public final class Arena {
             for (PlayerId seat : bots.keySet()) {
                 List<Command> legal;
                 try {
-                    legal = engine.legalCommands(state, seat);
+                    legal = CommandKinds.choices(engine.legalCommands(state, seat));
                 } catch (RuntimeException e) {
                     outcome = GameRecord.Outcome.ENGINE_ERROR;
                     stallFrame = Optional.of(describeFailure(e, state));

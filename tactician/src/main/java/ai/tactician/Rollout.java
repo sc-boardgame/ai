@@ -92,7 +92,7 @@ public final class Rollout {
                     if (bot == null) {
                         continue;
                     }
-                    List<Command> legal = engine.legalCommands(state, seat);
+                    List<Command> legal = CommandKinds.choices(engine.legalCommands(state, seat));
                     if (CommandKinds.waits(legal)) {
                         continue;
                     }
