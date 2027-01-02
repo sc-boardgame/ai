@@ -536,6 +536,7 @@
     { "name": "SkirmishStandardCardFromDeck", "fields": ["skirmishIndex", "rule"] },
     { "name": "SkirmishStandardCardMissing", "fields": ["skirmishIndex", "rule"] },
     { "name": "SpecialDiscountAlreadyUsed", "fields": ["rule"] },
+    { "name": "SpecialDiscountNotForWorkers", "fields": ["rule"] },
     { "name": "SpecialOrderPoolExhausted", "fields": ["poolSize", "poolCapacity", "rule"] },
     { "name": "SpecialOrderTokenNotRemovable", "fields": ["order", "rule"] },
     { "name": "StarOrderTypeChoiceRequired", "fields": ["rule"] },
