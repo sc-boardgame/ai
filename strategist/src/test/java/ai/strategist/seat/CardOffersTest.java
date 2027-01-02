@@ -11,6 +11,7 @@ import ai.brain.router.Cluster;
 import ai.brain.router.DecisionRouter;
 import ai.strategist.seat.EventCardsInPlayTest.Played;
 import engine.command.Command;
+import engine.state.BattleStep;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.LeadershipCardId;
@@ -95,6 +96,16 @@ class CardOffersTest {
         PlayerId other = me.equals(Games.P1) ? Games.P2 : Games.P1;
         assertInstanceOf(Command.ChooseHeroRetaliationTarget.class, play(at, me, other.leader() + "'s ").decision().command());
         assertInstanceOf(Command.DeclineHeroRetaliation.class, play(at, me, "None").decision().command());
+    }
+
+    @Test
+    void whatZeratulDoesIsSpelledOut() {
+        Games.Position begun = at(s -> s.flow().stack().get(0) instanceof Frame.BattleFrame f && f.step() == BattleStep.START_OF_BATTLE_ABILITIES);
+        PlayerId me = begun.whoMayAct();
+        Games.Position at = Edits.withZeratulInBattle(begun, me);
+        Played used = play(at, me, "Use your hero's ability. Zeratul: ");
+        assertInstanceOf(Command.UseHeroStartOfBattleAbility.class, used.decision().command());
+        assertTrue(used.client().questions.get(0).question().options().stream().anyMatch(o -> o.contains("must destroy one of his ground units")));
     }
 
     @Test

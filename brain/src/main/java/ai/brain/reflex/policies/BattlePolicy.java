@@ -16,12 +16,14 @@ import engine.state.Skirmish;
 import engine.state.Unit;
 import engine.state.UnitId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
 /**
  * Battle as a reflex ({@code BTL-BG-010} steps 2–9): a free guard token is always used
- * ({@code BTL-BW-035}); skirmishes pair our units where we can target and they cannot
+ * ({@code BTL-BW-035}), and so is the hero or technology ability that gains most as the battle starts
+ * ({@link StartOfBattleWorth}); skirmishes pair our units where we can target and they cannot
  * ({@code GVF-BG-030}…{@code 050}); support goes to the weakest skirmish it can help
  * ({@code GVF-BG-060}); the standard card with the best matching values goes to the skirmish with the
  * most at stake ({@code BTL-BG-170}) — unless no card of ours can turn that skirmish
@@ -47,7 +49,7 @@ public final class BattlePolicy implements Policy {
             return Optional.of(s.decide(swap.get(), NAME));
         }
         return switch (s.cluster()) {
-            case BATTLE_START_ABILITIES -> startAbilities(s);
+            case BATTLE_START_ABILITIES -> startAbilities(s, battle);
             case BATTLE_ARRANGEMENT -> arrangement(s, battle);
             case BATTLE_SUPPORT -> support(s, battle);
             case BATTLE_CARD_PLACEMENT -> cards(s, battle);
@@ -58,10 +60,15 @@ public final class BattlePolicy implements Policy {
         };
     }
 
-    private Optional<Decision> startAbilities(Situation s) {
+    private Optional<Decision> startAbilities(Situation s, Frame.BattleFrame battle) {
         Optional<Command.UseGuardToken> guard = s.offered(Command.UseGuardToken.class).stream().findFirst();
         if (guard.isPresent()) {
             return Optional.of(s.decide(guard.get(), NAME));
+        }
+        Optional<Candidate> best = s.input().legal().stream().map(c -> new Candidate(c, StartOfBattleWorth.of(s.board(), battle, c)))
+                .filter(c -> c.score() > 0).max(Comparator.comparingDouble(Candidate::score));
+        if (best.isPresent()) {
+            return Optional.of(s.decide(best.get().command(), NAME));
         }
         return s.offered(Command.PassStartOfBattleAbilities.class).stream().findFirst().map(p -> s.decide(p, NAME));
     }
