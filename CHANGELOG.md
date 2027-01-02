@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/sc-boardgame/ai/compare/v0.17.0...v0.18.0) (2027-01-02)
+
+
+### Features
+
+* read why a unit was destroyed ([#61](https://github.com/sc-boardgame/ai/issues/61)) ([82ba672](https://github.com/sc-boardgame/ai/commit/82ba672aea27e023e4e12eb6879fb088cdc53ddf))
+
+
+### Bug Fixes
+
+* know that an order that did nothing draws an Event card ([#62](https://github.com/sc-boardgame/ai/issues/62)) ([33d2bfa](https://github.com/sc-boardgame/ai/commit/33d2bfa8520d50ef848e70d8cf08602e10d00470))
+* let the AI use hero and technology abilities at the start of a battle ([#58](https://github.com/sc-boardgame/ai/issues/58)) ([05b2b41](https://github.com/sc-boardgame/ai/commit/05b2b416eb2728c4462a408a3740e53ede66cec5))
+* never destroy own units for nothing ([#60](https://github.com/sc-boardgame/ai/issues/60)) ([a28a406](https://github.com/sc-boardgame/ai/commit/a28a406a55a5cbf81114087d8c88f1774ec01752))
+
 ## [0.17.0](https://github.com/sc-boardgame/ai/compare/v0.16.0...v0.17.0) (2027-01-01)
 
 
