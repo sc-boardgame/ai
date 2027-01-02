@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import engine.command.Command;
 import engine.command.Rejection;
+import engine.state.BattleSide;
+import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.UnitLossCause;
 import engine.view.PlayerView;
@@ -61,7 +63,8 @@ public final class WireCodec {
             Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited",
                     "GameState.undoPoints", "PlayerView.undoableMoves", "SetupFrame.choosingFactionLast",
                     "GainUnitsChoice.destroyed", "BattleFrame.losses", "Skirmish.revealedFinalAttack", "UnitDestroyed.cause",
-                    "BuildFrame.workersAndTransportsBuilt", "PlayerView.endingOrderDrawsEventCard");
+                    "BuildFrame.workersAndTransportsBuilt", "PlayerView.endingOrderDrawsEventCard",
+                    "Skirmish.eligibleReinforcements");
 
     /** Components left out while empty, because a server on an older engine refuses them. */
     private static final Set<String> EMPTY_AS_ABSENT = Set.of("GainUnitsChoice.destroyed");
@@ -357,6 +360,9 @@ public final class WireCodec {
             require(type == PlayerView.class || type == GameState.class || allowed.contains(field),
                     "unexpected field \"" + field + "\" for " + type.getSimpleName());
         }
+        if (type == Frame.BattleFrame.class) {
+            node = withWholeSplashCards(node);
+        }
         Object[] args = new Object[components.length];
         for (int i = 0; i < components.length; i++) {
             RecordComponent component = components[i];
@@ -381,6 +387,25 @@ public final class WireCodec {
             args[i] = decode(component.getGenericType(), value);
         }
         return construct(type, args);
+    }
+
+    /**
+     * A server on an older engine doesn't say whose a triggered splash card is, which is its side's
+     * player's, nor which skirmish it is from, which only an offer to recharge it names.
+     */
+    private static JsonNode withWholeSplashCards(JsonNode battle) {
+        JsonNode copy = battle.deepCopy();
+        for (JsonNode splash : copy.path("triggeredSplash")) {
+            if (splash instanceof ObjectNode card && "CardTriggered".equals(card.path(KIND_KEY).textValue())) {
+                if (!card.has("owner")) {
+                    card.set("owner", copy.get(BattleSide.ATTACKER.name().equals(card.path("side").textValue()) ? "attacker" : "defender"));
+                }
+                if (!card.has("skirmishIndex")) {
+                    card.put("skirmishIndex", 0);
+                }
+            }
+        }
+        return copy;
     }
 
     private static Object nothing(Class<?> type) {

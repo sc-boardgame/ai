@@ -193,12 +193,11 @@ public final class BattlePolicy implements Policy {
                 return Optional.of(s.choose(candidates, s.profile().temperature().cards(), NAME));
             }
         }
-        // Reinforcements only where they apply (BTL-BG-090/100), only on a hand-played standard,
-        // and never into a skirmish the standard card could not turn either.
+        // Reinforcements only where they apply (BTL-BG-090/100), and never into a skirmish the standard card could not turn either.
         List<Candidate> reinforcements = new ArrayList<>();
         for (Command.PlaceReinforcementCard c : s.offered(Command.PlaceReinforcementCard.class)) {
             Skirmish sk = battle.skirmishes().get(c.skirmishIndex());
-            if (sk.cardsOf(side).reinforcement().isPresent() || sk.cardsOf(side).standardFromDeck()
+            if (sk.cardsOf(side).reinforcement().isPresent()
                     || SkirmishOutlook.hopeless(b, battle, c.skirmishIndex(), side)) {
                 continue;
             }

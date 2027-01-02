@@ -17,6 +17,7 @@ import engine.query.SetupQuery;
 import engine.state.BattleSide;
 import engine.state.BattleStep;
 import engine.state.CardId;
+import engine.state.CombatCardSlot;
 import engine.state.EventCard;
 import engine.state.EventCardId;
 import engine.state.EventCardLocation;
@@ -109,7 +110,7 @@ public final class Determinizer {
                     known.add(id);
                 }
             }
-            int blanks = blankStandards(battle, p.id(), isMe);
+            int blanks = blankStandards(battle, p.id(), me);
             List<CardId> forBattle = take(unseen, blanks);
             int handSize = view.handSizes().getOrDefault(p.id(), 0);
             List<CardId> hand = isMe ? new ArrayList<>(p.hand()) : new ArrayList<>(known.subList(0, Math.min(known.size(), handSize)));
@@ -426,23 +427,23 @@ public final class Determinizer {
     }
 
     /**
-     * How many face-down standards of {@code player} the view blanked in the open battle: an
+     * How many face-down standards of {@code player}'s cards the view blanked in the open battle: an
      * opponent's every placed standard, and the viewer's own deck-drawn standards, which the view
-     * hides from him too ({@code BTL-BG-080} is a blind draw).
+     * hides from him too ({@code BTL-BG-080} is a blind draw). A mind-controlled unit's card is its
+     * original owner's ({@code KEY-BW-260}).
      */
-    private static int blankStandards(Optional<Frame.BattleFrame> battle, PlayerId player, boolean isViewer) {
+    private static int blankStandards(Optional<Frame.BattleFrame> battle, PlayerId player, PlayerId me) {
         if (battle.isEmpty()) {
             return 0;
         }
         Frame.BattleFrame f = battle.get();
-        BattleSide side = f.attacker().equals(player) ? BattleSide.ATTACKER : f.defender().equals(player) ? BattleSide.DEFENDER : null;
-        if (side == null) {
-            return 0;
-        }
         int n = 0;
         for (Skirmish sk : f.skirmishes()) {
-            if (isBlank(f, sk, side, isViewer)) {
-                n++;
+            for (BattleSide side : BattleSide.values()) {
+                PlayerId controller = side == BattleSide.ATTACKER ? f.attacker() : f.defender();
+                if (sk.cardOwner(side, CombatCardSlot.STANDARD, controller).equals(player) && isBlank(f, sk, side, controller.equals(me))) {
+                    n++;
+                }
             }
         }
         return n;
@@ -474,13 +475,14 @@ public final class Determinizer {
             Skirmish.CardPlacement attacker = sk.attackerCards();
             Skirmish.CardPlacement defender = sk.defenderCards();
             if (isBlank(f, sk, BattleSide.ATTACKER, f.attacker().equals(me))) {
-                attacker = fill(attacker, sampled.get(f.attacker()));
+                attacker = fill(attacker, sampled.get(sk.cardOwner(BattleSide.ATTACKER, CombatCardSlot.STANDARD, f.attacker())));
             }
             if (isBlank(f, sk, BattleSide.DEFENDER, f.defender().equals(me))) {
-                defender = fill(defender, sampled.get(f.defender()));
+                defender = fill(defender, sampled.get(sk.cardOwner(BattleSide.DEFENDER, CombatCardSlot.STANDARD, f.defender())));
             }
             out = out.plus(new Skirmish(sk.attackerUnit(), sk.defenderUnit(), sk.supportingUnits(), attacker, defender,
-                    sk.splashTriggeredBy(), sk.cardsRevealed(), sk.revealedFinalHealth(), sk.revealedFinalAttack()));
+                    sk.splashTriggeredBy(), sk.cardsRevealed(), sk.revealedFinalHealth(), sk.revealedFinalAttack(),
+                    sk.eligibleReinforcements()));
         }
         return f.withSkirmishes(out);
     }

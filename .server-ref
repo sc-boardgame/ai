@@ -1,3 +1,3 @@
 # The server revision the wire-contract tests run against (settings.gradle.kts includes it only
 # when a sibling `server` checkout exists). One non-comment line: a branch, tag or SHA.
-dd89be31da70541bdfa7d5486bf90d69d5fb7599
+3c58357dde668133eeed625186722c490dbc7bd9

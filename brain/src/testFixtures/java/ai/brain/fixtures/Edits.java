@@ -6,6 +6,7 @@ import engine.catalog.Faction;
 import engine.catalog.Stage;
 import engine.catalog.UnitDefId;
 import engine.state.CardId;
+import engine.state.Flow;
 import engine.state.Frame;
 import engine.state.GameState;
 import engine.state.LeadershipCardId;
@@ -56,8 +57,19 @@ public final class Edits {
                 Optional.empty(), Optional.of(new LeadershipCardId(Faction.TASSADAR, Stage.II, 0))));
     }
 
+    /** With this frame on top in place of the one there. */
+    public static Games.Position withTopFrame(Games.Position p, Frame frame) {
+        GameState s = p.state();
+        Flow flow = new Flow(s.flow().round(), s.flow().firstPlayer(), s.flow().turnOrder(), s.flow().stack().with(0, frame));
+        return new Games.Position(with(s, flow, s.players(), s.units()), p.memories(), p.commands());
+    }
+
     private static GameState with(GameState s, PMap<PlayerId, Player> players, PMap<UnitId, Unit> units) {
-        return new GameState(s.flow(), s.rng(), s.ruleset(), players, s.planets(), s.routes(), units, s.orders(), s.orderStacks(),
+        return with(s, s.flow(), players, units);
+    }
+
+    private static GameState with(GameState s, Flow flow, PMap<PlayerId, Player> players, PMap<UnitId, Unit> units) {
+        return new GameState(flow, s.rng(), s.ruleset(), players, s.planets(), s.routes(), units, s.orders(), s.orderStacks(),
                 s.bases(), s.installations(), s.transports(), s.resourceCards(), s.eventCards(), s.eventDeck(), s.guardTokens(),
                 s.conquestPointTokens(), s.transportImmunity(), s.scenarioItems(), s.forfeited(), s.undoPoints());
     }
