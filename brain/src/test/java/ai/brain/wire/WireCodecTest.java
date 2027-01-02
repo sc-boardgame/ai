@@ -145,9 +145,9 @@ class WireCodecTest {
 
         Frame.BattleFrame battle = (Frame.BattleFrame) pos.state().flow().stack().get(0);
         Frame.BattleFrame splash = battle.withTriggeredSplash(TreePVector.singleton(
-                new TriggeredSplash.CardTriggered(BattleSide.DEFENDER, new CardId(1), battle.defender())));
+                new TriggeredSplash.CardTriggered(BattleSide.DEFENDER, new CardId(1), battle.defender(), 0)));
         ObjectNode unowned = (ObjectNode) WireCodec.encode(splash);
-        ((ObjectNode) unowned.get("triggeredSplash").get(0)).remove("owner");
+        ((ObjectNode) unowned.get("triggeredSplash").get(0)).remove(List.of("owner", "skirmishIndex"));
         assertEquals(splash, WireCodec.decode(Frame.class, unowned));
 
         UnitId zealot = new UnitId(Games.P1, new UnitDefId("protoss_zealot"), 0);

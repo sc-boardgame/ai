@@ -361,7 +361,7 @@ public final class WireCodec {
                     "unexpected field \"" + field + "\" for " + type.getSimpleName());
         }
         if (type == Frame.BattleFrame.class) {
-            node = withSplashCardOwners(node);
+            node = withWholeSplashCards(node);
         }
         Object[] args = new Object[components.length];
         for (int i = 0; i < components.length; i++) {
@@ -389,12 +389,20 @@ public final class WireCodec {
         return construct(type, args);
     }
 
-    /** A server on an older engine doesn't say whose a triggered splash card is: its side's player's. */
-    private static JsonNode withSplashCardOwners(JsonNode battle) {
+    /**
+     * A server on an older engine doesn't say whose a triggered splash card is, which is its side's
+     * player's, nor which skirmish it is from, which only an offer to recharge it names.
+     */
+    private static JsonNode withWholeSplashCards(JsonNode battle) {
         JsonNode copy = battle.deepCopy();
         for (JsonNode splash : copy.path("triggeredSplash")) {
-            if (splash instanceof ObjectNode card && "CardTriggered".equals(card.path(KIND_KEY).textValue()) && !card.has("owner")) {
-                card.set("owner", copy.get(BattleSide.ATTACKER.name().equals(card.path("side").textValue()) ? "attacker" : "defender"));
+            if (splash instanceof ObjectNode card && "CardTriggered".equals(card.path(KIND_KEY).textValue())) {
+                if (!card.has("owner")) {
+                    card.set("owner", copy.get(BattleSide.ATTACKER.name().equals(card.path("side").textValue()) ? "attacker" : "defender"));
+                }
+                if (!card.has("skirmishIndex")) {
+                    card.put("skirmishIndex", 0);
+                }
             }
         }
         return copy;
