@@ -40,6 +40,7 @@ class OptionalRulesTest {
                 new Game(2, true, Variant.NO_LEADERSHIP_CARDS),
                 new Game(2, true, Variant.SURVIVAL),
                 new Game(4, true, Variant.SURVIVAL, Variant.TEAM_PLAY),
+                new Game(2, true, Variant.SURVIVAL, Variant.FASTER_SURVIVAL),
                 new Game(4, true, Variant.QUEST_FOR_URAJ_AND_KHALIS),
                 new Game(3, true, Variant.EYE_OF_THE_STORM),
                 new Game(4, true, Variant.EYE_OF_THE_STORM),
