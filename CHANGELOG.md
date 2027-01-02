@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.2](https://github.com/sc-boardgame/ai/compare/v0.19.1...v0.19.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* no special Build discount for workers ([#69](https://github.com/sc-boardgame/ai/issues/69)) ([fa2b46b](https://github.com/sc-boardgame/ai/commit/fa2b46b810644759476fd049c007dc5975935cd3))
+
 ## [0.19.1](https://github.com/sc-boardgame/ai/compare/v0.19.0...v0.19.1) (2027-01-02)
 
 
