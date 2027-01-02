@@ -288,6 +288,7 @@ public final class StaticPrefix {
                 .append("- Units move one at a time and no area may go over its limit on the way, so two full areas cannot swap units.\n")
                 .append("- The enemy's token may lie on top of yours, so an order can be held up and a later one go first. Moves take units ")
                 .append("from the area you name; where they are not there yet, the order waits, or does nothing if it cannot.\n")
+                .append("- A Build that builds nothing and a Mobilize that moves no unit draw an Event card when they end.\n")
                 .append("- buys are bought in the listed order while the workers last. Leave buys empty to let them be chosen for you.\n")
                 .append("- An attack that failed last round fails again unless you bring more, better cards or other units, or he is weaker now.\n")
                 .append("- Event cards in play in front of you are not part of the plan: you are asked about each when it can be used, such as an extra ")

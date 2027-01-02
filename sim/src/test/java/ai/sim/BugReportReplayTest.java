@@ -77,7 +77,11 @@ class BugReportReplayTest {
      */
     @Test
     void uiBrowser71TheMediumBotLandsOnPridewater() {
-        JournalReplay.Game game = JournalReplay.loadServerJournal(journal("ui-browser-71.jsonl"));
+        JournalReplay.Game recorded = JournalReplay.loadServerJournal(journal("ui-browser-71.jsonl"));
+        // Since rulesEngine 25 the first pass draws an Event card, so player1 no longer gets the one played here.
+        List<Command> commands = new ArrayList<>(recorded.commands());
+        commands.replaceAll(c -> c instanceof Command.PlayEventCard e && e.player().equals(P1) ? new Command.DeclineEventCards(P1) : c);
+        JournalReplay.Game game = new JournalReplay.Game(recorded.players(), recorded.ruleset(), recorded.seed(), commands);
         Arena arena = new Arena(asRecorded(CatalogFixtures.m1Stub()));
         // The seat's profile in the container: SC_PROFILE=random, SC_SEED = the game's seed.
         PolicyProfile profile = PolicyProfile.random(DecisionRng.of(game.seed(), P2, -1));

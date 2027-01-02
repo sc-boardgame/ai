@@ -51,6 +51,13 @@ class EventCardsInPlayTest {
         throw new AssertionError("no such position");
     }
 
+    /** Whether the first player who may act has a command like this. */
+    private static boolean mayAct(GameState s, Predicate<Command> wanted) {
+        return s.flow().turnOrder().stream().map(p -> Games.ENGINE.legalCommands(s, p))
+                .filter(legal -> !ai.brain.reflex.CommandKinds.waits(legal)).findFirst()
+                .filter(legal -> legal.stream().anyMatch(wanted)).isPresent();
+    }
+
     private static boolean inPlay(GameState s, PlayerId p, Class<? extends EventCardEffect> effect) {
         return EventCardTurnQuery.heldInPlayAreaCardWithEffect(s, Games.CATALOG, p, effect).isPresent();
     }
@@ -152,7 +159,7 @@ class EventCardsInPlayTest {
     @Test
     void unexpectedActionIsAskedAbout() {
         Games.Position at = at(s -> s.flow().stack().get(0) instanceof Frame.PlanningFrame f && f.pending().isEmpty()
-                && !f.pendingUnexpectedActionChoices().isEmpty());
+                && !f.pendingUnexpectedActionChoices().isEmpty() && mayAct(s, c -> c instanceof Command.UseUnexpectedAction u && u.type() == OrderType.MOBILIZE));
         assertInstanceOf(Command.UseUnexpectedAction.class, play(at, at.whoMayAct(), "MOBILIZE on ").decision().command());
         assertInstanceOf(Command.DeclineUnexpectedAction.class, play(at, at.whoMayAct(), "None now").decision().command());
     }
@@ -186,12 +193,11 @@ class EventCardsInPlayTest {
     @Test
     void aStrategyCardsOfferIsAskedAbout() {
         Predicate<GameState> open = s -> s.flow().stack().get(0) instanceof Frame.RegroupingFrame f && !f.pendingStrategyChoices().isEmpty();
-        Games.Position draw = at(s -> open.test(s) && s.flow().turnOrder().stream().anyMatch(p -> Games.ENGINE.legalCommands(s, p).stream()
-                .anyMatch(c -> c instanceof Command.UseProgressiveStrategy)));
+        Games.Position draw = at(s -> open.test(s) && mayAct(s, c -> c instanceof Command.UseProgressiveStrategy));
         assertInstanceOf(Command.UseProgressiveStrategy.class, play(draw, draw.whoMayAct(), "Progressive Strategy").decision().command());
         assertInstanceOf(Command.DeclineStrategyChoice.class, play(draw, draw.whoMayAct(), "Not this round").decision().command());
-        Games.Position take = at(s -> open.test(s) && s.flow().turnOrder().stream().anyMatch(p -> Games.ENGINE.legalCommands(s, p).stream()
-                .anyMatch(c -> c instanceof Command.UseSpecializedStrategy) && s.players().get(p).discardPile().size() > 2));
+        Games.Position take = at(s -> open.test(s) && mayAct(s, c -> c instanceof Command.UseSpecializedStrategy u
+                && s.players().get(u.player()).discardPile().size() > 2));
         Played p = play(take, take.whoMayAct(), "Take ");
         assertInstanceOf(Command.UseSpecializedStrategy.class, p.decision().command());
         assertTrue(p.client().questions.get(0).question().options().size() > 2, "which cards is his choice too");

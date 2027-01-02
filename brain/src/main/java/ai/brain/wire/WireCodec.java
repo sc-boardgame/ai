@@ -60,7 +60,8 @@ public final class WireCodec {
     private static final Set<String> ABSENT_AS_EMPTY =
             Set.of("PlayerView.unusedOrders", "PlayerView.unusedSpecialOrders", "GameState.forfeited",
                     "GameState.undoPoints", "PlayerView.undoableMoves", "SetupFrame.choosingFactionLast",
-                    "GainUnitsChoice.destroyed", "BattleFrame.losses", "Skirmish.revealedFinalAttack", "UnitDestroyed.cause");
+                    "GainUnitsChoice.destroyed", "BattleFrame.losses", "Skirmish.revealedFinalAttack", "UnitDestroyed.cause",
+                    "BuildFrame.workersAndTransportsBuilt", "PlayerView.endingOrderDrawsEventCard");
 
     /** Components left out while empty, because a server on an older engine refuses them. */
     private static final Set<String> EMPTY_AS_ABSENT = Set.of("GainUnitsChoice.destroyed");
@@ -388,6 +389,9 @@ public final class WireCodec {
         }
         if (type == UnitLossCause.class) {
             return null;
+        }
+        if (type == boolean.class) {
+            return false;
         }
         return type == PSet.class ? HashTreePSet.empty() : type == PVector.class ? TreePVector.empty() : HashTreePMap.empty();
     }
