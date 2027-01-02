@@ -35,6 +35,7 @@ import engine.state.OrderType;
 import engine.state.PlanetId;
 import engine.state.PlayerId;
 import engine.state.UnitId;
+import engine.state.UnitLossCause;
 import engine.view.RedactedEvent;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -389,9 +390,9 @@ class PlanSeatTest {
         PlanetId torus = new PlanetId("torus");
         SeatMemory next = OPENING.memories().get(ME)
                 .afterEvent(new RedactedEvent.OrderTokenPlacedInBattle(torus, 3, ME, other))
-                .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 0)))
+                .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 0), new UnitLossCause.OverUnitLimit()))
                 .afterEvent(new RedactedEvent.BattleOutcomeDetermined(BattleOutcome.BOTH_SURVIVE))
-                .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 1)))
+                .afterEvent(new RedactedEvent.UnitDestroyed(ME, marine(ME, 1), new UnitLossCause.OverUnitLimit()))
                 .afterEvent(new RedactedEvent.BattleConcluded(torus, 3, ME, other))
                 .afterEvent(new RedactedEvent.PlanningPhaseBegan(2, ME, TreePVector.empty(), TreePVector.empty()));
         seat.prepare(OPENING.inputFor(ME), next);
